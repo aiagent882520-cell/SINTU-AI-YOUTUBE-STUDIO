@@ -345,3 +345,54 @@ def test_documented_issue_action_allowlist_matches_runtime_and_openapi():
     assert match is not None
     documented_openapi = {item.strip() for item in match.group(1).split(",")}
     assert documented_openapi == ALLOWED_ACTIONS
+
+
+def test_github_queue_get_retries_transient_transport_failures(monkeypatch):
+    attempts = []
+    delays = []
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self, _limit):
+            return b"[]"
+
+    def flaky_urlopen(request, timeout):
+        attempts.append((request.full_url, timeout))
+        if len(attempts) < 3:
+            raise relay.urllib.error.URLError(
+                OSError(7, "No address associated with hostname")
+            )
+        return FakeResponse()
+
+    monkeypatch.setattr(relay.urllib.request, "urlopen", flaky_urlopen)
+    monkeypatch.setattr(relay.time, "sleep", delays.append)
+
+    result = relay.GitHub("test-token").request("GET", "/issues?state=open")
+
+    assert result == []
+    assert len(attempts) == 3
+    assert delays == [0.5, 1.0]
+
+
+def test_github_mutating_requests_are_not_retried_after_transport_failure(monkeypatch):
+    attempts = []
+
+    def failing_urlopen(_request, timeout):
+        attempts.append(timeout)
+        raise relay.urllib.error.URLError(
+            OSError(104, "Connection reset by peer")
+        )
+
+    monkeypatch.setattr(relay.urllib.request, "urlopen", failing_urlopen)
+
+    with pytest.raises(RuntimeError, match="transport error after 1 attempt"):
+        relay.GitHub("test-token").request(
+            "POST", "/issues/123/comments", {"body": "test"}
+        )
+
+    assert attempts == [25]
