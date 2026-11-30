@@ -89,15 +89,26 @@ class GitHub:
                 "User-Agent": "SINTU-Termux-Relay",
             },
         )
-        try:
-            with urllib.request.urlopen(request, timeout=25) as response:
-                raw = response.read(1_000_000)
-                return json.loads(raw.decode("utf-8")) if raw else None
-        except urllib.error.HTTPError as exc:
-            detail = exc.read(2000).decode("utf-8", "replace")
-            if method == "POST" and exc.code == 422 and "already_exists" in detail:
-                return None
-            raise RuntimeError(f"GitHub API HTTP {exc.code}: {detail}") from None
+        # GitHub queue reads are safe to retry after transient Android DNS or
+        # transport failures. Mutating requests are never retried because a lost
+        # response could otherwise duplicate an issue comment or other action.
+        max_attempts = 3 if method == "GET" else 1
+        for attempt in range(max_attempts):
+            try:
+                with urllib.request.urlopen(request, timeout=25) as response:
+                    raw = response.read(1_000_000)
+                    return json.loads(raw.decode("utf-8")) if raw else None
+            except urllib.error.HTTPError as exc:
+                detail = exc.read(2000).decode("utf-8", "replace")
+                if method == "POST" and exc.code == 422 and "already_exists" in detail:
+                    return None
+                raise RuntimeError(f"GitHub API HTTP {exc.code}: {detail}") from None
+            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
+                if attempt + 1 >= max_attempts:
+                    raise RuntimeError(
+                        f"GitHub API transport error after {max_attempts} attempt(s): {exc}"
+                    ) from None
+                time.sleep(0.5 * (2 ** attempt))
 
     def ensure_labels(self):
         for name, color, description in (
