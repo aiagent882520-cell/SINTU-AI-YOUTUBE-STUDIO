@@ -1020,3 +1020,51 @@ def test_owner_media_executor_advances_render_and_package_after_owner_review(tmp
         run["id"], "render", "running", owner_username="other",
     ) is None
 
+
+
+
+def test_publish_link_requires_exact_owner_run_render_and_completed_package():
+    from app.production_runtime import validate_publishable_render_binding
+
+    video_id = "a" * 32
+    run = {
+        "status": "completed",
+        "pipeline_stages": [
+            {"stage_id": "render", "status": "completed"},
+            {"stage_id": "package", "status": "completed"},
+        ],
+        "result": {
+            "render": {
+                "render": {
+                    "filename": video_id + ".mp4",
+                    "quality_report": {"verified": True},
+                    "provenance_manifest": "production_manifests/run.json",
+                }
+            }
+        },
+    }
+    assert validate_publishable_render_binding(run, video_id) is True
+    assert validate_publishable_render_binding(run, "b" * 32) is False
+
+    wrong_owner_scope = dict(run)
+    wrong_owner_scope["status"] = "running"
+    assert validate_publishable_render_binding(wrong_owner_scope, video_id) is False
+
+    incomplete_package = {
+        **run,
+        "pipeline_stages": [
+            {"stage_id": "render", "status": "completed"},
+            {"stage_id": "package", "status": "pending"},
+        ],
+    }
+    assert validate_publishable_render_binding(incomplete_package, video_id) is False
+
+    unverified_render = {
+        **run,
+        "result": {"render": {"render": {
+            "filename": video_id + ".mp4",
+            "quality_report": {"verified": False},
+            "provenance_manifest": "production_manifests/run.json",
+        }}},
+    }
+    assert validate_publishable_render_binding(unverified_render, video_id) is False
