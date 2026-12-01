@@ -171,7 +171,7 @@ def _replace_placeholders(value, prompt, negative, width, height, seed, checkpoi
     if isinstance(value, dict):
         return {key: _replace_placeholders(item, prompt, negative, width, height, seed, checkpoint) for key, item in value.items()}
     if isinstance(value, list):
-        return [_replace_placeholders(item, prompt, negative, width, height, seed) for item in value]
+        return [_replace_placeholders(item, prompt, negative, width, height, seed, checkpoint) for item in value]
     if value == "__SINTU_PROMPT__":
         return prompt
     if value == "__SINTU_NEGATIVE__":
