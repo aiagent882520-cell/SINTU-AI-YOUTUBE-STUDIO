@@ -81,24 +81,34 @@ STATIC = ROOT / "static"
 MUSIC_DIR = DATA_DIR / "generated_music"
 ALLOWED_MUSIC_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
 
-app = FastAPI(title="SINTU AI YOUTUBE STUDIO", version="0.3.0")
+from contextlib import asynccontextmanager
+
+
+@asynccontextmanager
+async def app_lifespan(application: FastAPI):
+    """Recover durable work and supervise workers for the application lifetime."""
+    try:
+        recover_interrupted_runs()
+        durable_render_queue.recover_expired_leases()
+        production_factory_supervisor.start()
+        start_flow_auto_import(DATA_DIR, AI_VIDEO_DIR)
+        yield
+    finally:
+        # Always release both workers, including when startup partially fails.
+        try:
+            production_factory_supervisor.stop()
+        finally:
+            stop_flow_auto_import()
+
+
+app = FastAPI(
+    title="SINTU AI YOUTUBE STUDIO",
+    version="0.3.0",
+    lifespan=app_lifespan,
+)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(earning_router)
 app.include_router(termux_bridge_router)
-
-@app.on_event("startup")
-def start_google_flow_auto_import():
-    """Recover interrupted jobs, supervise queued production, then watch Android Downloads."""
-    recover_interrupted_runs()
-    durable_render_queue.recover_expired_leases()
-    production_factory_supervisor.start()
-    start_flow_auto_import(DATA_DIR, AI_VIDEO_DIR)
-
-
-@app.on_event("shutdown")
-def stop_google_flow_auto_import():
-    production_factory_supervisor.stop()
-    stop_flow_auto_import()
 
 
 # Application firewall: IP allowlist, API request throttling and browser CSRF checks.
