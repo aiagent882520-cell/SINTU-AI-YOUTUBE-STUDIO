@@ -500,3 +500,23 @@ def test_bundled_workflow_injects_selected_checkpoint_into_generation(monkeypatc
     assert submitted[0]["4"]["inputs"]["width"] == 768
     assert submitted[0]["4"]["inputs"]["height"] == 1360
     assert submitted[0]["2"]["inputs"]["text"] == "A fort at sunrise"
+
+    
+def test_bundled_workflow_rejects_configured_checkpoint_not_installed(monkeypatch):
+    monkeypatch.delenv("COMFYUI_IMAGE_WORKFLOW_PATH", raising=False)
+    monkeypatch.setenv("COMFYUI_IMAGE_CHECKPOINT", "missing.safetensors")
+    def request(url, data=None, timeout=30):
+        if url.endswith("/system_stats"):
+            return b'{"system":{}}'
+        return json.dumps({
+            "CheckpointLoaderSimple": {"input": {"required": {
+                "ckpt_name": ["COMBO", {"options": []}]
+            }}},
+            "CLIPTextEncode": {}, "EmptyLatentImage": {}, "KSampler": {},
+            "VAEDecode": {}, "SaveImage": {},
+        }).encode()
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
+    monkeypatch.setattr(comfyui_client, "_request", request)
+    status = comfyui_client.image_workflow_status()
+    assert status["available"] is False
+    assert status["missing_models"][0]["configured"] == "missing.safetensors"
