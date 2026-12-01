@@ -579,3 +579,38 @@ def test_comfyui_video_generation_rejects_invalid_request_before_server_probe(mo
     with pytest.raises(comfyui_client.ComfyUIUnavailable):
         comfyui_client.generate_video_bytes("valid prompt", 720, 1280, 1201, 24)
 
+
+
+def test_comfyui_rejects_workflow_larger_than_two_mib(tmp_path, monkeypatch):
+    workflow = tmp_path / "oversized.json"
+    workflow.write_text(' ' * (2 * 1024 * 1024 + 1), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
+    loaded, configured, reason = comfyui_client._load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+    assert loaded is None
+    assert configured is False
+    assert "2 MiB" in reason
+
+
+def test_comfyui_rejects_workflow_with_more_than_500_nodes(tmp_path, monkeypatch):
+    workflow = tmp_path / "too-many-nodes.json"
+    data = {
+        str(index): {"class_type": "NoOp", "inputs": {}}
+        for index in range(501)
+    }
+    workflow.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
+    loaded, configured, reason = comfyui_client._load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+    assert loaded is None
+    assert configured is False
+    assert "500-node" in reason
+
+
+def test_comfyui_rejects_workflow_node_with_oversized_class_type_or_inputs(tmp_path, monkeypatch):
+    workflow = tmp_path / "oversized-node.json"
+    data = {"1": {"class_type": "N" * 129, "inputs": {}}}
+    workflow.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
+    loaded, configured, reason = comfyui_client._load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+    assert loaded is None
+    assert configured is False
+    assert "bounded class_type" in reason
