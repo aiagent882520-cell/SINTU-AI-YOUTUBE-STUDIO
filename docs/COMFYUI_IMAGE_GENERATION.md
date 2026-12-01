@@ -1,17 +1,26 @@
 # SINTU local AI image generation
 
 SINTU supports real local generative image creation through ComfyUI. The bundled
-workflow uses the standard ComfyUI SDXL nodes and the checkpoint
-`sd_xl_base_1.0.safetensors`. It accepts SINTU prompt, width, height and seed
-placeholders and saves generated images through ComfyUI's API.
+workflow uses ComfyUI's standard checkpoint, text-encoding, sampler, latent,
+VAE-decode and save nodes. It is checkpoint-agnostic at configuration time:
+SINTU selects an installed checkpoint or uses the exact filename pinned in
+`COMFYUI_IMAGE_CHECKPOINT`. Not every checkpoint family is compatible with
+every resolution or has the same memory requirements; choose a model suitable
+for the configured portrait, landscape and square dimensions. The separate
+`scripts/setup_comfyui_image.sh` path configures the SDXL workflow and its
+documented SDXL checkpoint. The bundled workflow accepts SINTU prompt, width,
+height and seed placeholders and saves generated images through ComfyUI's API.
 
 ## Configure
 
 1. Install and run ComfyUI on the same computer/device as SINTU at
    `http://127.0.0.1:8188`.
-2. Install an SDXL-compatible checkpoint in ComfyUI's
-   `models/checkpoints` directory. The bundled workflow defaults to
-   `sd_xl_base_1.0.safetensors`.
+2. Install a checkpoint compatible with the dimensions and memory available on
+   your ComfyUI host in `models/checkpoints`. The bundled workflow automatically
+   selects the first checkpoint advertised by ComfyUI unless
+   `COMFYUI_IMAGE_CHECKPOINT` pins an exact installed filename. For an SDXL
+   setup, use the separate `scripts/setup_comfyui_image.sh` workflow and its
+   documented SDXL checkpoint.
 3. From the SINTU repository run `bash scripts/setup_comfyui_image.sh`.
 4. Restart SINTU and inspect `GET /api/media/image/status` (or the image
    status endpoint exposed by the installed app) for ComfyUI availability.
@@ -20,8 +29,9 @@ placeholders and saves generated images through ComfyUI's API.
 
 ## Device constraints
 
-ComfyUI and SDXL are resource-intensive. Android/Termux phones usually cannot
-run SDXL reliably. Use a capable host running ComfyUI alongside SINTU or through
+ComfyUI model requirements vary: SDXL is resource-intensive, while smaller
+checkpoints may run on more modest hosts. Android/Termux phones usually cannot
+run large diffusion models reliably. Use a capable host running ComfyUI alongside SINTU or through
 the supported local Docker host bridge. The current ComfyUI client intentionally
 rejects arbitrary LAN/public IPs and permits loopback/Docker-host endpoints only;
 do not expose ComfyUI's unauthenticated port to the public internet.
@@ -72,11 +82,12 @@ scene, and whether the images were used as full-frame plates.
 Documentary narration has a separate neural-voice gate: local Piper TTS with
 the Hindi voice model is required. eSpeak remains available only as a clearly
 synthetic fallback for non-documentary workflows. These production gates do
-not install models automatically; configure ComfyUI/SDXL and Piper first.
+not install models automatically; configure ComfyUI with a compatible checkpoint
+and configure Piper first.
 
 ## Bundled no-export workflow
 
-The default SINTU configuration now also includes `workflows/comfyui/sd15_image_api.json`. When `COMFYUI_IMAGE_WORKFLOW_PATH` is blank, SINTU loads this standard-node workflow automatically; no custom JSON export is needed. It checks ComfyUI's advertised checkpoint list and selects the first installed checkpoint. Set `COMFYUI_IMAGE_CHECKPOINT` to pin an exact installed filename. The existing `scripts/setup_comfyui_image.sh` remains available for users who explicitly want the SDXL workflow at `config/comfyui/sdxl_image_api.json`.
+The default SINTU configuration includes `workflows/comfyui/sd15_image_api.json`. When `COMFYUI_IMAGE_WORKFLOW_PATH` is blank, SINTU loads this standard-node workflow automatically; no custom JSON export is needed. It checks ComfyUI's advertised checkpoint list and selects the first installed checkpoint. Set `COMFYUI_IMAGE_CHECKPOINT` to pin an exact installed filename. The existing `scripts/setup_comfyui_image.sh` remains available for users who explicitly want the separate SDXL workflow at `config/comfyui/sdxl_image_api.json`.
 
 The bundled default supports prompt, negative prompt, portrait/landscape/square dimensions, random seed, KSampler inference and local SaveImage output. Model weights are deliberately not included because of size and model-specific licensing. A real inference still requires ComfyUI and a compatible checkpoint to be installed and running.
 
