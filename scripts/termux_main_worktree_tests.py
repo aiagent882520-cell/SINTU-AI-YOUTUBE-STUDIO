@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Run the GitHub main test suite in an isolated Termux git worktree.
+"""Run the GitHub main test suite in a fresh, isolated Termux verification worktree.
 
-The user's existing checkout is never reset, stashed, cleaned, or overwritten.
+The user's existing checkout and any previously registered worktree are never reset, stashed, cleaned, or overwritten. A dedicated main-verified path avoids colliding with an older dirty main worktree.
 The shared virtualenv is reused; only a clean dedicated worktree is checked out.
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORKTREE = Path.home() / ".sintu" / "worktrees" / "main"
+WORKTREE = Path.home() / ".sintu" / "worktrees" / "main-verified"
 PYTHON = ROOT / ".venv" / "bin" / "python"
 if not PYTHON.is_file():
     PYTHON = Path(sys.executable)
