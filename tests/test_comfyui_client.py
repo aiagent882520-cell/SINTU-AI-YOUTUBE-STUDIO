@@ -614,3 +614,32 @@ def test_comfyui_rejects_workflow_node_with_oversized_class_type_or_inputs(tmp_p
     assert loaded is None
     assert configured is False
     assert "bounded class_type" in reason
+
+
+
+def test_comfyui_image_output_ignores_malformed_nodes_and_entries():
+    entry = {"outputs": {
+        "1": None,
+        "2": {"images": "not-a-list"},
+        "3": {"images": [None, "image.png", {"filename": 42},
+                          {"filename": "scene.png", "subfolder": "sintu"}]},
+    }}
+    items = comfyui_client._image_output_items(entry)
+    assert len(items) == 1
+    assert items[0]["filename"] == "scene.png"
+
+
+def test_comfyui_image_output_returns_empty_for_malformed_history():
+    assert comfyui_client._image_output_items(None) == []
+    assert comfyui_client._image_output_items({"outputs": []}) == []
+
+
+def test_comfyui_media_output_rejects_empty_or_invalid_payloads():
+    for payload in (None, "", "not-bytes", b""):
+        for media_kind in ("image", "video"):
+            try:
+                comfyui_client._require_output_bytes(payload, media_kind)
+                assert False, "Expected invalid output rejection"
+            except comfyui_client.ComfyUIUnavailable as exc:
+                assert media_kind in str(exc)
+    assert comfyui_client._require_output_bytes(b"valid-media", "image") == b"valid-media"
