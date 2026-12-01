@@ -462,3 +462,10 @@ Follow-up workload CSV export: the community review workload panel can download 
    ```
 7. A successful CI Docker build or local health check is **not** a public deployment. Mark deployment live only after the host is provisioned, DNS/TLS work, persistent storage is attached and the remote health probe passes.
 
+
+
+### Ready-to-use local AI image generation
+- SINTU ships `workflows/comfyui/sd15_image_api.json`, a standard-node Stable Diffusion image workflow. The default path needs no manual workflow export or custom node pack.
+- If `COMFYUI_IMAGE_WORKFLOW_PATH` is blank, SINTU loads the bundled workflow and auto-selects the first checkpoint advertised by local ComfyUI. Set `COMFYUI_IMAGE_CHECKPOINT` to pin an exact filename.
+- Install ComfyUI and a properly licensed checkpoint separately; model weights are not committed. Set `SINTU_IMAGE_GENERATION_MODE=ai` to require real ComfyUI inference and disable procedural fallback.
+- Setup and limitations: [docs/COMFYUI_IMAGE_GENERATION.md](docs/COMFYUI_IMAGE_GENERATION.md). Termux can host the dashboard, but a low-memory Android phone is not assumed to run Stable Diffusion inference.

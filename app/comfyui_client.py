@@ -20,9 +20,13 @@ def _base_url():
 
 def _load_api_workflow(env_name, required_placeholders=None):
     configured = os.getenv(env_name, "").strip()
-    if not configured:
+    if not configured and env_name == "COMFYUI_IMAGE_WORKFLOW_PATH":
+        path = Path(__file__).resolve().parent.parent / "workflows" / "comfyui" / "sd15_image_api.json"
+        configured = str(path)
+    elif not configured:
         return None, False, "API workflow file path is not configured."
-    path = Path(configured).expanduser()
+    else:
+        path = Path(configured).expanduser()
     if not path.is_file():
         return None, False, "Configured API workflow file was not found."
     try:
@@ -70,16 +74,21 @@ def _engine_status(env_name):
     required = ("__SINTU_PROMPT__", "__SINTU_WIDTH__", "__SINTU_HEIGHT__")
     if env_name == "COMFYUI_VIDEO_WORKFLOW_PATH":
         required += ("__SINTU_FRAMES__", "__SINTU_FPS__")
+    using_bundled_image_workflow = env_name == "COMFYUI_IMAGE_WORKFLOW_PATH" and not os.getenv(env_name, "").strip()
+    if using_bundled_image_workflow:
+        required += ("__SINTU_NEGATIVE__", "__SINTU_SEED__", "__SINTU_CHECKPOINT__")
     workflow, configured, reason = _load_api_workflow(env_name, required)
+    valid = bool(configured and workflow is not None)
+    workflow = workflow or {}
     try:
         base = _base_url()
     except ComfyUIUnavailable:
         return {"available": False, "server_reachable": False, "workflow_configured": configured,
-                "workflow_valid": configured, "nodes_verified": False, "missing_nodes": [],
+                "workflow_valid": valid, "nodes_verified": False, "missing_nodes": [],
                 "workflow_node_types": [], "reason": "ComfyUI URL must use localhost or the Docker host bridge."}
     if not configured:
         return {"available": False, "server_reachable": False, "workflow_configured": False,
-                "workflow_valid": False, "nodes_verified": False, "missing_nodes": [],
+                "workflow_valid": valid, "nodes_verified": False, "missing_nodes": [],
                 "workflow_node_types": [], "base_url": base, "reason": reason}
     try:
         response = json.loads(_request(base + "/system_stats", timeout=2))
@@ -90,6 +99,7 @@ def _engine_status(env_name):
     nodes_verified = False
     missing_nodes = []
     missing_models = []
+    selected_checkpoint = None
     if reachable:
         try:
             object_info = json.loads(_request(base + "/object_info", timeout=10))
@@ -98,7 +108,9 @@ def _engine_status(env_name):
                 missing_nodes = [node_type for node_type in node_types if node_type not in object_info]
                 # Check every installed node independently: one missing custom node
                 # must not hide a separate missing checkpoint/LoRA on another node.
-                missing_models = _missing_model_files(workflow, object_info)
+                if env_name == "COMFYUI_IMAGE_WORKFLOW_PATH":
+                    selected_checkpoint = _select_image_checkpoint(workflow, object_info, missing_models)
+                missing_models.extend(_missing_model_files(workflow, object_info))
         except Exception:
             nodes_verified = False
     if not reachable:
@@ -111,12 +123,40 @@ def _engine_status(env_name):
         reason = "ComfyUI does not list configured model files: " + ", ".join(item["configured"] for item in missing_models)
     else:
         reason = None
-    available = bool(configured and reachable and nodes_verified and not missing_nodes and not missing_models)
+    available = bool(configured and valid and reachable and nodes_verified and not missing_nodes and not missing_models)
     return {"available": available, "server_reachable": reachable,
-            "workflow_configured": configured, "workflow_valid": configured,
+            "workflow_configured": configured, "workflow_valid": valid,
             "nodes_verified": nodes_verified, "missing_nodes": missing_nodes,
             "missing_models": missing_models,
-            "workflow_node_types": node_types, "base_url": base, "reason": reason}
+            "workflow_node_types": node_types, "base_url": base, "reason": reason,
+            "selected_checkpoint": selected_checkpoint}
+
+def _select_image_checkpoint(workflow, object_info, missing_models):
+    """Resolve the bundled checkpoint placeholder to an installed ComfyUI model."""
+    configured = os.getenv("COMFYUI_IMAGE_CHECKPOINT", "").strip()
+    for node_id, node in workflow.items():
+        if node.get("class_type") != "CheckpointLoaderSimple":
+            continue
+        inputs = node.get("inputs", {})
+        for input_name, value in list(inputs.items()):
+            if value != "__SINTU_CHECKPOINT__":
+                continue
+            info = object_info.get("CheckpointLoaderSimple", {})
+            sections = info.get("input", {}) if isinstance(info, dict) else {}
+            definition = (sections.get("required", {}) or {}).get(input_name, [])
+            choices = definition[1].get("options", []) if isinstance(definition, list) and len(definition) > 1 and isinstance(definition[1], dict) else []
+            selected = configured or (choices[0] if isinstance(choices, list) and choices else "")
+            if not selected:
+                missing_models.append({"node_id": str(node_id), "node_type": "CheckpointLoaderSimple",
+                                       "input": input_name, "configured": "No installed checkpoint found"})
+                return None
+            inputs[input_name] = selected
+            if isinstance(choices, list) and choices and selected not in choices:
+                missing_models.append({"node_id": str(node_id), "node_type": "CheckpointLoaderSimple",
+                                       "input": input_name, "configured": selected})
+            return selected
+    return configured or None
+
 
 def image_workflow_status():
     return _engine_status("COMFYUI_IMAGE_WORKFLOW_PATH")
@@ -140,6 +180,8 @@ def _replace_placeholders(value, prompt, negative, width, height, seed):
         return height
     if value == "__SINTU_SEED__":
         return seed
+    if value == "__SINTU_CHECKPOINT__":
+        return checkpoint or os.getenv("COMFYUI_IMAGE_CHECKPOINT", "")
     return value
 
 def _request(url, data=None, timeout=30):
@@ -158,7 +200,7 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240):
         raise ComfyUIUnavailable(reason or "ComfyUI image workflow is invalid.")
     workflow = _replace_placeholders(workflow, prompt,
         "text, watermark, low quality, distorted, malformed, extra limbs",
-        width, height, secrets.randbelow(2**31 - 1))
+        width, height, secrets.randbelow(2**31 - 1), status.get("selected_checkpoint"))
     base = status["base_url"]
     try:
         submitted = json.loads(_request(base + "/prompt", json.dumps({"prompt": workflow, "client_id": secrets.token_hex(12)}).encode(), 30))
