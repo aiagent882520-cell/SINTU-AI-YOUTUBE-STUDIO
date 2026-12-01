@@ -28,6 +28,21 @@ def relay_heartbeat_status(path: Path | None = None, *, max_age_seconds: int = 2
         raise RuntimeError(f"GitHub relay heartbeat is stale ({age:.1f}s; limit {max_age_seconds}s)")
     return {"last_successful_poll_age_seconds": round(max(0.0, age), 1)}
 
+def termux_boot_status(installed_path: Path | None = None, source_path: Path | None = None):
+    """Verify the Android boot hook is installed, executable, and current."""
+    installed = installed_path or (Path.home() / ".termux" / "boot" / "10-sintu.sh")
+    source = source_path or (ROOT / "scripts" / "termux_boot.sh")
+    if source.is_symlink() or not source.is_file():
+        raise RuntimeError("Repository Termux boot entrypoint is missing or unsafe")
+    if installed.is_symlink() or not installed.is_file():
+        raise RuntimeError("Termux:Boot entrypoint is not installed or is unsafe")
+    if not os.access(installed, os.X_OK):
+        raise RuntimeError("Termux:Boot entrypoint is not executable")
+    if installed.read_bytes() != source.read_bytes():
+        raise RuntimeError("Installed Termux:Boot entrypoint is outdated")
+    return {"installed": str(installed), "executable": True, "matches_repository": True}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
@@ -97,6 +112,7 @@ def main():
             raise RuntimeError("GitHub relay lock is free; relay is not running")
     results.append(run_check("github_relay_singleton", relay_lock))
     results.append(run_check("github_relay_poll", relay_heartbeat_status))
+    results.append(run_check("termux_boot_autostart", termux_boot_status))
     report = {"ok": all(item["ok"] for item in results), "checks": results}
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["ok"] else 1
