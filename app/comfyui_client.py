@@ -27,7 +27,7 @@ def _has_excessive_json_nesting(payload, max_depth=64):
         if in_string:
             if escaped:
                 escaped = False
-            elif char == "\\\\":
+            elif char == "\\":
                 escaped = True
             elif char == '"':
                 in_string = False
