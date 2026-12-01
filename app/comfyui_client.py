@@ -142,6 +142,8 @@ def _select_image_checkpoint(workflow, object_info, missing_models):
         inputs = node.get("inputs", {})
         for input_name, value in list(inputs.items()):
             if value != "__SINTU_CHECKPOINT__":
+                if input_name == "ckpt_name" and isinstance(value, str):
+                    return value
                 continue
             info = object_info.get("CheckpointLoaderSimple", {})
             sections = info.get("input", {}) if isinstance(info, dict) else {}
@@ -153,11 +155,11 @@ def _select_image_checkpoint(workflow, object_info, missing_models):
                                        "input": input_name, "configured": "No installed checkpoint found"})
                 return None
             inputs[input_name] = selected
-            if isinstance(choices, list) and choices and selected not in choices:
+            if isinstance(choices, list) and selected not in choices:
                 missing_models.append({"node_id": str(node_id), "node_type": "CheckpointLoaderSimple",
                                        "input": input_name, "configured": selected})
             return selected
-    return configured or None
+    return None
 
 
 def image_workflow_status():
