@@ -422,7 +422,7 @@ def record_youtube_analytics_snapshot(
     """Persist official per-video YouTube metrics against an Owner-scoped production run."""
     if not re.fullmatch(r"[a-f0-9]{32}", str(run_id or "")):
         raise ValueError("Production run ID is invalid.")
-    if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", str(youtube_video_id or "")):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", str(youtube_video_id or "")):
         raise ValueError("YouTube video ID is invalid.")
     try:
         start = datetime.strptime(start_date, "%Y-%m-%d").date()
