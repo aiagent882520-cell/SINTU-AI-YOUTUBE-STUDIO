@@ -30,14 +30,25 @@ def _load_api_workflow(env_name, required_placeholders=None):
     if not path.is_file():
         return None, False, "Configured API workflow file was not found."
     try:
+        # Workflow files are owner-configured input. Bound disk and parser work
+        # before JSON decoding so an accidental/hostile oversized file cannot
+        # exhaust the Studio process.
+        if path.stat().st_size > 2 * 1024 * 1024:
+            return None, False, "API workflow exceeds the 2 MiB size limit."
         workflow = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return None, False, "API workflow JSON could not be read."
     if not isinstance(workflow, dict) or not workflow:
         return None, False, "API workflow must be a non-empty ComfyUI API node dictionary."
+    if len(workflow) > 500:
+        return None, False, "API workflow exceeds the 500-node limit."
     for node_id, node in workflow.items():
-        if not isinstance(node, dict) or not isinstance(node.get("class_type"), str) or not isinstance(node.get("inputs"), dict):
-            return None, False, "API workflow node " + str(node_id) + " must contain class_type and inputs."
+        class_type = node.get("class_type") if isinstance(node, dict) else None
+        inputs = node.get("inputs") if isinstance(node, dict) else None
+        if (not isinstance(node_id, str) or not node_id or len(node_id) > 64
+                or not isinstance(class_type, str) or not class_type or len(class_type) > 128
+                or not isinstance(inputs, dict) or len(inputs) > 512):
+            return None, False, "API workflow node " + str(node_id)[:64] + " must contain bounded class_type and inputs."
     required = required_placeholders or ("__SINTU_PROMPT__",)
     serialized = json.dumps(workflow)
     missing = [placeholder for placeholder in required if placeholder not in serialized]
