@@ -1,9 +1,15 @@
 # SINTU local AI image generation
 
 SINTU supports real local generative image creation through ComfyUI. The bundled
-workflow uses the standard ComfyUI SDXL nodes and the checkpoint
-`sd_xl_base_1.0.safetensors`. It accepts SINTU prompt, width, height and seed
-placeholders and saves generated images through ComfyUI's API.
+workflow uses ComfyUI's standard checkpoint, text-encoding, sampler, latent,
+VAE-decode and save nodes. It is checkpoint-agnostic at configuration time:
+SINTU selects an installed checkpoint or uses the exact filename pinned in
+`COMFYUI_IMAGE_CHECKPOINT`. Not every checkpoint family is compatible with
+every resolution or has the same memory requirements; choose a model suitable
+for the configured portrait, landscape and square dimensions. The separate
+`scripts/setup_comfyui_image.sh` path configures the SDXL workflow and its
+documented SDXL checkpoint. The bundled workflow accepts SINTU prompt, width,
+height and seed placeholders and saves generated images through ComfyUI's API.
 
 ## Configure
 
@@ -78,6 +84,6 @@ not install models automatically; configure ComfyUI/SDXL and Piper first.
 
 The default SINTU configuration now also includes `workflows/comfyui/sd15_image_api.json`. When `COMFYUI_IMAGE_WORKFLOW_PATH` is blank, SINTU loads this standard-node workflow automatically; no custom JSON export is needed. It checks ComfyUI's advertised checkpoint list and selects the first installed checkpoint. Set `COMFYUI_IMAGE_CHECKPOINT` to pin an exact installed filename. The existing `scripts/setup_comfyui_image.sh` remains available for users who explicitly want the SDXL workflow at `config/comfyui/sdxl_image_api.json`.
 
-The bundled default supports prompt, negative prompt, portrait/landscape/square dimensions, random seed, KSampler inference and local SaveImage output. Model weights are deliberately not included because of size and model-specific licensing. A real inference still requires ComfyUI and a compatible checkpoint to be installed and running.
+The bundled default supports prompt, negative prompt, portrait/landscape/square dimensions, random seed, KSampler inference and local SaveImage output. Its filename contains “sd15” for historical workflow naming only; it does not pin or verify an SD 1.5 model family. Model weights are deliberately not included because of size and model-specific licensing. A real inference still requires ComfyUI and a compatible checkpoint to be installed and running.
 
 For the bundled workflow, keep `COMFYUI_IMAGE_WORKFLOW_PATH=` blank and set `COMFYUI_IMAGE_CHECKPOINT=` blank for auto-selection, or use the exact model filename. Set `SINTU_IMAGE_GENERATION_MODE=ai` to require generative AI and reject procedural fallback. Diagnostics expose the selected checkpoint and fail closed when no checkpoint is installed.
