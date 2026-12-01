@@ -5605,12 +5605,15 @@ def sync_production_run_youtube_analytics(
         raise HTTPException(status_code=422, detail="Analytics range must be ordered and no longer than 365 days.")
     with db() as conn:
         upload = conn.execute(
-            """SELECT video_id,status,youtube_video_id FROM youtube_uploads
+            """SELECT video_id,channel_id,status,youtube_video_id FROM youtube_uploads
                WHERE production_run_id=? ORDER BY updated_at DESC LIMIT 1""",
             (run_id,),
         ).fetchone()
     if not upload or upload["status"] != "COMPLETED" or not upload["youtube_video_id"]:
         raise HTTPException(status_code=409, detail="A completed YouTube upload linked to this production run is required.")
+    connection = _youtube_connection()
+    if not connection or upload["channel_id"] != connection.get("channel_id"):
+        raise HTTPException(status_code=409, detail="Reconnect the same YouTube channel that owns this production upload before syncing analytics.")
     if not validate_publishable_render_binding(run, upload["video_id"]):
         raise HTTPException(status_code=409, detail="The linked upload does not match this run's verified render and package.")
     video_id = str(upload["youtube_video_id"])
