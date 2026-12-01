@@ -396,7 +396,7 @@ def test_github_mutating_requests_are_not_retried_after_transport_failure(monkey
         )
 
     assert attempts == [25]
-\n\ndef test_fast_forward_update_refuses_dirty_primary_checkout(monkeypatch):\n    import subprocess\n\n    monkeypatch.setattr(\n        relay.subprocess, "run",\n        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 0, " M app/main.py\\n?? owner.db", ""),\n    )\n    with pytest.raises(RuntimeError, match="protect owner files"):\n        relay.ensure_clean_checkout_for_fast_forward()\n\n\ndef test_fast_forward_update_fails_closed_when_git_status_fails(monkeypatch):\n    import subprocess\n\n    monkeypatch.setattr(\n        relay.subprocess, "run",\n        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 128, "fatal: bad repository", ""),\n    )\n    with pytest.raises(RuntimeError, match="refusing fast-forward update"):\n        relay.ensure_clean_checkout_for_fast_forward()\n
+
 
 def test_fast_forward_update_refuses_dirty_primary_checkout(monkeypatch):
     import subprocess
