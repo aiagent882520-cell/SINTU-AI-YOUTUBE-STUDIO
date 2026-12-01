@@ -170,6 +170,19 @@ class GitHub:
         return self.request("PATCH", f"/issues/{number}", fields)
 
 
+def ensure_clean_checkout_for_fast_forward() -> None:
+    """Refuse to update the primary checkout when owner files are present."""
+    result = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        timeout=30, check=False,
+    )
+    if result.returncode:
+        raise RuntimeError("Could not verify checkout cleanliness; refusing fast-forward update.")
+    if result.stdout.strip():
+        raise RuntimeError("Primary checkout has local changes; refusing git pull to protect owner files.")
+
+
 def command_for(action: str, payload: dict) -> list[str]:
     if action not in ACTIONS:
         raise ValueError("Action is not on the SINTU allowlist.")
@@ -185,6 +198,7 @@ def command_for(action: str, payload: dict) -> list[str]:
     if action == "git_status":
         return ["git", "status", "--short", "--branch"]
     if action == "git_pull_ff_only":
+        ensure_clean_checkout_for_fast_forward()
         return ["git", "pull", "--ff-only", "origin", "main"]
     if action == "automation_self_test":
         return [PYTHON, "scripts/automation_self_test.py", "--json"]

@@ -274,6 +274,7 @@ def test_termux_action_allowlists_and_fixed_command_mappings_stay_in_sync(monkey
 
     monkeypatch.setattr(relay, "AUTOMATION_ONLY", False)
     monkeypatch.setattr(worker, "AUTOMATION_ONLY", False)
+    monkeypatch.setattr(relay, "ensure_clean_checkout_for_fast_forward", lambda: None)
     assert relay.ACTIONS == ALLOWED_ACTIONS
     for action in sorted(ALLOWED_ACTIONS):
         assert relay.command_for(action, {})
@@ -396,3 +397,29 @@ def test_github_mutating_requests_are_not_retried_after_transport_failure(monkey
         )
 
     assert attempts == [25]
+
+
+def test_fast_forward_update_refuses_dirty_primary_checkout(monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(
+        relay.subprocess, "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args[0], 0, " M app/main.py\n?? owner.db", ""
+        ),
+    )
+    with pytest.raises(RuntimeError, match="protect owner files"):
+        relay.ensure_clean_checkout_for_fast_forward()
+
+
+def test_fast_forward_update_fails_closed_when_git_status_fails(monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(
+        relay.subprocess, "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args[0], 128, "fatal: bad repository", ""
+        ),
+    )
+    with pytest.raises(RuntimeError, match="refusing fast-forward update"):
+        relay.ensure_clean_checkout_for_fast_forward()
