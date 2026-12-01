@@ -1,43 +1,83 @@
-# SINTU local AI image generation (ComfyUI)
+# SINTU local AI image generation
 
-SINTU ships a ready-to-run ComfyUI API workflow. No custom workflow export is required for the default image path.
+SINTU supports real local generative image creation through ComfyUI. The bundled
+workflow uses the standard ComfyUI SDXL nodes and the checkpoint
+`sd_xl_base_1.0.safetensors`. It accepts SINTU prompt, width, height and seed
+placeholders and saves generated images through ComfyUI's API.
 
-## Included
-- Standard ComfyUI nodes: checkpoint loader, positive/negative CLIP encoders, latent canvas, KSampler, VAE decode and SaveImage.
-- Portrait, landscape and square dimensions are injected at request time.
-- First installed checkpoint is auto-selected. Set `COMFYUI_IMAGE_CHECKPOINT` to pin an exact filename.
-- Server, node types and checkpoint availability are checked before AI is advertised as ready.
-- AI-only mode fails closed. Procedural fallback is not generative AI; paid APIs remain disabled by default.
+## Configure
 
-## Requirements
-1. A computer/server capable of running ComfyUI and a compatible Stable Diffusion checkpoint. Model weights are not committed (large files and model-specific licences).
-2. ComfyUI running on the same device as SINTU, or available through the supported local Docker host bridge.
-3. A checkpoint installed under ComfyUI's `models/checkpoints`. SD 1.5 is a lighter starting point; SDXL needs substantially more memory.
-4. Keep ComfyUI's API private. SINTU rejects arbitrary public URLs.
+1. Install and run ComfyUI on the same computer/device as SINTU at
+   `http://127.0.0.1:8188`.
+2. Install an SDXL-compatible checkpoint in ComfyUI's
+   `models/checkpoints` directory. The bundled workflow defaults to
+   `sd_xl_base_1.0.safetensors`.
+3. From the SINTU repository run `bash scripts/setup_comfyui_image.sh`.
+4. Restart SINTU and inspect `GET /api/media/image/status` (or the image
+   status endpoint exposed by the installed app) for ComfyUI availability.
+5. Generate a scene with the image-generation API/UI. SINTU validates and
+   stores the returned image locally.
 
-## Setup
-1. Install ComfyUI using its official guide: https://docs.comfy.org/get_started
-2. Place a checkpoint you are licensed to use in `ComfyUI/models/checkpoints/`.
-3. Start ComfyUI and verify `http://127.0.0.1:8188/system_stats`.
-4. In SINTU's private `.env`:
-   ```dotenv
-   COMFYUI_BASE_URL=http://127.0.0.1:8188
-   COMFYUI_IMAGE_WORKFLOW_PATH=
-   COMFYUI_IMAGE_CHECKPOINT=
-   SINTU_IMAGE_GENERATION_MODE=ai
-   ```
-   Leave checkpoint blank to auto-select the first installed checkpoint. To pin one, set its exact filename.
-5. Restart SINTU. Diagnostics must show ComfyUI reachable, nodes verified, no missing models and a selected checkpoint.
-6. Generate a test image and inspect its JPEG and `.source.json` provenance record.
+## Device constraints
 
-For a custom API-format workflow, set `COMFYUI_IMAGE_WORKFLOW_PATH`. It must contain `__SINTU_PROMPT__`, `__SINTU_WIDTH__` and `__SINTU_HEIGHT__`; optional placeholders are `__SINTU_NEGATIVE__`, `__SINTU_SEED__` and `__SINTU_CHECKPOINT__`.
+ComfyUI and SDXL are resource-intensive. Android/Termux phones usually cannot
+run SDXL reliably; use a capable local PC on the same trusted network or a
+supported local ComfyUI host. The current ComfyUI client intentionally permits
+loopback/Docker-host endpoints only; do not expose ComfyUI's unauthenticated
+port to the public internet.
 
-## Android / Termux reality
-Termux can host the SINTU dashboard, but a phone with limited RAM/storage is generally not a practical Stable Diffusion host. This code does not pretend a cloud GPU exists, silently open a public ComfyUI port, or download multi-gigabyte weights onto the phone. Until a compatible local ComfyUI server and model are actually running, diagnostics report AI generation unavailable. The bundled workflow removes manual JSON wiring; it does not remove hardware/model requirements.
+The app's procedural renderer is an illustration fallback, not generative AI.
+A Wikimedia Commons photograph is a real source photograph, not AI generation.
+SINTU reports the provider so these outputs are not confused. Paid APIs remain
+disabled by default and are not required for the local ComfyUI path.
 
-## Verification
+
+## Strict documentary media acceptance
+
+The normal offline E2E can use explicitly labelled local fallbacks so CI remains
+fully offline. That is not proof of generative-AI imagery or natural narration.
+After configuring ComfyUI and a Piper Hindi voice model, run:
+
 ```bash
-python -m pytest -q tests/test_comfyui_client.py
-python scripts/live_e2e.py
+python scripts/live_e2e.py --offline-video --require-ai-images --require-piper-voice
 ```
-Mocked CI validates workflow wiring/status. Real image generation is proven only after live ComfyUI inference on the target host.
+
+This strict mode fails unless **all 15 scene images** report the
+`ComfyUI (local AI)` provider and the narration engine reports `Piper TTS`.
+It rejects procedural illustrations, Wikimedia photographs, and eSpeak as
+substitutes for those two acceptance requirements. The JSON result records
+per-scene providers and the selected voice engine. The command renders a
+local test video; it does not publish or upload anything.
+
+For an image-only acceptance run, omit `--require-piper-voice`; for a voice-only
+acceptance run, omit `--require-ai-images`. Real pronunciation and overall
+voice naturalness still require listening review by the owner before release.
+
+## Production Factory documentary route
+
+The approved Production Factory `/api/production/runs/{run_id}/produce-media`
+route requires exactly **15 unique scene prompts** for documentary formats.
+Missing, duplicate, or incorrectly counted scenes are rejected before media
+generation starts. The API integration test exercises all 15 scenes rather
+than a shortened fixture.
+
+The route also applies the same real-image requirement to documentary formats:
+ComfyUI must be healthy before rendering starts, and SINTU generates one
+ComfyUI image for every scene prompt. A procedural or Wikimedia result cannot
+satisfy this gate. The scene-specific images are passed into the animation
+renderer as full-frame visual plates, with the local motion layers rendered
+over them. The animation report records the image count, provider for each
+scene, and whether the images were used as full-frame plates.
+
+Documentary narration has a separate neural-voice gate: local Piper TTS with
+the Hindi voice model is required. eSpeak remains available only as a clearly
+synthetic fallback for non-documentary workflows. These production gates do
+not install models automatically; configure ComfyUI/SDXL and Piper first.
+
+## Bundled no-export workflow
+
+The default SINTU configuration now also includes `workflows/comfyui/sd15_image_api.json`. When `COMFYUI_IMAGE_WORKFLOW_PATH` is blank, SINTU loads this standard-node workflow automatically; no custom JSON export is needed. It checks ComfyUI's advertised checkpoint list and selects the first installed checkpoint. Set `COMFYUI_IMAGE_CHECKPOINT` to pin an exact installed filename. The existing `scripts/setup_comfyui_image.sh` remains available for users who explicitly want the SDXL workflow at `config/comfyui/sdxl_image_api.json`.
+
+The bundled default supports prompt, negative prompt, portrait/landscape/square dimensions, random seed, KSampler inference and local SaveImage output. Model weights are deliberately not included because of size and model-specific licensing. A real inference still requires ComfyUI and a compatible checkpoint to be installed and running.
+
+For the bundled workflow, keep `COMFYUI_IMAGE_WORKFLOW_PATH=` blank and set `COMFYUI_IMAGE_CHECKPOINT=` blank for auto-selection, or use the exact model filename. Set `SINTU_IMAGE_GENERATION_MODE=ai` to require generative AI and reject procedural fallback. Diagnostics expose the selected checkpoint and fail closed when no checkpoint is installed.
