@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from io import BytesIO
@@ -57,6 +58,28 @@ def _save_generated_image(raw: bytes):
         output.unlink(missing_ok=True)
         raise ImageGenerationFailed("Generated image could not be stored safely.") from None
     return image_id, image, output
+
+
+def _write_image_sidecar(output: Path, metadata: dict) -> Path:
+    """Atomically persist image provenance so a saved asset is never silently orphaned."""
+    destination = output.with_suffix(".source.json")
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{output.stem}-", suffix=".tmp", dir=output.parent
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(metadata, stream, ensure_ascii=False, indent=2)
+            stream.write("\\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_name, destination)
+    except Exception:
+        try:
+            os.unlink(temporary_name)
+        except OSError:
+            pass
+        raise
+    return destination
 
 
 def image_status():
@@ -181,9 +204,13 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     }
     if provider == "Wikimedia Commons (licensed real photograph)":
         metadata["source"] = provenance
-    output.with_suffix(".source.json").write_text(
-        json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    try:
+        _write_image_sidecar(output, metadata)
+    except (OSError, TypeError, ValueError):
+        # The image and its provenance form one deliverable. Do not leave an
+        # apparently successful asset behind when its source record cannot be saved.
+        output.unlink(missing_ok=True)
+        raise ImageGenerationFailed("Generated image provenance could not be stored safely.") from None
     return {"image_id": image_id, "url": f"/api/images/{image_id}", "kind": kind,
             "aspect": aspect, "width": image.width, "height": image.height,
             "format": "JPEG", "size_bytes": output.stat().st_size,
