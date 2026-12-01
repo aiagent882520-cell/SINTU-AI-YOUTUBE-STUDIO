@@ -1,83 +1,87 @@
 #!/usr/bin/env python3
-"""Run the GitHub main test suite in a fresh, isolated Termux verification worktree.
-
-The user's existing checkout and any previously registered worktree are never reset, stashed, cleaned, or overwritten. A dedicated main-verified path avoids colliding with an older dirty main worktree.
-The shared virtualenv is reused; only a clean dedicated worktree is checked out.
-"""
+"""Run latest-main tests in an isolated Termux worktree without touching dirty paths."""
 from __future__ import annotations
-
 import os
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORKTREE = Path.home() / ".sintu" / "worktrees" / "main-verified"
+BASE = Path.home() / ".sintu" / "worktrees" / "main-verified"
 PYTHON = ROOT / ".venv" / "bin" / "python"
 if not PYTHON.is_file():
     PYTHON = Path(sys.executable)
 
 
 def git(*args: str, cwd: Path = ROOT) -> str:
-    result = subprocess.run(
-        ["git", *args], cwd=cwd, text=True, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, check=False, timeout=180,
-    )
+    result = subprocess.run(["git", *args], cwd=cwd, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False, timeout=180)
     if result.returncode:
-        raise RuntimeError(f"git {' '.join(args)} failed (exit {result.returncode}):\n{result.stdout[-5000:]}")
+        raise RuntimeError(f"git {' '.join(args)} failed ({result.returncode}):\n{result.stdout[-5000:]}")
     return result.stdout.strip()
 
 
 def registered_worktrees() -> set[Path]:
-    output = git("worktree", "list", "--porcelain")
-    paths = set()
-    for line in output.splitlines():
-        if line.startswith("worktree "):
-            paths.add(Path(line[9:]).resolve())
-    return paths
+    return {Path(line[9:]).resolve() for line in git("worktree", "list", "--porcelain").splitlines()
+            if line.startswith("worktree ")}
 
 
-def prepare_worktree() -> str:
-    for candidate in (WORKTREE.parent.parent, WORKTREE.parent, WORKTREE):
-        if candidate.is_symlink():
-            raise RuntimeError("Dedicated main worktree path contains a symlink; refusing to use it.")
-    WORKTREE.parent.mkdir(parents=True, exist_ok=True)
+def choose_safe_worktree() -> Path:
     home = Path.home().resolve()
-    target = WORKTREE.resolve()
-    if not target.is_relative_to(home):
-        raise RuntimeError("Dedicated main worktree path resolves outside the Termux home directory.")
+    parent = BASE.parent
+    for path in (parent.parent, parent):
+        if path.is_symlink():
+            raise RuntimeError(f"Verification parent is a symlink: {path}")
+    parent.mkdir(parents=True, exist_ok=True)
+    registered = registered_worktrees()
+    for index in range(1000):
+        candidate = BASE if index == 0 else BASE.with_name(f"{BASE.name}-{index}")
+        if candidate.is_symlink():
+            continue
+        resolved = candidate.resolve()
+        if not resolved.is_relative_to(home):
+            continue
+        if not candidate.exists():
+            return candidate
+        if resolved not in registered:
+            continue
+        dirty = git("-C", str(candidate), "status", "--porcelain", "--untracked-files=all")
+        if not dirty:
+            return candidate
+        # Preserve dirty registered worktree and try a fresh numbered path.
+    raise RuntimeError("No safe verification path available; all existing paths were preserved.")
+
+
+def prepare_worktree(worktree: Path) -> str:
     git("fetch", "origin", "main:refs/remotes/origin/main")
     registered = registered_worktrees()
-    target = WORKTREE.resolve()
-    if WORKTREE.exists():
-        if target not in registered:
-            raise RuntimeError("Dedicated worktree path already exists but is not registered with this repository; refusing to modify it.")
-        dirty = git("-C", str(WORKTREE), "status", "--porcelain", "--untracked-files=all")
-        if dirty:
-            raise RuntimeError("Dedicated main worktree contains local changes; refusing to overwrite them.")
-        git("-C", str(WORKTREE), "checkout", "--detach", "origin/main")
+    resolved = worktree.resolve()
+    if worktree.exists():
+        if resolved not in registered:
+            raise RuntimeError("Selected path is not a registered Git worktree; refusing to modify it.")
+        if git("-C", str(worktree), "status", "--porcelain", "--untracked-files=all"):
+            raise RuntimeError("Selected verification worktree became dirty; refusing to modify it.")
+        git("-C", str(worktree), "checkout", "--detach", "origin/main")
     else:
-        if target in registered:
-            raise RuntimeError("Git reports the dedicated worktree as registered but its directory is missing.")
-        git("worktree", "add", "--detach", str(WORKTREE), "origin/main")
-    head = git("-C", str(WORKTREE), "rev-parse", "HEAD")
-    upstream = git("rev-parse", "origin/main")
-    if head != upstream:
+        if resolved in registered:
+            raise RuntimeError("Git reports selected worktree registered but directory is missing.")
+        git("worktree", "add", "--detach", str(worktree), "origin/main")
+    head = git("-C", str(worktree), "rev-parse", "HEAD")
+    if head != git("rev-parse", "origin/main"):
         raise RuntimeError("Isolated worktree HEAD does not match fetched origin/main.")
     return head
 
 
 def main() -> int:
     try:
-        head = prepare_worktree()
+        worktree = choose_safe_worktree()
+        head = prepare_worktree(worktree)
         print(f"SINTU_MAIN_WORKTREE={head}", flush=True)
-        print(f"SINTU_MAIN_WORKTREE_PATH={WORKTREE}", flush=True)
+        print(f"SINTU_MAIN_WORKTREE_PATH={worktree}", flush=True)
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1"}
-        result = subprocess.run(
-            [str(PYTHON), "-m", "pytest", "-q"], cwd=WORKTREE,
+        result = subprocess.run([str(PYTHON), "-m", "pytest", "-q"], cwd=worktree,
             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            timeout=1800, check=False, env=env,
-        )
+            timeout=1800, check=False, env=env)
         output = result.stdout or "(pytest produced no output)"
         print(output[-16000:], end="" if output.endswith("\n") else "\n")
         print(f"SINTU_MAIN_WORKTREE_TEST_EXIT={result.returncode}")
