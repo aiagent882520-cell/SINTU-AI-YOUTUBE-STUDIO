@@ -1045,6 +1045,9 @@ def test_youtube_analytics_snapshots_are_owner_scoped_validated_and_idempotent(t
     assert any(event["event_type"] == "youtube_analytics_snapshot_recorded"
                for event in runtime.list_run_events(run["id"], "owner-a"))
 
+    # Move the run out of its completed state before checking the lifecycle guard.
+    with runtime._connect() as conn:
+        conn.execute("UPDATE production_runs SET status='running' WHERE id=?", (run["id"],))
     with pytest.raises(ValueError, match="completed"):
         runtime.record_youtube_analytics_snapshot(
             run["id"], "owner-a", "AbCdEf12345", "2026-12-01", "2026-12-01", metrics,
