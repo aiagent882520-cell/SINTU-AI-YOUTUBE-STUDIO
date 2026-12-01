@@ -67,3 +67,64 @@ def test_android_image_api_returns_validated_procedural_jpeg(tmp_path, monkeypat
     assert image_response.status_code == 200
     assert image_response.headers["content-type"] == "image/jpeg"
     assert image_response.content[:3] == b"\xff\xd8\xff"
+
+
+def test_image_generation_writes_complete_provenance_sidecar(tmp_path, monkeypatch):
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    monkeypatch.setattr(
+        image_generator, "image_status",
+        lambda: {
+            "comfyui_available": False, "local_available": True,
+            "enabled_by_admin": False, "provider_configured": False,
+            "access_token_configured": False, "model": "unused",
+        },
+    )
+
+    def procedural_jpeg(prompt, width, height):
+        buffer = BytesIO()
+        Image.new("RGB", (width, height), (32, 64, 96)).save(buffer, format="JPEG")
+        return buffer.getvalue()
+
+    monkeypatch.setattr(image_generator, "generate_procedural_scene_bytes", procedural_jpeg)
+    result = image_generator.generate_image("A sunrise over an Indian fort")
+    image_path = tmp_path / f"{result['image_id']}.jpg"
+    sidecar_path = image_path.with_suffix(".source.json")
+
+    assert image_path.is_file()
+    assert sidecar_path.is_file()
+    import json
+    metadata = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    assert metadata["image_id"] == result["image_id"]
+    assert metadata["provider"] == "SINTU Procedural Art (offline)"
+    assert metadata["prompt"] == "A sunrise over an Indian fort"
+
+
+def test_image_generation_removes_asset_when_provenance_write_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    monkeypatch.setattr(
+        image_generator, "image_status",
+        lambda: {
+            "comfyui_available": False, "local_available": True,
+            "enabled_by_admin": False, "provider_configured": False,
+            "access_token_configured": False, "model": "unused",
+        },
+    )
+
+    def procedural_jpeg(prompt, width, height):
+        buffer = BytesIO()
+        Image.new("RGB", (width, height), (32, 64, 96)).save(buffer, format="JPEG")
+        return buffer.getvalue()
+
+    monkeypatch.setattr(image_generator, "generate_procedural_scene_bytes", procedural_jpeg)
+
+    def fail_replace(source, destination):
+        raise OSError("simulated atomic sidecar failure")
+
+    monkeypatch.setattr(image_generator.os, "replace", fail_replace)
+    import pytest
+    with pytest.raises(image_generator.ImageGenerationFailed, match="provenance"):
+        image_generator.generate_image("A sunrise over an Indian fort")
+
+    assert list(tmp_path.glob("*.jpg")) == []
+    assert list(tmp_path.glob("*.source.json")) == []
+    assert list(tmp_path.glob("*.tmp")) == []
