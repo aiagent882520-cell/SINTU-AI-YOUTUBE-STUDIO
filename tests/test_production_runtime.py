@@ -1027,7 +1027,7 @@ def test_youtube_analytics_snapshots_are_owner_scoped_validated_and_idempotent(t
     from app import production_runtime as runtime
 
     monkeypatch.setattr(runtime, "DB_PATH", tmp_path / "runtime.sqlite3")
-    run = runtime.create_run("youtube_shorts", "Analytics evidence test", owner_username="owner-a")
+    run = runtime.create_run("youtube-shorts", "Analytics evidence test", owner_username="owner-a")
     with runtime._connect() as conn:
         conn.execute("UPDATE production_runs SET status='completed' WHERE id=?", (run["id"],))
 
