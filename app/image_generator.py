@@ -69,7 +69,7 @@ def _write_image_sidecar(output: Path, metadata: dict) -> Path:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump(metadata, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
+            stream.write(chr(10))
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary_name, destination)
