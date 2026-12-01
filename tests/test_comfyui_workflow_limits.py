@@ -61,7 +61,7 @@ def test_deeply_nested_workflow_json_fails_closed(tmp_path, monkeypatch):
     loaded, configured, reason = _load(tmp_path, monkeypatch, payload)
     assert loaded is None
     assert configured is False
-    assert "could not be read" in reason
+    assert "64-level" in reason
 
 def test_workflow_nesting_scanner_ignores_brackets_inside_strings():
     assert comfyui_client._has_excessive_json_nesting('{"prompt":"[[[[{{{{"}') is False
