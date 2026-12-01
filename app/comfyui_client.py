@@ -278,16 +278,15 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240):
             if failure:
                 raise ComfyUIUnavailable("ComfyUI image workflow execution failed: " + failure)
             outputs = item.get("outputs", {})
-            for node in outputs.values():
-                images = node.get("images", []) if isinstance(node, dict) else []
-                if images:
-                    image_info = images[0]
-                    query = urllib.parse.urlencode({
-                        "filename": image_info.get("filename", ""),
-                        "subfolder": image_info.get("subfolder", ""),
-                        "type": image_info.get("type", "output")
-                    })
-                    return _request(base + "/view?" + query, timeout=30)
+            for image_info in _image_output_items(item):
+                query = urllib.parse.urlencode({
+                    "filename": image_info["filename"],
+                    "subfolder": image_info.get("subfolder", ""),
+                    "type": image_info.get("type", "output")
+                })
+                return _require_output_bytes(
+                    _request(base + "/view?" + query, timeout=30), "image"
+                )
         raise ComfyUIUnavailable("ComfyUI image generation timed out.")
     except ComfyUIUnavailable:
         raise
@@ -295,6 +294,34 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240):
         raise ComfyUIUnavailable("ComfyUI local request failed (" + type(exc).__name__ + ").") from None
 
 
+
+
+def _image_output_items(history_entry):
+    """Return valid image file descriptors from ComfyUI history output nodes."""
+    outputs = history_entry.get("outputs", {}) if isinstance(history_entry, dict) else {}
+    found = []
+    if not isinstance(outputs, dict):
+        return found
+    for node in outputs.values():
+        if not isinstance(node, dict):
+            continue
+        images = node.get("images", [])
+        if not isinstance(images, list):
+            continue
+        for item in images:
+            if not isinstance(item, dict):
+                continue
+            filename = item.get("filename")
+            if isinstance(filename, str) and filename.strip():
+                found.append(item)
+    return found
+
+
+def _require_output_bytes(payload, media_kind):
+    """Reject missing or malformed media payloads before returning to callers."""
+    if not isinstance(payload, bytes) or not payload:
+        raise ComfyUIUnavailable("ComfyUI returned an empty or invalid " + media_kind + " output.")
+    return payload
 
 
 def _video_output_items(history_entry):
@@ -379,7 +406,9 @@ def generate_video_bytes(prompt, width, height, frames, fps=24, timeout_seconds=
                 item = mp4_items[0]
                 query = urllib.parse.urlencode({"filename": item["filename"],
                     "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")})
-                return _request(base + "/view?" + query, timeout=90)
+                return _require_output_bytes(
+                    _request(base + "/view?" + query, timeout=90), "video"
+                )
         raise ComfyUIUnavailable("ComfyUI video generation timed out.")
     except ComfyUIUnavailable:
         raise
