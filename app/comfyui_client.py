@@ -202,8 +202,8 @@ def _validate_generation_request(prompt, width, height, timeout_seconds, *, fram
     for name, value in (("width", width), ("height", height)):
         if isinstance(value, bool) or not isinstance(value, int) or value < 64 or value > 2048 or value % 8:
             raise ComfyUIUnavailable(name.capitalize() + " must be an integer from 64 to 2048 in multiples of 8.")
-    if width * height > 4_194_304:
-        raise ComfyUIUnavailable("Requested image area exceeds the 4-megapixel safety limit.")
+    if width * height > 3_145_728:
+        raise ComfyUIUnavailable("Requested image area exceeds the 3-megapixel safety limit.")
     if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or not 1 <= timeout_seconds <= 900:
         raise ComfyUIUnavailable("Generation timeout must be between 1 and 900 seconds.")
     if frames is not None:
