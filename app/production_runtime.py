@@ -102,6 +102,20 @@ def init_runtime_db() -> None:
             FOREIGN KEY(run_id) REFERENCES production_runs(id)
         )""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_pipeline_stages_run ON production_pipeline_stages(run_id, sequence)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS production_youtube_analytics (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL,
+            owner_username TEXT NOT NULL,
+            youtube_video_id TEXT NOT NULL,
+            start_date TEXT NOT NULL,
+            end_date TEXT NOT NULL,
+            metrics_json TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'YouTube Analytics API',
+            captured_at TEXT NOT NULL,
+            UNIQUE(run_id,youtube_video_id,start_date,end_date),
+            FOREIGN KEY(run_id) REFERENCES production_runs(id)
+        )""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_production_youtube_analytics_owner ON production_youtube_analytics(run_id,owner_username,captured_at)")
         # Backfill pre-ledger runs without inventing historical stage completion.
         from .production_factory_orchestrator import _STAGE_DEFINITIONS
         legacy_runs = conn.execute(
@@ -395,6 +409,98 @@ def list_run_events(run_id: str, owner_username: str) -> list[dict[str, Any]] | 
             (run_id, owner_username),
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def record_youtube_analytics_snapshot(
+    run_id: str,
+    owner_username: str,
+    youtube_video_id: str,
+    start_date: str,
+    end_date: str,
+    metrics: dict[str, Any],
+) -> dict[str, Any]:
+    """Persist official per-video YouTube metrics against an Owner-scoped production run."""
+    if not re.fullmatch(r"[a-f0-9]{32}", str(run_id or "")):
+        raise ValueError("Production run ID is invalid.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", str(youtube_video_id or "")):
+        raise ValueError("YouTube video ID is invalid.")
+    try:
+        start = datetime.strptime(start_date, "%Y-%m-%d").date()
+        end = datetime.strptime(end_date, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        raise ValueError("Analytics dates must use YYYY-MM-DD.") from None
+    if end < start or (end - start).days > 364:
+        raise ValueError("Analytics date range must be ordered and no longer than 365 days.")
+    allowed = {
+        "views", "estimatedMinutesWatched", "averageViewDuration",
+        "subscribersGained", "subscribersLost", "estimatedRevenue",
+        "estimatedAdRevenue", "estimatedRedPartnerRevenue", "grossRevenue",
+        "adImpressions", "playbackBasedCpm",
+    }
+    if not isinstance(metrics, dict) or not metrics or set(metrics) - allowed:
+        raise ValueError("Analytics metrics are empty or contain unsupported fields.")
+    clean_metrics: dict[str, int | float] = {}
+    for key, value in metrics.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("Analytics metric values must be numeric.")
+        numeric = float(value)
+        if numeric < 0 or numeric != numeric or numeric in (float("inf"), float("-inf")):
+            raise ValueError("Analytics metric values must be finite and non-negative.")
+        clean_metrics[key] = int(numeric) if key in {"views", "subscribersGained", "subscribersLost", "adImpressions"} else numeric
+    init_runtime_db()
+    now = _now()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        run = conn.execute(
+            "SELECT status FROM production_runs WHERE id=? AND owner_username=?",
+            (run_id, owner_username),
+        ).fetchone()
+        if not run:
+            raise LookupError("Production run not found for this Owner.")
+        if run["status"] != "completed":
+            raise ValueError("Analytics can only be attached to a completed production run.")
+        conn.execute(
+            """INSERT INTO production_youtube_analytics
+               (run_id,owner_username,youtube_video_id,start_date,end_date,metrics_json,source,captured_at)
+               VALUES(?,?,?,?,?,?,?,?)
+               ON CONFLICT(run_id,youtube_video_id,start_date,end_date) DO UPDATE SET
+               metrics_json=excluded.metrics_json,source=excluded.source,captured_at=excluded.captured_at""",
+            (run_id, owner_username, youtube_video_id, start.isoformat(), end.isoformat(),
+             json.dumps(clean_metrics, sort_keys=True, allow_nan=False), "YouTube Analytics API", now),
+        )
+        _event(conn, run_id, owner_username, run["status"], run["status"],
+               "youtube_analytics_snapshot_recorded",
+               f"video_id={youtube_video_id}; range={start.isoformat()}..{end.isoformat()}; metrics={','.join(sorted(clean_metrics))}")
+        row = conn.execute(
+            """SELECT run_id,youtube_video_id,start_date,end_date,metrics_json,source,captured_at
+               FROM production_youtube_analytics
+               WHERE run_id=? AND owner_username=? AND youtube_video_id=? AND start_date=? AND end_date=?""",
+            (run_id, owner_username, youtube_video_id, start.isoformat(), end.isoformat()),
+        ).fetchone()
+    result = dict(row)
+    result["metrics"] = json.loads(result.pop("metrics_json"))
+    return result
+
+
+def list_youtube_analytics_snapshots(run_id: str, owner_username: str) -> list[dict[str, Any]] | None:
+    init_runtime_db()
+    with _connect() as conn:
+        exists = conn.execute("SELECT 1 FROM production_runs WHERE id=? AND owner_username=?",
+                              (run_id, owner_username)).fetchone()
+        if not exists:
+            return None
+        rows = conn.execute(
+            """SELECT youtube_video_id,start_date,end_date,metrics_json,source,captured_at
+               FROM production_youtube_analytics WHERE run_id=? AND owner_username=?
+               ORDER BY captured_at DESC""",
+            (run_id, owner_username),
+        ).fetchall()
+    snapshots = []
+    for row in rows:
+        item = dict(row)
+        item["metrics"] = json.loads(item.pop("metrics_json"))
+        snapshots.append(item)
+    return snapshots
 
 
 def recover_stale_runs() -> int:
