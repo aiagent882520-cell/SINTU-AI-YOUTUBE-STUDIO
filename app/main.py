@@ -2971,10 +2971,13 @@ def youtube_publish(request: Request, calendar_id: int, video_id: str = Query(..
             raise HTTPException(status_code=409, detail="Production run must own this exact verified, packaged render before it can be linked to a YouTube upload.")
     owner = _claim_youtube_upload_lock(calendar_id)
     try:
-        return _youtube_publish_impl(
+        result = _youtube_publish_impl(
             calendar_id, video_id, title, description, privacy_status,
             public_approval_token, owner, production_run_id,
         )
+        if production_run_id and isinstance(result, dict):
+            result["production_run_id"] = production_run_id
+        return result
     finally:
         _release_youtube_upload_lock(calendar_id, owner)
 
