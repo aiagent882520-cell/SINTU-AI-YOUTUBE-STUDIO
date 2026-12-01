@@ -50,3 +50,15 @@ def test_workflow_accepts_exact_node_and_input_limits(tmp_path, monkeypatch):
     assert configured is True
     assert reason is None
     assert len(loaded) == 1
+
+def test_deeply_nested_workflow_json_fails_closed(tmp_path, monkeypatch):
+    nested = "[" * 2000 + "0" + "]" * 2000
+    payload = (
+        '{"1":{"class_type":"NoOp","inputs":{"__SINTU_PROMPT__":'
+        + nested
+        + '}}}'
+    )
+    loaded, configured, reason = _load(tmp_path, monkeypatch, payload)
+    assert loaded is None
+    assert configured is False
+    assert "could not be read" in reason
