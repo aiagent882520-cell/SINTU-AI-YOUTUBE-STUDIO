@@ -5,7 +5,7 @@ set -Eeuo pipefail
 
 APP_DIR="${SINTU_APP_DIR:-$HOME/SINTU-AI-YOUTUBE-STUDIO}"
 RELAY="scripts/github_termux_relay.py"
-HELPER="scripts/termux_main_worktree_tests.py"
+HELPER="scripts/termux_main_verified_worktree_tests.py"
 
 cd "$APP_DIR"
 [ -d .git ] || { echo "SINTU Git repository not found: $APP_DIR" >&2; exit 2; }
@@ -59,19 +59,19 @@ if "main_worktree_tests" not in block:
         raise SystemExit("Could not safely extend the relay allowlist; no changes made.")
     source = source[:actions.start()] + block + source[actions.end():]
 
-if 'scripts/termux_main_worktree_tests.py' not in source:
+if 'scripts/termux_main_verified_worktree_tests.py' not in source:
     command = re.search(r"(?m)^([ \t]*)if action == ['\"]run_tests['\"]:\s*$", source)
     if not command:
         raise SystemExit("Could not locate the fixed run_tests command mapping; no changes made.")
     indent = command.group(1)
     insertion = (
         indent + 'if action == "main_worktree_tests":\n'
-        + indent + '    return [PYTHON, "scripts/termux_main_worktree_tests.py"]\n'
+        + indent + '    return [PYTHON, "scripts/termux_main_verified_worktree_tests.py"]\n'
     )
     source = source[:command.start()] + insertion + source[command.start():]
 
 actions = re.search(r"(?ms)^ACTIONS\s*=\s*\{.*?^\}", source)
-if not actions or "main_worktree_tests" not in actions.group(0) or 'scripts/termux_main_worktree_tests.py' not in source:
+if not actions or "main_worktree_tests" not in actions.group(0) or 'scripts/termux_main_verified_worktree_tests.py' not in source:
     raise SystemExit("Relay patch verification failed; no changes made.")
 mode = stat.S_IMODE(path.stat().st_mode)
 fd, temporary = tempfile.mkstemp(prefix=".github_termux_relay.", dir=str(path.parent))

@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORKTREE = Path.home() / ".sintu" / "worktrees" / "main"
+WORKTREE = Path.home() / ".sintu" / "worktrees" / "main-verified"
 PYTHON = ROOT / ".venv" / "bin" / "python"
 if not PYTHON.is_file():
     PYTHON = Path(sys.executable)
