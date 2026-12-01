@@ -59,7 +59,7 @@ from .music_generator import generate_music, music_status, MusicUnavailable, Mus
 from .video_generator import generate_video, video_status, VideoUnavailable, VideoGenerationFailed, AI_VIDEO_DIR
 from .media_provenance import write_render_manifest, create_delivery_package
 from .publishing_quality_gate import PublishingQualityError, require_publishable_provenance
-from .production_runtime import create_run as create_production_run, get_run as get_production_run, list_runs as list_production_runs, execute_run as execute_production_run, attach_render_result, recover_interrupted_runs, request_cancel as cancel_production_run, list_run_events as list_production_run_events, transition_pipeline_stage, transition_owner_media_stage, validate_publishable_render_binding
+from .production_runtime import create_run as create_production_run, get_run as get_production_run, list_runs as list_production_runs, execute_run as execute_production_run, attach_render_result, recover_interrupted_runs, request_cancel as cancel_production_run, list_run_events as list_production_run_events, transition_pipeline_stage, transition_owner_media_stage, record_youtube_analytics_snapshot, list_youtube_analytics_snapshots, validate_publishable_render_binding
 from .production_factory_worker import supervisor as production_factory_supervisor
 from .earning_system import router as earning_router, sync_youtube_estimate
 from .security import RequestRateLimiter, client_address_allowed, same_origin_request
@@ -5568,6 +5568,102 @@ def production_run_events(run_id: str, request: Request):
     if events is None:
         raise HTTPException(status_code=404, detail="Production run not found.")
     return {"run_id": run_id, "events": events}
+
+
+@app.get("/api/production/runs/{run_id}/youtube-analytics")
+def production_run_youtube_analytics_history(run_id: str, request: Request):
+    if not re.fullmatch(r"[a-f0-9]{32}", run_id):
+        raise HTTPException(status_code=400, detail="Invalid production run ID.")
+    owner = _production_project_owner(request)
+    snapshots = list_youtube_analytics_snapshots(run_id, owner)
+    if snapshots is None:
+        raise HTTPException(status_code=404, detail="Production run not found.")
+    return {"run_id": run_id, "snapshots": snapshots, "count": len(snapshots)}
+
+
+@app.post("/api/production/runs/{run_id}/youtube-analytics/sync")
+def sync_production_run_youtube_analytics(
+    run_id: str,
+    request: Request,
+    start_date: str = Query(..., pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    end_date: str = Query(..., pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+):
+    if not re.fullmatch(r"[a-f0-9]{32}", run_id):
+        raise HTTPException(status_code=400, detail="Invalid production run ID.")
+    owner = _production_project_owner(request)
+    run = get_production_run(run_id, owner)
+    if not run:
+        raise HTTPException(status_code=404, detail="Production run not found.")
+    if run.get("status") != "completed":
+        raise HTTPException(status_code=409, detail="Production run must be completed before analytics sync.")
+    try:
+        start_value = datetime.strptime(start_date, "%Y-%m-%d").date()
+        end_value = datetime.strptime(end_date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Analytics dates must use YYYY-MM-DD.") from None
+    if end_value < start_value or (end_value - start_value).days > 364:
+        raise HTTPException(status_code=422, detail="Analytics range must be ordered and no longer than 365 days.")
+    with db() as conn:
+        upload = conn.execute(
+            """SELECT video_id,status,youtube_video_id FROM youtube_uploads
+               WHERE production_run_id=? ORDER BY updated_at DESC LIMIT 1""",
+            (run_id,),
+        ).fetchone()
+    if not upload or upload["status"] != "COMPLETED" or not upload["youtube_video_id"]:
+        raise HTTPException(status_code=409, detail="A completed YouTube upload linked to this production run is required.")
+    if not validate_publishable_render_binding(run, upload["video_id"]):
+        raise HTTPException(status_code=409, detail="The linked upload does not match this run's verified render and package.")
+    video_id = str(upload["youtube_video_id"])
+    headers = {"Authorization": "Bearer " + _youtube_access_token()}
+    params = {
+        "ids": "channel==MINE", "startDate": start_value.isoformat(),
+        "endDate": end_value.isoformat(),
+        "metrics": "views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost",
+        "filters": "video==" + video_id,
+    }
+    url = "https://youtubeanalytics.googleapis.com/v2/reports?" + urllib.parse.urlencode(params)
+    try:
+        _, _, body = _youtube_request(url, headers=headers)
+        report = json.loads(body.decode("utf-8"))
+        names = [column.get("name", "") for column in report.get("columnHeaders", [])]
+        rows = report.get("rows") or []
+        if not rows:
+            raise HTTPException(status_code=409, detail="YouTube Analytics has no reported data for this video and date range yet.")
+        metrics = dict(zip(names, rows[0]))
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+        raise HTTPException(status_code=502, detail="YouTube per-video Analytics response was invalid.") from None
+    # Revenue is optional: non-monetized channels or missing monetary scope must not block view metrics.
+    revenue_params = {
+        "ids": "channel==MINE", "startDate": start_value.isoformat(),
+        "endDate": end_value.isoformat(),
+        "metrics": "estimatedRevenue,estimatedAdRevenue,estimatedRedPartnerRevenue,grossRevenue,adImpressions,playbackBasedCpm",
+        "filters": "video==" + video_id, "currency": "INR",
+    }
+    revenue_url = "https://youtubeanalytics.googleapis.com/v2/reports?" + urllib.parse.urlencode(revenue_params)
+    try:
+        _, _, revenue_body = _youtube_request(revenue_url, headers=headers)
+        revenue_report = json.loads(revenue_body.decode("utf-8"))
+        revenue_names = [column.get("name", "") for column in revenue_report.get("columnHeaders", [])]
+        revenue_rows = revenue_report.get("rows") or []
+        if revenue_rows:
+            metrics.update(dict(zip(revenue_names, revenue_rows[0])))
+    except (HTTPException, ValueError, KeyError, TypeError, UnicodeDecodeError):
+        pass
+    try:
+        snapshot = record_youtube_analytics_snapshot(
+            run_id, owner, video_id, start_value.isoformat(), end_value.isoformat(), metrics,
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Production run not found.") from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {
+        "run_id": run_id, "youtube_video_id": video_id, "snapshot": snapshot,
+        "source": "YouTube Analytics API",
+        "note": "Official per-video metrics stored as evidence. Analytics stage is not auto-completed; its worker lease and evidence gate remain mandatory.",
+    }
 
 
 @app.get("/api/production/runs/{run_id}/research-evidence")
