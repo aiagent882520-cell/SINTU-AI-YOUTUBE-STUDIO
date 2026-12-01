@@ -15,7 +15,7 @@ def test_invalid_utf8_workflow_fails_closed(tmp_path, monkeypatch):
     loaded, configured, reason = _load(tmp_path, monkeypatch, b'{"1":\xff}')
     assert loaded is None
     assert configured is False
-    assert "could not be read" in reason
+    assert "64-level" in reason
 
 
 def test_workflow_rejects_node_id_longer_than_64_characters(tmp_path, monkeypatch):
@@ -62,3 +62,12 @@ def test_deeply_nested_workflow_json_fails_closed(tmp_path, monkeypatch):
     assert loaded is None
     assert configured is False
     assert "could not be read" in reason
+
+def test_workflow_nesting_scanner_ignores_brackets_inside_strings():
+    assert comfyui_client._has_excessive_json_nesting('{"prompt":"[[[[{{{{"}') is False
+
+
+def test_workflow_nesting_scanner_accepts_exact_depth_limit():
+    payload = "[" * 64 + "0" + "]" * 64
+    assert comfyui_client._has_excessive_json_nesting(payload) is False
+    assert comfyui_client._has_excessive_json_nesting("[" * 65 + "0" + "]" * 65) is True
