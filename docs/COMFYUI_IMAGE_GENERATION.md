@@ -21,10 +21,10 @@ placeholders and saves generated images through ComfyUI's API.
 ## Device constraints
 
 ComfyUI and SDXL are resource-intensive. Android/Termux phones usually cannot
-run SDXL reliably; use a capable local PC on the same trusted network or a
-supported local ComfyUI host. The current ComfyUI client intentionally permits
-loopback/Docker-host endpoints only; do not expose ComfyUI's unauthenticated
-port to the public internet.
+run SDXL reliably. Use a capable host running ComfyUI alongside SINTU or through
+the supported local Docker host bridge. The current ComfyUI client intentionally
+rejects arbitrary LAN/public IPs and permits loopback/Docker-host endpoints only;
+do not expose ComfyUI's unauthenticated port to the public internet.
 
 The app's procedural renderer is an illustration fallback, not generative AI.
 A Wikimedia Commons photograph is a real source photograph, not AI generation.
