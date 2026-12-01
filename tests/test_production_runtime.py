@@ -1023,6 +1023,43 @@ def test_owner_media_executor_advances_render_and_package_after_owner_review(tmp
 
 
 
+def test_youtube_analytics_snapshots_are_owner_scoped_validated_and_idempotent(tmp_path, monkeypatch):
+    from app import production_runtime as runtime
+
+    monkeypatch.setattr(runtime, "DB_PATH", tmp_path / "runtime.sqlite3")
+    run = runtime.create_run("youtube_shorts", "Analytics evidence test", owner_username="owner-a")
+    with runtime._connect() as conn:
+        conn.execute("UPDATE production_runs SET status='completed' WHERE id=?", (run["id"],))
+
+    metrics = {"views": 125, "estimatedMinutesWatched": 48.5, "averageViewDuration": 23.28}
+    first = runtime.record_youtube_analytics_snapshot(
+        run["id"], "owner-a", "AbCdEf12345", "2026-11-01", "2026-11-30", metrics,
+    )
+    second = runtime.record_youtube_analytics_snapshot(
+        run["id"], "owner-a", "AbCdEf12345", "2026-11-01", "2026-11-30", metrics,
+    )
+    assert first["metrics"] == metrics
+    assert second["youtube_video_id"] == "AbCdEf12345"
+    assert len(runtime.list_youtube_analytics_snapshots(run["id"], "owner-a")) == 1
+    assert runtime.list_youtube_analytics_snapshots(run["id"], "owner-b") is None
+    assert any(event["event_type"] == "youtube_analytics_snapshot_recorded"
+               for event in runtime.list_run_events(run["id"], "owner-a"))
+
+    with pytest.raises(ValueError, match="completed"):
+        runtime.record_youtube_analytics_snapshot(
+            run["id"], "owner-a", "AbCdEf12345", "2026-12-01", "2026-12-01", metrics,
+        )
+    with pytest.raises(ValueError, match="finite"):
+        runtime.record_youtube_analytics_snapshot(
+            run["id"], "owner-a", "AbCdEf12345", "2026-11-01", "2026-11-30",
+            {"views": float("nan")},
+        )
+    with pytest.raises(LookupError):
+        runtime.record_youtube_analytics_snapshot(
+            run["id"], "owner-b", "AbCdEf12345", "2026-11-01", "2026-11-30", metrics,
+        )
+
+
 def test_publish_link_requires_exact_owner_run_render_and_completed_package():
     from app.production_runtime import validate_publishable_render_binding
 
