@@ -520,3 +520,97 @@ def test_bundled_workflow_rejects_configured_checkpoint_not_installed(monkeypatc
     status = comfyui_client.image_workflow_status()
     assert status["available"] is False
     assert status["missing_models"][0]["configured"] == "missing.safetensors"
+
+def test_comfyui_generation_request_rejects_invalid_prompts_and_dimensions():
+    import pytest
+
+    invalid = [
+        ("", 768, 1360),
+        ("x" * 4001, 768, 1360),
+        ("valid prompt", 63, 1360),
+        ("valid prompt", 2056, 1360),
+        ("valid prompt", 768, 1361),
+        ("valid prompt", 2048, 2048),
+    ]
+    for prompt, width, height in invalid:
+        with pytest.raises(comfyui_client.ComfyUIUnavailable):
+            comfyui_client._validate_generation_request(prompt, width, height, 240)
+
+
+def test_comfyui_generation_request_rejects_boolean_and_invalid_timeout():
+    import pytest
+
+    for width, timeout in ((True, 240), (768, 0), (768, 901)):
+        with pytest.raises(comfyui_client.ComfyUIUnavailable):
+            comfyui_client._validate_generation_request("valid prompt", width, 1360, timeout)
+
+
+def test_comfyui_video_request_rejects_excessive_frames_and_fps():
+    import pytest
+
+    for frames, fps in ((0, 24), (1201, 24), (96, 0), (96, 61), (True, 24)):
+        with pytest.raises(comfyui_client.ComfyUIUnavailable):
+            comfyui_client._validate_generation_request(
+                "valid prompt", 720, 1280, 600, frames=frames, fps=fps
+            )
+
+
+def test_comfyui_generation_rejects_unsafe_dimensions_before_server_probe(monkeypatch):
+    import pytest
+
+    def unexpected_probe():
+        raise AssertionError("invalid requests must be rejected before contacting ComfyUI")
+
+    monkeypatch.setattr(comfyui_client, "image_workflow_status", unexpected_probe)
+    with pytest.raises(comfyui_client.ComfyUIUnavailable):
+        comfyui_client.generate_image_bytes("valid prompt", 8192, 8192)
+
+def test_comfyui_generation_request_accepts_supported_portrait_boundary():
+    comfyui_client._validate_generation_request("A documentary scene", 1536, 2048, 900)
+
+
+def test_comfyui_video_generation_rejects_invalid_request_before_server_probe(monkeypatch):
+    import pytest
+
+    def unexpected_probe():
+        raise AssertionError("invalid video requests must be rejected before contacting ComfyUI")
+
+    monkeypatch.setattr(comfyui_client, "video_workflow_status", unexpected_probe)
+    with pytest.raises(comfyui_client.ComfyUIUnavailable):
+        comfyui_client.generate_video_bytes("valid prompt", 720, 1280, 1201, 24)
+
+
+
+def test_comfyui_rejects_workflow_larger_than_two_mib(tmp_path, monkeypatch):
+    workflow = tmp_path / "oversized.json"
+    workflow.write_text(' ' * (2 * 1024 * 1024 + 1), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
+    loaded, configured, reason = comfyui_client._load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+    assert loaded is None
+    assert configured is False
+    assert "2 MiB" in reason
+
+
+def test_comfyui_rejects_workflow_with_more_than_500_nodes(tmp_path, monkeypatch):
+    workflow = tmp_path / "too-many-nodes.json"
+    data = {
+        str(index): {"class_type": "NoOp", "inputs": {}}
+        for index in range(501)
+    }
+    workflow.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
+    loaded, configured, reason = comfyui_client._load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+    assert loaded is None
+    assert configured is False
+    assert "500-node" in reason
+
+
+def test_comfyui_rejects_workflow_node_with_oversized_class_type_or_inputs(tmp_path, monkeypatch):
+    workflow = tmp_path / "oversized-node.json"
+    data = {"1": {"class_type": "N" * 129, "inputs": {}}}
+    workflow.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
+    loaded, configured, reason = comfyui_client._load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+    assert loaded is None
+    assert configured is False
+    assert "bounded class_type" in reason

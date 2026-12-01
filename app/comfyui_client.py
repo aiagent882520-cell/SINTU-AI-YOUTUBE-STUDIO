@@ -18,6 +18,31 @@ def _base_url():
         raise ComfyUIUnavailable("ComfyUI must use localhost or the Docker host bridge.")
     return url
 
+def _has_excessive_json_nesting(payload, max_depth=64):
+    """Reject pathological JSON container nesting before invoking json.loads."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in payload:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > max_depth:
+                return True
+        elif char in "]}":
+            depth -= 1
+    return False
+
+
 def _load_api_workflow(env_name, required_placeholders=None):
     configured = os.getenv(env_name, "").strip()
     if not configured and env_name == "COMFYUI_IMAGE_WORKFLOW_PATH":
@@ -30,14 +55,26 @@ def _load_api_workflow(env_name, required_placeholders=None):
     if not path.is_file():
         return None, False, "Configured API workflow file was not found."
     try:
-        workflow = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        # Bound owner-configured input before JSON decoding to limit parser work.
+        if path.stat().st_size > 2 * 1024 * 1024:
+            return None, False, "API workflow exceeds the 2 MiB size limit."
+        workflow_text = path.read_text(encoding="utf-8")
+        if _has_excessive_json_nesting(workflow_text):
+            return None, False, "API workflow exceeds the 64-level JSON nesting limit."
+        workflow = json.loads(workflow_text)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None, False, "API workflow JSON could not be read."
     if not isinstance(workflow, dict) or not workflow:
         return None, False, "API workflow must be a non-empty ComfyUI API node dictionary."
+    if len(workflow) > 500:
+        return None, False, "API workflow exceeds the 500-node limit."
     for node_id, node in workflow.items():
-        if not isinstance(node, dict) or not isinstance(node.get("class_type"), str) or not isinstance(node.get("inputs"), dict):
-            return None, False, "API workflow node " + str(node_id) + " must contain class_type and inputs."
+        class_type = node.get("class_type") if isinstance(node, dict) else None
+        inputs = node.get("inputs") if isinstance(node, dict) else None
+        if (not isinstance(node_id, str) or not node_id or len(node_id) > 64
+                or not isinstance(class_type, str) or not class_type or len(class_type) > 128
+                or not isinstance(inputs, dict) or len(inputs) > 512):
+            return None, False, "API workflow node " + str(node_id)[:64] + " must contain bounded class_type and inputs."
     required = required_placeholders or ("__SINTU_PROMPT__",)
     serialized = json.dumps(workflow)
     missing = [placeholder for placeholder in required if placeholder not in serialized]
@@ -195,7 +232,26 @@ def _request(url, data=None, timeout=30):
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
 
+def _validate_generation_request(prompt, width, height, timeout_seconds, *, frames=None, fps=None):
+    """Reject malformed or resource-excessive requests before contacting ComfyUI."""
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 4000:
+        raise ComfyUIUnavailable("Generation prompt must contain 1–4000 characters.")
+    for name, value in (("width", width), ("height", height)):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 64 or value > 2048 or value % 8:
+            raise ComfyUIUnavailable(name.capitalize() + " must be an integer from 64 to 2048 in multiples of 8.")
+    if width * height > 3_145_728:
+        raise ComfyUIUnavailable("Requested image area exceeds the 3-megapixel safety limit.")
+    if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or not 1 <= timeout_seconds <= 900:
+        raise ComfyUIUnavailable("Generation timeout must be between 1 and 900 seconds.")
+    if frames is not None:
+        if isinstance(frames, bool) or not isinstance(frames, int) or not 1 <= frames <= 1200:
+            raise ComfyUIUnavailable("Video frame count must be an integer from 1 to 1200.")
+        if isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 60:
+            raise ComfyUIUnavailable("Video FPS must be an integer from 1 to 60.")
+
+
 def generate_image_bytes(prompt, width, height, timeout_seconds=240):
+    _validate_generation_request(prompt, width, height, timeout_seconds)
     status = image_workflow_status()
     if not status["available"]:
         raise ComfyUIUnavailable("Free ComfyUI image workflow is not configured. Set COMFYUI_IMAGE_WORKFLOW_PATH to an API-format workflow JSON.")
@@ -279,6 +335,7 @@ def _video_history_error(history_entry):
 
 
 def generate_video_bytes(prompt, width, height, frames, fps=24, timeout_seconds=600):
+    _validate_generation_request(prompt, width, height, timeout_seconds, frames=frames, fps=fps)
     status = video_workflow_status()
     if not status["available"]:
         raise ComfyUIUnavailable("Free ComfyUI video workflow is not configured. Set COMFYUI_VIDEO_WORKFLOW_PATH to an API-format workflow JSON.")
