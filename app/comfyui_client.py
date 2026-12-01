@@ -117,6 +117,8 @@ def _engine_status(env_name):
         reason = "ComfyUI server did not respond at the configured local URL."
     elif not nodes_verified:
         reason = "ComfyUI is online, but its installed node types could not be verified."
+    elif not valid:
+        reason = reason or "ComfyUI API workflow is invalid."
     elif missing_nodes:
         reason = "ComfyUI is missing required workflow nodes: " + ", ".join(missing_nodes)
     elif missing_models:
@@ -165,9 +167,9 @@ def image_workflow_status():
 def video_workflow_status():
     return _engine_status("COMFYUI_VIDEO_WORKFLOW_PATH")
 
-def _replace_placeholders(value, prompt, negative, width, height, seed):
+def _replace_placeholders(value, prompt, negative, width, height, seed, checkpoint=None):
     if isinstance(value, dict):
-        return {key: _replace_placeholders(item, prompt, negative, width, height, seed) for key, item in value.items()}
+        return {key: _replace_placeholders(item, prompt, negative, width, height, seed, checkpoint) for key, item in value.items()}
     if isinstance(value, list):
         return [_replace_placeholders(item, prompt, negative, width, height, seed) for item in value]
     if value == "__SINTU_PROMPT__":
