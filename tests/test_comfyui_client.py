@@ -185,7 +185,9 @@ def test_comfyui_video_generation_polls_history_and_downloads_mp4(tmp_path, monk
             return b"fake-mp4-bytes"
         raise AssertionError("Unexpected ComfyUI URL: " + url)
     monkeypatch.setattr(comfyui_client, "_request", fake_request)
+    media_calls = []
     def fake_media(url, timeout, max_bytes, media_kind):
+        media_calls.append(url)
         assert "/view?" in url and "final.mp4" in url
         assert media_kind == "video"
         return b"fake-mp4-bytes"
@@ -193,7 +195,7 @@ def test_comfyui_video_generation_polls_history_and_downloads_mp4(tmp_path, monk
     result = comfyui_client.generate_video_bytes("A moving scene", 720, 1280, 96, 24, timeout_seconds=5)
     assert result == b"fake-mp4-bytes"
     assert any("/history/job-123" in url for url in calls)
-    assert any("/view?" in url and "final.mp4" in url for url in calls)
+    assert any("/view?" in url and "final.mp4" in url for url in media_calls)
 
 
 def test_comfyui_video_generation_stops_on_history_execution_error(tmp_path, monkeypatch):
