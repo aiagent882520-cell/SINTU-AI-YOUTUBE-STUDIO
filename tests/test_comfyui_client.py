@@ -672,3 +672,31 @@ def test_comfyui_media_download_enforces_declared_and_actual_size(monkeypatch):
     monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", lambda *a, **k: response)
     assert comfyui_client._request_media("http://127.0.0.1/media", 5, 5, "image") == b"12345"
     assert response.read_limit == 6
+
+
+def test_comfyui_image_output_ignores_malformed_nodes_and_entries():
+    entry = {"outputs": {
+        "1": None,
+        "2": {"images": "not-a-list"},
+        "3": {"images": [None, "image.png", {"filename": 42},
+                          {"filename": "scene.png", "subfolder": "sintu"}]},
+    }}
+    items = comfyui_client._image_output_items(entry)
+    assert len(items) == 1
+    assert items[0]["filename"] == "scene.png"
+
+
+def test_comfyui_image_output_returns_empty_for_malformed_history():
+    assert comfyui_client._image_output_items(None) == []
+    assert comfyui_client._image_output_items({"outputs": []}) == []
+
+
+def test_comfyui_media_output_rejects_empty_or_invalid_payloads():
+    for payload in (None, "", "not-bytes", b""):
+        for media_kind in ("image", "video"):
+            try:
+                comfyui_client._require_output_bytes(payload, media_kind)
+                assert False, "Expected invalid output rejection"
+            except comfyui_client.ComfyUIUnavailable as exc:
+                assert media_kind in str(exc)
+    assert comfyui_client._require_output_bytes(b"valid-media", "image") == b"valid-media"
