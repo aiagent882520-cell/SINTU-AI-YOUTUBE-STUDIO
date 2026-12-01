@@ -5585,8 +5585,8 @@ def production_run_youtube_analytics_history(run_id: str, request: Request):
 def sync_production_run_youtube_analytics(
     run_id: str,
     request: Request,
-    start_date: str = Query(..., pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
-    end_date: str = Query(..., pattern=r"^\\d{4}-\\d{2}-\\d{2}$"),
+    start_date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    end_date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
 ):
     if not re.fullmatch(r"[a-f0-9]{32}", run_id):
         raise HTTPException(status_code=400, detail="Invalid production run ID.")
