@@ -18,6 +18,31 @@ def _base_url():
         raise ComfyUIUnavailable("ComfyUI must use localhost or the Docker host bridge.")
     return url
 
+def _has_excessive_json_nesting(payload, max_depth=64):
+    """Reject pathological JSON container nesting before invoking json.loads."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in payload:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > max_depth:
+                return True
+        elif char in "]}":
+            depth -= 1
+    return False
+
+
 def _load_api_workflow(env_name, required_placeholders=None):
     configured = os.getenv(env_name, "").strip()
     if not configured and env_name == "COMFYUI_IMAGE_WORKFLOW_PATH":
@@ -35,7 +60,10 @@ def _load_api_workflow(env_name, required_placeholders=None):
         # exhaust the Studio process.
         if path.stat().st_size > 2 * 1024 * 1024:
             return None, False, "API workflow exceeds the 2 MiB size limit."
-        workflow = json.loads(path.read_text(encoding="utf-8"))
+        workflow_text = path.read_text(encoding="utf-8")
+        if _has_excessive_json_nesting(workflow_text):
+            return None, False, "API workflow exceeds the 64-level JSON nesting limit."
+        workflow = json.loads(workflow_text)
     except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None, False, "API workflow JSON could not be read."
     if not isinstance(workflow, dict) or not workflow:
