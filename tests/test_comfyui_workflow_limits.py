@@ -41,10 +41,10 @@ def test_workflow_rejects_more_than_512_inputs_on_a_node(tmp_path, monkeypatch):
 
 
 def test_workflow_accepts_exact_node_and_input_limits(tmp_path, monkeypatch):
+    inputs = {"input_" + str(index): index for index in range(512)}
+    inputs["input_0"] = "__SINTU_PROMPT__"
     payload = json.dumps({
-        "n" * 64: {"class_type": "C" * 128, "inputs": {
-            "input_" + str(index): index for index in range(512)
-        }}
+        "n" * 64: {"class_type": "C" * 128, "inputs": inputs}
     })
     loaded, configured, reason = _load(tmp_path, monkeypatch, payload)
     assert configured is True
