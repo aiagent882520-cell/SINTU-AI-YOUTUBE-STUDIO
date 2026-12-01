@@ -4686,3 +4686,56 @@ def test_rotating_owner_totp_secret_allows_new_code_in_same_time_step(tmp_path, 
         "otp_code":main._totp_code(second_secret)
     })
     assert rotated.status_code == 200
+
+
+
+def test_production_run_youtube_analytics_history_is_owner_scoped(tmp_path, monkeypatch):
+    from app import production_runtime as runtime
+
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(runtime, "DB_PATH", tmp_path / "runtime.sqlite3")
+    monkeypatch.setattr(
+        main, "_production_project_owner",
+        lambda request: request.headers.get("x-test-owner", "owner-a"),
+    )
+    run = runtime.create_run("youtube-shorts", "Analytics history API", "owner-a")
+
+    history = client.get(f"/api/production/runs/{run['id']}/youtube-analytics")
+    assert history.status_code == 200
+    assert history.json() == {"run_id": run["id"], "snapshots": [], "count": 0}
+
+    other_owner = client.get(
+        f"/api/production/runs/{run['id']}/youtube-analytics",
+        headers={"x-test-owner": "owner-b"},
+    )
+    assert other_owner.status_code == 404
+    assert client.get("/api/production/runs/not-a-run/youtube-analytics").status_code == 400
+
+
+def test_production_run_youtube_analytics_sync_enforces_lifecycle_and_date_range(tmp_path, monkeypatch):
+    from app import production_runtime as runtime
+
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(runtime, "DB_PATH", tmp_path / "runtime.sqlite3")
+    monkeypatch.setattr(main, "_production_project_owner", lambda _request: "owner-a")
+    run = runtime.create_run("youtube-shorts", "Analytics sync API", "owner-a")
+    endpoint = f"/api/production/runs/{run['id']}/youtube-analytics/sync"
+
+    pending = client.post(endpoint, params={"start_date": "2026-11-01", "end_date": "2026-11-30"})
+    assert pending.status_code == 409
+    assert "completed" in pending.json()["detail"]
+
+    with runtime._connect() as conn:
+        conn.execute("UPDATE production_runs SET status='completed' WHERE id=?", (run["id"],))
+
+    reversed_range = client.post(
+        endpoint, params={"start_date": "2026-11-30", "end_date": "2026-11-01"},
+    )
+    assert reversed_range.status_code == 422
+    assert "ordered" in reversed_range.json()["detail"]
+
+    oversized_range = client.post(
+        endpoint, params={"start_date": "2025-01-01", "end_date": "2026-01-02"},
+    )
+    assert oversized_range.status_code == 422
+    assert "365 days" in oversized_range.json()["detail"]
