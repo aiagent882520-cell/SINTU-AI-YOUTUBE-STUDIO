@@ -213,6 +213,15 @@ def _validate_generation_request(prompt, width, height, timeout_seconds, *, fram
             raise ComfyUIUnavailable("Video FPS must be an integer from 1 to 60.")
 
 
+def _require_output_bytes(payload, media_kind):
+    """Fail closed when ComfyUI reports an output but returns no usable bytes."""
+    if not isinstance(payload, bytes) or not payload:
+        raise ComfyUIUnavailable(
+            "ComfyUI returned an empty or invalid " + media_kind + " output."
+        )
+    return payload
+
+
 def generate_image_bytes(prompt, width, height, timeout_seconds=240):
     _validate_generation_request(prompt, width, height, timeout_seconds)
     status = image_workflow_status()
@@ -248,7 +257,7 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240):
                         "subfolder": image_info.get("subfolder", ""),
                         "type": image_info.get("type", "output")
                     })
-                    return _request(base + "/view?" + query, timeout=30)
+                    return _require_output_bytes(_request(base + "/view?" + query, timeout=30), "image")
         raise ComfyUIUnavailable("ComfyUI image generation timed out.")
     except ComfyUIUnavailable:
         raise
@@ -340,7 +349,7 @@ def generate_video_bytes(prompt, width, height, frames, fps=24, timeout_seconds=
                 item = mp4_items[0]
                 query = urllib.parse.urlencode({"filename": item["filename"],
                     "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")})
-                return _request(base + "/view?" + query, timeout=90)
+                return _require_output_bytes(_request(base + "/view?" + query, timeout=90), "video")
         raise ComfyUIUnavailable("ComfyUI video generation timed out.")
     except ComfyUIUnavailable:
         raise
