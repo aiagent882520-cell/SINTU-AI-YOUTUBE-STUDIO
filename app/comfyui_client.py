@@ -307,8 +307,9 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240):
                     "subfolder": image_info.get("subfolder", ""),
                     "type": image_info.get("type", "output")
                 })
-                return _require_output_bytes(
-                    _request(base + "/view?" + query, timeout=30), "image"
+                return _request_media(
+                    base + "/view?" + query, timeout=30,
+                    max_bytes=_MAX_IMAGE_OUTPUT_BYTES, media_kind="image"
                 )
         raise ComfyUIUnavailable("ComfyUI image generation timed out.")
     except ComfyUIUnavailable:
@@ -429,8 +430,9 @@ def generate_video_bytes(prompt, width, height, frames, fps=24, timeout_seconds=
                 item = mp4_items[0]
                 query = urllib.parse.urlencode({"filename": item["filename"],
                     "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")})
-                return _require_output_bytes(
-                    _request(base + "/view?" + query, timeout=90), "video"
+                return _request_media(
+                    base + "/view?" + query, timeout=90,
+                    max_bytes=_MAX_VIDEO_OUTPUT_BYTES, media_kind="video"
                 )
         raise ComfyUIUnavailable("ComfyUI video generation timed out.")
     except ComfyUIUnavailable:
