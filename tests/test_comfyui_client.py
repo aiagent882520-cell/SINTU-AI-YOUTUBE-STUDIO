@@ -185,10 +185,17 @@ def test_comfyui_video_generation_polls_history_and_downloads_mp4(tmp_path, monk
             return b"fake-mp4-bytes"
         raise AssertionError("Unexpected ComfyUI URL: " + url)
     monkeypatch.setattr(comfyui_client, "_request", fake_request)
+    media_calls = []
+    def fake_media(url, timeout, max_bytes, media_kind):
+        media_calls.append(url)
+        assert "/view?" in url and "final.mp4" in url
+        assert media_kind == "video"
+        return b"fake-mp4-bytes"
+    monkeypatch.setattr(comfyui_client, "_request_media", fake_media)
     result = comfyui_client.generate_video_bytes("A moving scene", 720, 1280, 96, 24, timeout_seconds=5)
     assert result == b"fake-mp4-bytes"
     assert any("/history/job-123" in url for url in calls)
-    assert any("/view?" in url and "final.mp4" in url for url in calls)
+    assert any("/view?" in url and "final.mp4" in url for url in media_calls)
 
 
 def test_comfyui_video_generation_stops_on_history_execution_error(tmp_path, monkeypatch):
@@ -311,6 +318,11 @@ def test_comfyui_image_generation_submits_replaced_workflow_and_downloads_output
         raise AssertionError("Unexpected ComfyUI URL: " + url)
 
     monkeypatch.setattr(comfyui_client, "_request", fake_request)
+    def fake_media(url, timeout, max_bytes, media_kind):
+        assert "/view?" in url and "scene.png" in url
+        assert media_kind == "image"
+        return b"realistic-png-test-bytes"
+    monkeypatch.setattr(comfyui_client, "_request_media", fake_media)
     result = comfyui_client.generate_image_bytes("A cinematic forest", 768, 1360, timeout_seconds=5)
     assert result == b"realistic-png-test-bytes"
     inputs = submitted_workflows[0]["2"]["inputs"]
@@ -614,3 +626,44 @@ def test_comfyui_rejects_workflow_node_with_oversized_class_type_or_inputs(tmp_p
     assert loaded is None
     assert configured is False
     assert "bounded class_type" in reason
+
+
+def test_comfyui_media_download_enforces_declared_and_actual_size(monkeypatch):
+    class FakeResponse:
+        def __init__(self, payload, headers):
+            self.payload = payload
+            self.headers = headers
+            self.read_limit = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, limit=-1):
+            self.read_limit = limit
+            return self.payload[:limit]
+
+    response = FakeResponse(b"123456", {"Content-Length": "6"})
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", lambda *a, **k: response)
+    try:
+        comfyui_client._request_media("http://127.0.0.1/media", 5, 5, "image")
+        assert False, "Expected declared oversized response rejection"
+    except comfyui_client.ComfyUIUnavailable as exc:
+        assert "size limit" in str(exc)
+    assert response.read_limit is None
+
+    response = FakeResponse(b"123456", {"Content-Length": "2"})
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", lambda *a, **k: response)
+    try:
+        comfyui_client._request_media("http://127.0.0.1/media", 5, 5, "video")
+        assert False, "Expected oversized streamed response rejection"
+    except comfyui_client.ComfyUIUnavailable as exc:
+        assert "size limit" in str(exc)
+    assert response.read_limit == 6
+
+    response = FakeResponse(b"12345", {"Content-Length": "5"})
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", lambda *a, **k: response)
+    assert comfyui_client._request_media("http://127.0.0.1/media", 5, 5, "image") == b"12345"
+    assert response.read_limit == 6
