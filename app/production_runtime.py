@@ -1503,6 +1503,35 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             set_run(run_id, "failed", error=f"Production runtime error: {type(exc).__name__}: {str(exc)[:240]}")
 
 
+def validate_publishable_render_binding(run: dict[str, Any], video_id: str) -> bool:
+    """Require an Owner-scoped run's exact verified render and delivery package for publishing."""
+    if not isinstance(run, dict) or not re.fullmatch(r"[a-f0-9]{32}", str(video_id or "")):
+        return False
+    if run.get("status") != "completed" or not isinstance(run.get("result"), dict):
+        return False
+    stages = {
+        stage.get("stage_id"): stage.get("status")
+        for stage in run.get("pipeline_stages", [])
+        if isinstance(stage, dict)
+    }
+    if stages.get("render") != "completed" or stages.get("package") != "completed":
+        return False
+    attached = run["result"].get("render")
+    if not isinstance(attached, dict):
+        return False
+    render = attached.get("render")
+    if not isinstance(render, dict):
+        return False
+    quality = render.get("quality_report")
+    return (
+        render.get("filename") == video_id + ".mp4"
+        and isinstance(quality, dict)
+        and quality.get("verified") is True
+        and isinstance(render.get("provenance_manifest"), str)
+        and bool(render["provenance_manifest"].strip())
+    )
+
+
 def attach_render_result(run_id: str, render_result: dict[str, Any],
                          owner_username: str | None = None) -> dict[str, Any]:
     """Attach a separately rendered MP4 to a completed production package."""
