@@ -64,6 +64,7 @@ def test_existing_unregistered_directory_is_skipped(tmp_path, monkeypatch):
 
 def test_symlinked_parent_is_refused_before_git_access(tmp_path, monkeypatch):
     base, calls = _configure(tmp_path, monkeypatch)
+    base.parent.parent.mkdir(parents=True)
     outside = tmp_path / "outside"
     outside.mkdir()
     base.parent.symlink_to(outside, target_is_directory=True)
