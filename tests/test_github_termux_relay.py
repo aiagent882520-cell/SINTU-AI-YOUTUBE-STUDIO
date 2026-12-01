@@ -274,6 +274,7 @@ def test_termux_action_allowlists_and_fixed_command_mappings_stay_in_sync(monkey
 
     monkeypatch.setattr(relay, "AUTOMATION_ONLY", False)
     monkeypatch.setattr(worker, "AUTOMATION_ONLY", False)
+    monkeypatch.setattr(relay, "ensure_clean_checkout_for_fast_forward", lambda: None)
     assert relay.ACTIONS == ALLOWED_ACTIONS
     for action in sorted(ALLOWED_ACTIONS):
         assert relay.command_for(action, {})
