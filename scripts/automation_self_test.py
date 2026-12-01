@@ -32,10 +32,10 @@ def termux_boot_status(installed_path: Path | None = None, source_path: Path | N
     """Verify the Android boot hook is installed, executable, and current."""
     installed = installed_path or (Path.home() / ".termux" / "boot" / "10-sintu.sh")
     source = source_path or (ROOT / "scripts" / "termux_boot.sh")
-    if not source.is_file():
-        raise RuntimeError("Repository Termux boot entrypoint is missing")
-    if not installed.is_file():
-        raise RuntimeError("Termux:Boot entrypoint is not installed")
+    if source.is_symlink() or not source.is_file():
+        raise RuntimeError("Repository Termux boot entrypoint is missing or unsafe")
+    if installed.is_symlink() or not installed.is_file():
+        raise RuntimeError("Termux:Boot entrypoint is not installed or is unsafe")
     if not os.access(installed, os.X_OK):
         raise RuntimeError("Termux:Boot entrypoint is not executable")
     if installed.read_bytes() != source.read_bytes():
