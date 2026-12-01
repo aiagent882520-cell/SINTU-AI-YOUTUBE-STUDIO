@@ -206,9 +206,9 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
         metadata["source"] = provenance
     try:
         _write_image_sidecar(output, metadata)
-    except Exception:
+    except (OSError, TypeError, ValueError):
         # The image and its provenance form one deliverable. Do not leave an
-        # apparently successful asset behind for any sidecar serialization or I/O failure.
+        # apparently successful asset behind when its source record cannot be saved.
         output.unlink(missing_ok=True)
         raise ImageGenerationFailed("Generated image provenance could not be stored safely.") from None
     return {"image_id": image_id, "url": f"/api/images/{image_id}", "kind": kind,

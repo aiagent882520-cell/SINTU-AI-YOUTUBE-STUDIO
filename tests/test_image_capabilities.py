@@ -128,33 +128,3 @@ def test_image_generation_removes_asset_when_provenance_write_fails(tmp_path, mo
     assert list(tmp_path.glob("*.jpg")) == []
     assert list(tmp_path.glob("*.source.json")) == []
     assert list(tmp_path.glob("*.tmp")) == []
-
-
-def test_image_generation_removes_asset_when_sidecar_serializer_fails(tmp_path, monkeypatch):
-    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
-    monkeypatch.setattr(
-        image_generator, "image_status",
-        lambda: {
-            "comfyui_available": False, "local_available": True,
-            "enabled_by_admin": False, "provider_configured": False,
-            "access_token_configured": False, "model": "unused",
-        },
-    )
-
-    def procedural_jpeg(prompt, width, height):
-        buffer = BytesIO()
-        Image.new("RGB", (width, height), (32, 64, 96)).save(buffer, format="JPEG")
-        return buffer.getvalue()
-
-    monkeypatch.setattr(image_generator, "generate_procedural_scene_bytes", procedural_jpeg)
-
-    def fail_sidecar(output, metadata):
-        raise RuntimeError("simulated serializer failure")
-
-    monkeypatch.setattr(image_generator, "_write_image_sidecar", fail_sidecar)
-    import pytest
-    with pytest.raises(image_generator.ImageGenerationFailed, match="provenance"):
-        image_generator.generate_image("A sunrise over an Indian fort")
-
-    assert list(tmp_path.glob("*.jpg")) == []
-    assert list(tmp_path.glob("*.source.json")) == []

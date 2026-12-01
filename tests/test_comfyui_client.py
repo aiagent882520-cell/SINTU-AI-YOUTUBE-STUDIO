@@ -385,3 +385,37 @@ def test_comfyui_image_workflow_requires_prompt_and_dimensions(tmp_path, monkeyp
     assert loaded is None
     assert valid is False
     assert "WIDTH" in reason and "HEIGHT" in reason
+
+
+def test_comfyui_checks_each_model_input_across_all_workflow_nodes():
+    workflow = {
+        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {
+            "ckpt_name": "missing-checkpoint.safetensors"
+        }},
+        "2": {"class_type": "LoraLoader", "inputs": {
+            "model": ["1", 0], "clip": ["1", 1],
+            "lora_name": "missing-style.safetensors"
+        }},
+        "3": {"class_type": "VAELoader", "inputs": {
+            "vae_name": "available-vae.safetensors"
+        }},
+    }
+    object_info = {
+        "CheckpointLoaderSimple": {"input": {"required": {
+            "ckpt_name": ["COMBO", {"options": ["base.safetensors"]}]
+        }}},
+        "LoraLoader": {"input": {"required": {
+            "model": ["MODEL", {}], "clip": ["CLIP", {}],
+            "lora_name": ["COMBO", {"options": ["style.safetensors"]}]
+        }}},
+        "VAELoader": {"input": {"required": {
+            "vae_name": ["COMBO", {"options": ["available-vae.safetensors"]}]
+        }}},
+    }
+
+    missing = comfyui_client._missing_model_files(workflow, object_info)
+
+    assert [(item["node_id"], item["input"], item["configured"]) for item in missing] == [
+        ("1", "ckpt_name", "missing-checkpoint.safetensors"),
+        ("2", "lora_name", "missing-style.safetensors"),
+    ]
