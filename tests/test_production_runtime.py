@@ -1044,6 +1044,17 @@ def test_publish_link_requires_exact_owner_run_render_and_completed_package():
         },
     }
     assert validate_publishable_render_binding(run, video_id) is True
+    flat_renderer_result = {
+        **run,
+        "result": {
+            "render": {
+                "filename": video_id + ".mp4",
+                "quality_report": {"verified": True},
+                "provenance_manifest": "production_manifests/run.json",
+            }
+        },
+    }
+    assert validate_publishable_render_binding(flat_renderer_result, video_id) is True
     assert validate_publishable_render_binding(run, "b" * 32) is False
 
     wrong_owner_scope = dict(run)
