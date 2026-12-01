@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from app import comfyui_client
 
 
@@ -579,3 +581,18 @@ def test_comfyui_video_generation_rejects_invalid_request_before_server_probe(mo
     with pytest.raises(comfyui_client.ComfyUIUnavailable):
         comfyui_client.generate_video_bytes("valid prompt", 720, 1280, 1201, 24)
 
+
+
+@pytest.mark.parametrize(
+    ("payload", "media_kind"),
+    [(b"", "image"), (b"", "video"), (None, "image"), ("not-bytes", "video")],
+)
+def test_comfyui_output_guard_rejects_empty_or_invalid_payloads(payload, media_kind):
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="empty or invalid"):
+        comfyui_client._require_output_bytes(payload, media_kind)
+
+
+@pytest.mark.parametrize("media_kind", ["image", "video"])
+def test_comfyui_output_guard_preserves_nonempty_bytes(media_kind):
+    data = b"generated-" + media_kind.encode("ascii")
+    assert comfyui_client._require_output_bytes(data, media_kind) is data
