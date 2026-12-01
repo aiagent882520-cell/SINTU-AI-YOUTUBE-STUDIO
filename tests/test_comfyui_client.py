@@ -565,3 +565,17 @@ def test_comfyui_generation_rejects_unsafe_dimensions_before_server_probe(monkey
     with pytest.raises(comfyui_client.ComfyUIUnavailable):
         comfyui_client.generate_image_bytes("valid prompt", 8192, 8192)
 
+def test_comfyui_generation_request_accepts_supported_portrait_boundary():
+    comfyui_client._validate_generation_request("A documentary scene", 1536, 2048, 900)
+
+
+def test_comfyui_video_generation_rejects_invalid_request_before_server_probe(monkeypatch):
+    import pytest
+
+    def unexpected_probe():
+        raise AssertionError("invalid video requests must be rejected before contacting ComfyUI")
+
+    monkeypatch.setattr(comfyui_client, "video_workflow_status", unexpected_probe)
+    with pytest.raises(comfyui_client.ComfyUIUnavailable):
+        comfyui_client.generate_video_bytes("valid prompt", 720, 1280, 1201, 24)
+
