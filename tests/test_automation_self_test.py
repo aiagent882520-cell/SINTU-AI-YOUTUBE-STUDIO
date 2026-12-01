@@ -85,3 +85,15 @@ def test_termux_boot_status_accepts_current_executable_entrypoint(tmp_path):
         "executable": True,
         "matches_repository": True,
     }
+
+
+
+def test_termux_boot_status_rejects_symlink_entrypoint(tmp_path):
+    source = tmp_path / "termux_boot.sh"
+    source.write_text("#!/bin/sh\\necho current\\n", encoding="utf-8")
+    installed = tmp_path / "boot" / "10-sintu.sh"
+    installed.parent.mkdir()
+    installed.symlink_to(source)
+
+    with pytest.raises(RuntimeError, match="unsafe"):
+        automation_self_test.termux_boot_status(installed, source)
