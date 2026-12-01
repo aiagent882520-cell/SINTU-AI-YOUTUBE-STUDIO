@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from app import main
@@ -19,15 +21,17 @@ def test_app_lifespan_recovers_starts_and_stops_workers(monkeypatch):
     monkeypatch.setattr(main, "stop_flow_auto_import",
                         lambda: calls.append("flow.stop"))
 
-    with main.app.router.lifespan_context(main.app):
-        assert calls[:4] == [
-            "recover",
-            "leases",
-            "supervisor.start",
-            ("flow.start", main.DATA_DIR, main.AI_VIDEO_DIR),
-        ]
-        assert "supervisor.stop" not in calls
+    async def exercise_lifespan():
+        async with main.app.router.lifespan_context(main.app):
+            assert calls[:4] == [
+                "recover",
+                "leases",
+                "supervisor.start",
+                ("flow.start", main.DATA_DIR, main.AI_VIDEO_DIR),
+            ]
+            assert "supervisor.stop" not in calls
 
+    asyncio.run(exercise_lifespan())
     assert calls[-2:] == ["supervisor.stop", "flow.stop"]
 
 
@@ -44,8 +48,10 @@ def test_app_lifespan_cleans_up_if_startup_fails(monkeypatch):
     monkeypatch.setattr(main, "stop_flow_auto_import",
                         lambda: calls.append("flow.stop"))
 
-    with pytest.raises(RuntimeError, match="recovery failed"):
-        with main.app.router.lifespan_context(main.app):
-            pass
+    async def exercise_failing_startup():
+        with pytest.raises(RuntimeError, match="recovery failed"):
+            async with main.app.router.lifespan_context(main.app):
+                pass
 
+    asyncio.run(exercise_failing_startup())
     assert calls == ["recover", "supervisor.stop", "flow.stop"]
