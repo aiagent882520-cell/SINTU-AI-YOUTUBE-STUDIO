@@ -21,10 +21,10 @@ placeholders and saves generated images through ComfyUI's API.
 ## Device constraints
 
 ComfyUI and SDXL are resource-intensive. Android/Termux phones usually cannot
-run SDXL reliably; use a capable local PC on the same trusted network or a
-supported local ComfyUI host. The current ComfyUI client intentionally permits
-loopback/Docker-host endpoints only; do not expose ComfyUI's unauthenticated
-port to the public internet.
+run SDXL reliably. Use a capable host running ComfyUI alongside SINTU or through
+the supported local Docker host bridge. The current ComfyUI client intentionally
+rejects arbitrary LAN/public IPs and permits loopback/Docker-host endpoints only;
+do not expose ComfyUI's unauthenticated port to the public internet.
 
 The app's procedural renderer is an illustration fallback, not generative AI.
 A Wikimedia Commons photograph is a real source photograph, not AI generation.
@@ -73,3 +73,11 @@ Documentary narration has a separate neural-voice gate: local Piper TTS with
 the Hindi voice model is required. eSpeak remains available only as a clearly
 synthetic fallback for non-documentary workflows. These production gates do
 not install models automatically; configure ComfyUI/SDXL and Piper first.
+
+## Bundled no-export workflow
+
+The default SINTU configuration now also includes `workflows/comfyui/sd15_image_api.json`. When `COMFYUI_IMAGE_WORKFLOW_PATH` is blank, SINTU loads this standard-node workflow automatically; no custom JSON export is needed. It checks ComfyUI's advertised checkpoint list and selects the first installed checkpoint. Set `COMFYUI_IMAGE_CHECKPOINT` to pin an exact installed filename. The existing `scripts/setup_comfyui_image.sh` remains available for users who explicitly want the SDXL workflow at `config/comfyui/sdxl_image_api.json`.
+
+The bundled default supports prompt, negative prompt, portrait/landscape/square dimensions, random seed, KSampler inference and local SaveImage output. Model weights are deliberately not included because of size and model-specific licensing. A real inference still requires ComfyUI and a compatible checkpoint to be installed and running.
+
+For the bundled workflow, keep `COMFYUI_IMAGE_WORKFLOW_PATH=` blank and set `COMFYUI_IMAGE_CHECKPOINT=` blank for auto-selection, or use the exact model filename. Set `SINTU_IMAGE_GENERATION_MODE=ai` to require generative AI and reject procedural fallback. Diagnostics expose the selected checkpoint and fail closed when no checkpoint is installed.
