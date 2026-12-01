@@ -68,6 +68,7 @@ def _safe_engine(status: dict) -> dict:
         "nodes_verified": diagnostics.get("nodes_verified"),
         "missing_nodes": diagnostics.get("missing_nodes", []),
         "missing_models": diagnostics.get("missing_models", []),
+        "selected_checkpoint": diagnostics.get("selected_checkpoint"),
         "reason": diagnostics.get("reason"),
     }
 
