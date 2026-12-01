@@ -643,3 +643,44 @@ def test_comfyui_media_output_rejects_empty_or_invalid_payloads():
             except comfyui_client.ComfyUIUnavailable as exc:
                 assert media_kind in str(exc)
     assert comfyui_client._require_output_bytes(b"valid-media", "image") == b"valid-media"
+
+
+def test_comfyui_media_download_enforces_declared_and_actual_size(monkeypatch):
+    class FakeResponse:
+        def __init__(self, payload, headers):
+            self.payload = payload
+            self.headers = headers
+            self.read_limit = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, limit=-1):
+            self.read_limit = limit
+            return self.payload[:limit]
+
+    response = FakeResponse(b"123456", {"Content-Length": "6"})
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", lambda *a, **k: response)
+    try:
+        comfyui_client._request_media("http://127.0.0.1/media", 5, 5, "image")
+        assert False, "Expected declared oversized response rejection"
+    except comfyui_client.ComfyUIUnavailable as exc:
+        assert "size limit" in str(exc)
+    assert response.read_limit is None
+
+    response = FakeResponse(b"123456", {"Content-Length": "2"})
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", lambda *a, **k: response)
+    try:
+        comfyui_client._request_media("http://127.0.0.1/media", 5, 5, "video")
+        assert False, "Expected oversized streamed response rejection"
+    except comfyui_client.ComfyUIUnavailable as exc:
+        assert "size limit" in str(exc)
+    assert response.read_limit == 6
+
+    response = FakeResponse(b"12345", {"Content-Length": "5"})
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", lambda *a, **k: response)
+    assert comfyui_client._request_media("http://127.0.0.1/media", 5, 5, "image") == b"12345"
+    assert response.read_limit == 6
