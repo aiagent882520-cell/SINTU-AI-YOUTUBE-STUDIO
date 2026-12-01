@@ -232,6 +232,28 @@ def _request(url, data=None, timeout=30):
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
 
+_MAX_IMAGE_OUTPUT_BYTES = 25 * 1024 * 1024
+_MAX_VIDEO_OUTPUT_BYTES = 256 * 1024 * 1024
+
+
+def _request_media(url, timeout, max_bytes, media_kind):
+    """Download generated media with a hard memory bound, including lying headers."""
+    request = urllib.request.Request(url, method="GET")
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        headers = getattr(response, "headers", None)
+        content_length = headers.get("Content-Length") if headers is not None else None
+        if content_length is not None:
+            try:
+                declared_size = int(content_length)
+            except (TypeError, ValueError):
+                raise ComfyUIUnavailable("ComfyUI returned an invalid " + media_kind + " content length.")
+            if declared_size < 0 or declared_size > max_bytes:
+                raise ComfyUIUnavailable("ComfyUI " + media_kind + " output exceeds the download size limit.")
+        payload = response.read(max_bytes + 1)
+    if not isinstance(payload, bytes) or len(payload) > max_bytes:
+        raise ComfyUIUnavailable("ComfyUI " + media_kind + " output exceeds the download size limit.")
+    return _require_output_bytes(payload, media_kind)
+
 def _validate_generation_request(prompt, width, height, timeout_seconds, *, frames=None, fps=None):
     """Reject malformed or resource-excessive requests before contacting ComfyUI."""
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 4000:
@@ -285,7 +307,10 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240):
                         "subfolder": image_info.get("subfolder", ""),
                         "type": image_info.get("type", "output")
                     })
-                    return _request(base + "/view?" + query, timeout=30)
+                    return _request_media(
+                        base + "/view?" + query, timeout=30,
+                        max_bytes=_MAX_IMAGE_OUTPUT_BYTES, media_kind="image"
+                    )
         raise ComfyUIUnavailable("ComfyUI image generation timed out.")
     except ComfyUIUnavailable:
         raise
@@ -377,7 +402,10 @@ def generate_video_bytes(prompt, width, height, frames, fps=24, timeout_seconds=
                 item = mp4_items[0]
                 query = urllib.parse.urlencode({"filename": item["filename"],
                     "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")})
-                return _request(base + "/view?" + query, timeout=90)
+                return _request_media(
+                    base + "/view?" + query, timeout=90,
+                    max_bytes=_MAX_VIDEO_OUTPUT_BYTES, media_kind="video"
+                )
         raise ComfyUIUnavailable("ComfyUI video generation timed out.")
     except ComfyUIUnavailable:
         raise
