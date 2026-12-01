@@ -15,7 +15,7 @@ def test_invalid_utf8_workflow_fails_closed(tmp_path, monkeypatch):
     loaded, configured, reason = _load(tmp_path, monkeypatch, b'{"1":\xff}')
     assert loaded is None
     assert configured is False
-    assert "64-level" in reason
+    assert "could not be read" in reason
 
 
 def test_workflow_rejects_node_id_longer_than_64_characters(tmp_path, monkeypatch):
