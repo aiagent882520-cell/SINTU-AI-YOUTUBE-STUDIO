@@ -501,7 +501,7 @@ def test_bundled_workflow_injects_selected_checkpoint_into_generation(monkeypatc
     assert submitted[0]["4"]["inputs"]["height"] == 1360
     assert submitted[0]["2"]["inputs"]["text"] == "A fort at sunrise"
 
-    
+
 def test_bundled_workflow_rejects_configured_checkpoint_not_installed(monkeypatch):
     monkeypatch.delenv("COMFYUI_IMAGE_WORKFLOW_PATH", raising=False)
     monkeypatch.setenv("COMFYUI_IMAGE_CHECKPOINT", "missing.safetensors")
