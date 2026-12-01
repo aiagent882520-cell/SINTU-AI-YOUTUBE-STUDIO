@@ -59,7 +59,7 @@ from .music_generator import generate_music, music_status, MusicUnavailable, Mus
 from .video_generator import generate_video, video_status, VideoUnavailable, VideoGenerationFailed, AI_VIDEO_DIR
 from .media_provenance import write_render_manifest, create_delivery_package
 from .publishing_quality_gate import PublishingQualityError, require_publishable_provenance
-from .production_runtime import create_run as create_production_run, get_run as get_production_run, list_runs as list_production_runs, execute_run as execute_production_run, attach_render_result, recover_interrupted_runs, request_cancel as cancel_production_run, list_run_events as list_production_run_events, transition_pipeline_stage, transition_owner_media_stage
+from .production_runtime import create_run as create_production_run, get_run as get_production_run, list_runs as list_production_runs, execute_run as execute_production_run, attach_render_result, recover_interrupted_runs, request_cancel as cancel_production_run, list_run_events as list_production_run_events, transition_pipeline_stage, transition_owner_media_stage, validate_publishable_render_binding
 from .production_factory_worker import supervisor as production_factory_supervisor
 from .earning_system import router as earning_router, sync_youtube_estimate
 from .security import RequestRateLimiter, client_address_allowed, same_origin_request
@@ -527,6 +527,9 @@ def init_db():
         upload_columns = {row["name"] for row in conn.execute("PRAGMA table_info(youtube_uploads)")}
         if "public_approval_hash" not in upload_columns:
             conn.execute("ALTER TABLE youtube_uploads ADD COLUMN public_approval_hash TEXT")
+        if "production_run_id" not in upload_columns:
+            conn.execute("ALTER TABLE youtube_uploads ADD COLUMN production_run_id TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_youtube_uploads_production_run ON youtube_uploads(production_run_id)")
         conn.execute("""CREATE TABLE IF NOT EXISTS youtube_public_approvals (
             approval_hash TEXT PRIMARY KEY, calendar_id INTEGER NOT NULL, video_id TEXT NOT NULL,
             channel_id TEXT NOT NULL, title TEXT NOT NULL, file_sha256 TEXT NOT NULL,
@@ -2914,7 +2917,7 @@ def youtube_upload_history(
     """Return safe resumable-upload history without session URIs or content hashes."""
     if status is not None and status not in UPLOAD_STATES:
         raise HTTPException(status_code=400, detail="Invalid YouTube upload status filter.")
-    query = """SELECT calendar_id,video_id,title,privacy_status,file_size,
+    query = """SELECT calendar_id,video_id,production_run_id,title,privacy_status,file_size,
         acknowledged_offset,status,youtube_video_id,processing_status,created_at,updated_at
         FROM youtube_uploads"""
     parameters = []
@@ -2940,7 +2943,7 @@ def youtube_upload_history(
 @app.get("/api/admin/youtube/uploads/{calendar_id}")
 def youtube_upload_status(calendar_id: int):
     with db() as conn:
-        row = conn.execute("""SELECT calendar_id,video_id,channel_id,title,privacy_status,file_size,
+        row = conn.execute("""SELECT calendar_id,video_id,production_run_id,channel_id,title,privacy_status,file_size,
             acknowledged_offset,status,youtube_video_id,processing_status,created_at,updated_at
             FROM youtube_uploads WHERE calendar_id=?""", (calendar_id,)).fetchone()
     if not row:
@@ -2952,16 +2955,25 @@ def youtube_upload_status(calendar_id: int):
 
 
 @app.post("/api/admin/youtube/publish/{calendar_id}")
-def youtube_publish(calendar_id: int, video_id: str = Query(..., min_length=32, max_length=32),
+def youtube_publish(request: Request, calendar_id: int, video_id: str = Query(..., min_length=32, max_length=32),
                     title: str = Query(..., min_length=1, max_length=100),
                     description: str = Query(default="", max_length=5000),
                     privacy_status: str = Query(default="private", pattern=r"^(private|unlisted|public)$"),
-                    public_approval_token: str | None = Header(default=None, alias="X-SINTU-Public-Approval")):
+                    public_approval_token: str | None = Header(default=None, alias="X-SINTU-Public-Approval"),
+                    production_run_id: str | None = Query(default=None, min_length=32, max_length=32,
+                                                           pattern=r"^[a-f0-9]{32}$")):
+    if production_run_id:
+        run_owner = _production_project_owner(request)
+        production_run = get_production_run(production_run_id, run_owner)
+        if not production_run:
+            raise HTTPException(status_code=404, detail="Production run not found for the current Owner.")
+        if not validate_publishable_render_binding(production_run, video_id):
+            raise HTTPException(status_code=409, detail="Production run must own this exact verified, packaged render before it can be linked to a YouTube upload.")
     owner = _claim_youtube_upload_lock(calendar_id)
     try:
         return _youtube_publish_impl(
             calendar_id, video_id, title, description, privacy_status,
-            public_approval_token, owner,
+            public_approval_token, owner, production_run_id,
         )
     finally:
         _release_youtube_upload_lock(calendar_id, owner)
@@ -2975,6 +2987,7 @@ def _youtube_publish_impl(
     privacy_status: str,
     public_approval_token: str | None,
     upload_lock_owner: str,
+    production_run_id: str | None = None,
 ):
     if not re.fullmatch(r"[a-f0-9]{32}", video_id):
         raise HTTPException(status_code=400, detail="Invalid rendered video ID.")
@@ -3036,6 +3049,8 @@ def _youtube_publish_impl(
         saved_row = conn.execute("SELECT * FROM youtube_uploads WHERE calendar_id=?", (calendar_id,)).fetchone()
         if saved_row:
             saved = dict(saved_row)
+            if production_run_id is not None and saved.get("production_run_id") != production_run_id:
+                raise HTTPException(status_code=409, detail="Existing upload job is already bound to a different production run.")
             if (saved["video_id"] != video_id or saved["channel_id"] != channel_id
                     or saved["title"] != title or saved["description_sha256"] != description_hash
                     or saved["privacy_status"] != privacy_status or saved["file_size"] != size
@@ -3089,10 +3104,10 @@ def _youtube_publish_impl(
                                          video_id, channel_id, title, file_hash)
                 approval_hash = supplied_approval_hash
             conn.execute("""INSERT INTO youtube_uploads(calendar_id,video_id,channel_id,title,description_sha256,
-                privacy_status,file_size,file_sha256,status,created_at,updated_at,public_approval_hash)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                privacy_status,file_size,file_sha256,status,created_at,updated_at,public_approval_hash,production_run_id)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (calendar_id, video_id, channel_id, title, description_hash, privacy_status,
-                 size, file_hash, "QUEUED", now_iso, now_iso, approval_hash))
+                 size, file_hash, "QUEUED", now_iso, now_iso, approval_hash, production_run_id))
             saved = dict(conn.execute("SELECT * FROM youtube_uploads WHERE calendar_id=?", (calendar_id,)).fetchone())
 
     if privacy_status == "public":
