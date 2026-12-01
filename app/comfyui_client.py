@@ -36,7 +36,7 @@ def _load_api_workflow(env_name, required_placeholders=None):
         if path.stat().st_size > 2 * 1024 * 1024:
             return None, False, "API workflow exceeds the 2 MiB size limit."
         workflow = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None, False, "API workflow JSON could not be read."
     if not isinstance(workflow, dict) or not workflow:
         return None, False, "API workflow must be a non-empty ComfyUI API node dictionary."
