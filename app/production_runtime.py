@@ -1519,9 +1519,8 @@ def validate_publishable_render_binding(run: dict[str, Any], video_id: str) -> b
     attached = run["result"].get("render")
     if not isinstance(attached, dict):
         return False
-    render = attached.get("render")
-    if not isinstance(render, dict):
-        return False
+    # Renderers return a flat render result; some adapters wrap it in {"render": ...}.
+    render = attached.get("render") if isinstance(attached.get("render"), dict) else attached
     quality = render.get("quality_report")
     return (
         render.get("filename") == video_id + ".mp4"
