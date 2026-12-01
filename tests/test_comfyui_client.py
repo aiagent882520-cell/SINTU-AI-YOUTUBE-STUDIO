@@ -520,3 +520,48 @@ def test_bundled_workflow_rejects_configured_checkpoint_not_installed(monkeypatc
     status = comfyui_client.image_workflow_status()
     assert status["available"] is False
     assert status["missing_models"][0]["configured"] == "missing.safetensors"
+
+def test_comfyui_generation_request_rejects_invalid_prompts_and_dimensions():
+    import pytest
+
+    invalid = [
+        ("", 768, 1360),
+        ("x" * 4001, 768, 1360),
+        ("valid prompt", 63, 1360),
+        ("valid prompt", 2056, 1360),
+        ("valid prompt", 768, 1361),
+        ("valid prompt", 2048, 2048),
+    ]
+    for prompt, width, height in invalid:
+        with pytest.raises(comfyui_client.ComfyUIUnavailable):
+            comfyui_client._validate_generation_request(prompt, width, height, 240)
+
+
+def test_comfyui_generation_request_rejects_boolean_and_invalid_timeout():
+    import pytest
+
+    for width, timeout in ((True, 240), (768, 0), (768, 901)):
+        with pytest.raises(comfyui_client.ComfyUIUnavailable):
+            comfyui_client._validate_generation_request("valid prompt", width, 1360, timeout)
+
+
+def test_comfyui_video_request_rejects_excessive_frames_and_fps():
+    import pytest
+
+    for frames, fps in ((0, 24), (1201, 24), (96, 0), (96, 61), (True, 24)):
+        with pytest.raises(comfyui_client.ComfyUIUnavailable):
+            comfyui_client._validate_generation_request(
+                "valid prompt", 720, 1280, 600, frames=frames, fps=fps
+            )
+
+
+def test_comfyui_generation_rejects_unsafe_dimensions_before_server_probe(monkeypatch):
+    import pytest
+
+    def unexpected_probe():
+        raise AssertionError("invalid requests must be rejected before contacting ComfyUI")
+
+    monkeypatch.setattr(comfyui_client, "image_workflow_status", unexpected_probe)
+    with pytest.raises(comfyui_client.ComfyUIUnavailable):
+        comfyui_client.generate_image_bytes("valid prompt", 8192, 8192)
+
