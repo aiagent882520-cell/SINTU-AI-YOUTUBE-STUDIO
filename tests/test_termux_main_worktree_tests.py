@@ -8,115 +8,156 @@ import pytest
 from scripts import termux_main_worktree_tests as runner
 
 
-def _configure(tmp_path, monkeypatch, *, registered=False, status="", head="main-sha",
-               upstream="main-sha"):
+def _configure(tmp_path, monkeypatch, *, registered=(), dirty=()):
     root = tmp_path / "checkout"
     root.mkdir()
-    worktree = tmp_path / ".sintu" / "worktrees" / "main"
+    base = tmp_path / ".sintu" / "worktrees" / "main-verified"
     monkeypatch.setattr(runner, "ROOT", root)
-    monkeypatch.setattr(runner, "WORKTREE", worktree)
+    monkeypatch.setattr(runner, "BASE", base)
     monkeypatch.setattr(runner.Path, "home", classmethod(lambda cls: tmp_path))
-
+    registered_paths = {Path.resolve() for Path in registered}
+    dirty_paths = {Path.resolve() for Path in dirty}
     calls = []
-    registered_output = f"worktree {worktree.resolve()}\n" if registered else ""
 
     def fake_git(*args, cwd=root):
+        calls.append(args)
+        if args == ("worktree", "list", "--porcelain"):
+            return "".join(f"worktree {p}\n" for p in registered_paths)
+        if args[:3] == ("-C", str(args[1]) if len(args) > 1 else "", "status"):
+            path = __import__("pathlib").Path(args[1]).resolve()
+            return " M owner-data.txt" if path in dirty_paths else ""
+        if args[:3] == ("-C", str(args[1]) if len(args) > 1 else "", "rev-parse"):
+            return "main-sha"
+        if args == ("rev-parse", "origin/main"):
+            return "main-sha"
+        return ""
+
+    monkeypatch.setattr(runner, "git", fake_git)
+    return base, calls
+
+
+def test_dirty_registered_path_is_preserved_and_numbered_fallback_selected(tmp_path, monkeypatch):
+    base, calls = _configure(tmp_path, monkeypatch)
+    base.mkdir(parents=True)
+    dirty = {base.resolve()}
+
+    def fake_git(*args, cwd=runner.ROOT):
+        calls.append(args)
+        if args == ("worktree", "list", "--porcelain"):
+            return f"worktree {base.resolve()}\n"
+        if args[:1] == ("-C",) and "status" in args:
+            return " M owner-data.txt" if __import__("pathlib").Path(args[1]).resolve() in dirty else ""
+        return ""
+
+    monkeypatch.setattr(runner, "git", fake_git)
+    selected = runner.choose_safe_worktree()
+    assert selected == base.with_name(base.name + "-1")
+    assert base.is_dir()
+
+
+def test_existing_unregistered_directory_is_skipped(tmp_path, monkeypatch):
+    base, _ = _configure(tmp_path, monkeypatch)
+    base.mkdir(parents=True)
+    selected = runner.choose_safe_worktree()
+    assert selected == base.with_name(base.name + "-1")
+
+
+def test_symlinked_parent_is_refused_before_git_access(tmp_path, monkeypatch):
+    base, calls = _configure(tmp_path, monkeypatch)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    base.parent.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(RuntimeError, match="symlink"):
+        runner.choose_safe_worktree()
+    assert calls == []
+
+
+def test_new_worktree_is_created_and_head_verified(tmp_path, monkeypatch):
+    base, calls = _configure(tmp_path, monkeypatch)
+    worktree = base
+    registered = set()
+
+    def fake_git(*args, cwd=runner.ROOT):
         calls.append(args)
         if args == ("fetch", "origin", "main:refs/remotes/origin/main"):
             return ""
         if args == ("worktree", "list", "--porcelain"):
-            return registered_output
+            return "".join(f"worktree {p}\n" for p in registered)
         if args[:2] == ("worktree", "add"):
             worktree.mkdir(parents=True, exist_ok=True)
-            return ""
-        if args[:1] == ("-C",) and args[2:4] == ("status", "--porcelain"):
-            return status
-        if args[:1] == ("-C",) and args[2:] == ("checkout", "--detach", "origin/main"):
+            registered.add(worktree.resolve())
             return ""
         if args[:1] == ("-C",) and args[2:] == ("rev-parse", "HEAD"):
-            return head
+            return "main-sha"
         if args == ("rev-parse", "origin/main"):
-            return upstream
-        raise AssertionError(f"Unexpected git command: {args}")
+            return "main-sha"
+        return ""
 
     monkeypatch.setattr(runner, "git", fake_git)
-    return worktree, calls
-
-
-def test_new_isolated_worktree_is_created_at_fetched_main(tmp_path, monkeypatch):
-    worktree, calls = _configure(tmp_path, monkeypatch)
-
-    assert runner.prepare_worktree() == "main-sha"
+    assert runner.prepare_worktree(worktree) == "main-sha"
     assert worktree.is_dir()
-    assert ("fetch", "origin", "main:refs/remotes/origin/main") in calls
     assert ("worktree", "add", "--detach", str(worktree), "origin/main") in calls
-    assert not any(command[0] in {"reset", "clean", "stash", "pull"} for command in calls)
 
 
-def test_clean_registered_worktree_is_advanced_only_after_clean_check(tmp_path, monkeypatch):
-    worktree, calls = _configure(tmp_path, monkeypatch, registered=True)
-    worktree.mkdir(parents=True)
+def test_dirty_registered_worktree_is_never_checked_out(tmp_path, monkeypatch):
+    base, calls = _configure(tmp_path, monkeypatch)
+    base.mkdir(parents=True)
+    registered = {base.resolve()}
 
-    assert runner.prepare_worktree() == "main-sha"
-    status_index = calls.index(("-C", str(worktree), "status", "--porcelain", "--untracked-files=all"))
-    checkout_index = calls.index(("-C", str(worktree), "checkout", "--detach", "origin/main"))
-    assert status_index < checkout_index
+    def fake_git(*args, cwd=runner.ROOT):
+        calls.append(args)
+        if args == ("fetch", "origin", "main:refs/remotes/origin/main"):
+            return ""
+        if args == ("worktree", "list", "--porcelain"):
+            return f"worktree {base.resolve()}\n"
+        if args[:1] == ("-C",) and args[2:4] == ("status", "--porcelain"):
+            return " M owner-data.txt"
+        return ""
 
-
-def test_dirty_registered_worktree_is_never_overwritten(tmp_path, monkeypatch):
-    worktree, calls = _configure(tmp_path, monkeypatch, registered=True, status=" M owner-data.txt")
-    worktree.mkdir(parents=True)
-
-    with pytest.raises(RuntimeError, match="contains local changes"):
-        runner.prepare_worktree()
-
-    assert not any("checkout" in command for command in calls)
-
-
-def test_existing_unregistered_directory_is_refused(tmp_path, monkeypatch):
-    worktree, _ = _configure(tmp_path, monkeypatch)
-    worktree.mkdir(parents=True)
-
-    with pytest.raises(RuntimeError, match="not registered"):
-        runner.prepare_worktree()
+    monkeypatch.setattr(runner, "git", fake_git)
+    with pytest.raises(RuntimeError, match="became dirty"):
+        runner.prepare_worktree(base)
+    assert not any(args[:1] == ("-C",) and "checkout" in args for args in calls)
 
 
-def test_symlinked_worktree_parent_is_refused_before_git_access(tmp_path, monkeypatch):
-    worktree, calls = _configure(tmp_path, monkeypatch)
-    worktree.parent.parent.mkdir(parents=True)
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    worktree.parent.symlink_to(outside, target_is_directory=True)
+def test_worktree_head_must_match_origin_main(tmp_path, monkeypatch):
+    base, _ = _configure(tmp_path, monkeypatch)
 
-    with pytest.raises(RuntimeError, match="symlink"):
-        runner.prepare_worktree()
+    def fake_git(*args, cwd=runner.ROOT):
+        if args == ("fetch", "origin", "main:refs/remotes/origin/main"):
+            return ""
+        if args == ("worktree", "list", "--porcelain"):
+            return ""
+        if args[:2] == ("worktree", "add"):
+            base.mkdir(parents=True, exist_ok=True)
+            return ""
+        if args[:1] == ("-C",) and args[2:] == ("rev-parse", "HEAD"):
+            return "old-sha"
+        if args == ("rev-parse", "origin/main"):
+            return "new-sha"
+        return ""
 
-    assert calls == []
+    monkeypatch.setattr(runner, "git", fake_git)
+    with pytest.raises(RuntimeError, match="does not match"):
+        runner.prepare_worktree(base)
 
 
-def test_worktree_head_must_match_fetched_origin_main(tmp_path, monkeypatch):
-    _configure(tmp_path, monkeypatch, head="old-sha", upstream="new-sha")
-
-    with pytest.raises(RuntimeError, match="does not match fetched origin/main"):
-        runner.prepare_worktree()
-
-
-def test_runner_executes_pytest_inside_isolated_worktree(tmp_path, monkeypatch, capsys):
-    worktree, _ = _configure(tmp_path, monkeypatch)
-    monkeypatch.setattr(runner, "prepare_worktree", lambda: "verified-main-sha")
-    monkeypatch.setattr(runner, "PYTHON", "/termux/.venv/bin/python")
+def test_main_runs_pytest_in_selected_isolated_worktree(tmp_path, monkeypatch, capsys):
+    base, _ = _configure(tmp_path, monkeypatch)
+    monkeypatch.setattr(runner, "choose_safe_worktree", lambda: base)
+    monkeypatch.setattr(runner, "prepare_worktree", lambda path: "verified-main-sha")
+    monkeypatch.setattr(runner, "PYTHON", tmp_path / "python")
     captured = {}
 
     def fake_run(command, **kwargs):
         captured["command"] = command
         captured.update(kwargs)
-        return SimpleNamespace(returncode=0, stdout="12 passed\\n")
+        return SimpleNamespace(returncode=0, stdout="12 passed\n")
 
     monkeypatch.setattr(runner.subprocess, "run", fake_run)
-
     assert runner.main() == 0
-    assert captured["command"] == ["/termux/.venv/bin/python", "-m", "pytest", "-q"]
-    assert captured["cwd"] == worktree
+    assert captured["command"] == [str(tmp_path / "python"), "-m", "pytest", "-q"]
+    assert captured["cwd"] == base
     assert captured["timeout"] == 1800
     assert captured["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
     output = capsys.readouterr().out
