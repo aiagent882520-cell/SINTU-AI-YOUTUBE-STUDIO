@@ -61,7 +61,7 @@ def test_video_generation_prompt_enforces_hindi_and_no_text_overlay(monkeypatch)
     monkeypatch.setattr(ai_brain, "_generate_ollama", fake_generate)
     result = ai_brain.generate_text("भारत के रहस्य पर वीडियो बनाओ", "shorts")
     assert result["output"] == "निर्माण पैकेज"
-    assert "At least 95% Hindi" in captured["prompt"]
+    assert "At least 90% Hindi" in captured["prompt"]
     assert "Generated visual assets must be text-free" in captured["prompt"]
     assert "separate timed text track" in captured["prompt"]
     assert "SINTU AI YOUTUBE STUDIO brand watermark" in captured["prompt"]
