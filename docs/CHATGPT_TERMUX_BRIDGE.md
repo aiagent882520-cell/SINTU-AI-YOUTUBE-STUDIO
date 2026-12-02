@@ -6,7 +6,7 @@ inside Termux can execute it locally.
 
 ## Security model
 
-- The API accepts only these 18 fixed actions: `git_status`, `git_pull_ff_only`, `run_tests`, `main_worktree_tests`, `compile_check`, `automation_self_test`, `health_audit`, `operational_readiness`, `live_preflight`, `engine_probe`, `safe_optional_install`, `restart_services`, `media_repair`, `media_forensics`, `watchdog_recovery_test`, `offline_video_e2e`, `full_self_test`, `full_studio_e2e`.
+- The API accepts only these 19 fixed actions: `git_status`, `git_pull_ff_only`, `run_tests`, `main_worktree_tests`, `compile_check`, `automation_self_test`, `health_audit`, `operational_readiness`, `live_preflight`, `engine_probe`, `safe_optional_install`, `restart_services`, `media_repair`, `media_forensics`, `media_forensics_legacy`, `watchdog_recovery_test`, `offline_video_e2e`, `full_self_test`, `full_studio_e2e`.
 - No arbitrary shell text, executable path, environment variable, or command
   arguments are accepted from the remote caller.
 - A random bearer token of at least 32 characters is required on every route.
@@ -123,7 +123,7 @@ Example:
 {"action":"operational_readiness"}
 ```
 
-Allowed actions (exactly): `git_status`, `git_pull_ff_only`, `run_tests`, `main_worktree_tests`, `compile_check`, `automation_self_test`, `health_audit`, `operational_readiness`, `live_preflight`, `engine_probe`, `safe_optional_install`, `restart_services`, `media_repair`, `media_forensics`, `watchdog_recovery_test`, `offline_video_e2e`, `full_self_test`, `full_studio_e2e`.
+Allowed actions (exactly): `git_status`, `git_pull_ff_only`, `run_tests`, `main_worktree_tests`, `compile_check`, `automation_self_test`, `health_audit`, `operational_readiness`, `live_preflight`, `engine_probe`, `safe_optional_install`, `restart_services`, `media_repair`, `media_forensics`, `media_forensics_legacy`, `watchdog_recovery_test`, `offline_video_e2e`, `full_self_test`, `full_studio_e2e`.
 
 The first line of the issue body must be one single-line JSON object with `action` required and no keys other than `action`, `topic`, and `test_path`. Optional explanatory Markdown may follow on later lines; do not put prose before the JSON line. `test_path` is optional only for
 `run_tests` and must name an existing Python file directly inside `tests/`;
