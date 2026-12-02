@@ -1306,7 +1306,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 "Produce only your assigned deliverable, with concrete production-ready detail.\n"
                 "HANDOFF INPUT CONTRACT: run ID and owner are enforced by the runtime; use the selected format, topic, role mission, persisted research ledger (if supplied), and only the previously approved worker/management deliverables included below. Treat missing upstream work as an unresolved dependency; never invent its output.\n"
                 "HANDOFF OUTPUT CONTRACT: return a non-empty deliverable under 80000 characters; state assumptions and unresolved dependencies; preserve supplied claim/source IDs; distinguish completed work from recommendations; never claim external execution that did not occur.\n"
-                "Video policy: Hindi Devanagari >=95%; English <=5%; no subtitles, captions, transcripts, "
+                "Video policy: Hindi Devanagari >=90%; English <=10%; no subtitles, captions, transcripts, "
                 "titles, labels or text overlays in video frames. Only the final SINTU watermark is permitted.\n"
                 f"Format: {selected['name']} ({selected['aspect_ratio']}, {selected['recommended_resolution']}).\n"
                 f"Topic: {run['topic']}\nRole: {role}\nMission: {pair.get('mission','Perform your specialist task.')}\n"
