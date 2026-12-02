@@ -1349,3 +1349,40 @@ def test_temporal_frame_fingerprint_audit_fails_closed_on_missing_samples():
     assert audit["assessment"] == "insufficient_valid_samples"
     assert audit["valid_sample_count"] == 1
     assert audit["near_black_sample_count"] == 1
+
+def test_resolve_data_dir_accepts_existing_directory(tmp_path):
+    assert media_forensics.resolve_data_dir(tmp_path) == tmp_path.resolve()
+
+
+def test_resolve_data_dir_rejects_missing_directory(tmp_path):
+    with pytest.raises(ValueError, match="existing directory"):
+        media_forensics.resolve_data_dir(tmp_path / "missing")
+
+
+def test_resolve_data_dir_rejects_parent_traversal(tmp_path):
+    with pytest.raises(ValueError, match="parent traversal"):
+        media_forensics.resolve_data_dir(tmp_path / ".." / "outside")
+
+
+def test_resolve_data_dir_rejects_symlink_root(tmp_path):
+    target = tmp_path / "real-data"
+    target.mkdir()
+    link = tmp_path / "linked-data"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable on this platform")
+    with pytest.raises(ValueError, match="symlinked"):
+        media_forensics.resolve_data_dir(link)
+
+
+def test_resolve_data_dir_rejects_symlinked_parent(tmp_path):
+    target = tmp_path / "real-parent"
+    target.mkdir()
+    link = tmp_path / "linked-parent"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable on this platform")
+    with pytest.raises(ValueError, match="symlinked"):
+        media_forensics.resolve_data_dir(link / "child")

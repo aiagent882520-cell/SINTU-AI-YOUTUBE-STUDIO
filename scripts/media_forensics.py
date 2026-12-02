@@ -23,6 +23,23 @@ from PIL import Image, ImageDraw, ImageOps, ImageStat
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
 MEDIA_DIR = DATA_DIR / "generated_videos"
+
+def resolve_data_dir(value: str | Path) -> Path:
+    """Validate an existing data root without following symlinked path components."""
+    candidate = Path(value).expanduser()
+    if any(part == ".." for part in candidate.parts):
+        raise ValueError("data directory must not contain parent traversal")
+    if not candidate.is_absolute():
+        candidate = Path.cwd() / candidate
+    candidate = Path(os.path.abspath(candidate))
+    current = Path(candidate.anchor)
+    for part in candidate.parts[1:]:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("data directory must not contain symlinked path components")
+    if not candidate.exists() or not candidate.is_dir():
+        raise ValueError("data directory must be an existing directory")
+    return candidate.resolve(strict=True)
 TARGETS = (
     "3f4c2151e8e640109f464b2c2e9b7569.mp4",
     "59430f1fb7fd4bdf80cf8b7d9f456098.mp4",
@@ -1150,10 +1167,21 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true")
     parser.add_argument(
+        "--data-dir",
+        help="Existing data directory to inspect (defaults to SINTU_DATA_DIR or this checkout).",
+    )
+    parser.add_argument(
         "--contact-sheet-dir",
-        help="Optional output directory OUTSIDE SINTU_DATA_DIR for five-timestamp human-review JPEG sheets.",
+        help="Optional output directory OUTSIDE the selected data directory for five-timestamp human-review JPEG sheets.",
     )
     args = parser.parse_args()
+    global DATA_DIR, MEDIA_DIR
+    selected_data_dir = args.data_dir or os.getenv("SINTU_DATA_DIR", str(ROOT))
+    try:
+        DATA_DIR = resolve_data_dir(selected_data_dir)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    MEDIA_DIR = DATA_DIR / "generated_videos"
     videos = [inspect_video(MEDIA_DIR / name) for name in TARGETS]
     contact_sheets = (
         create_review_contact_sheets(videos, Path(args.contact_sheet_dir))

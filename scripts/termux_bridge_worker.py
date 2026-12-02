@@ -79,6 +79,9 @@ def command_for(job: dict) -> list[str]:
         return [PYTHON, "scripts/repair_media.py", "--apply", "--json"]
     if action == "media_forensics":
         return [PYTHON, "scripts/media_forensics.py", "--json"]
+    if action == "media_forensics_legacy":
+        legacy_data_dir = Path.home() / "SINTU-AI-YOUTUBE-STUDIO"
+        return [PYTHON, "scripts/media_forensics.py", "--json", "--data-dir", str(legacy_data_dir)]
     if action == "watchdog_recovery_test":
         return [PYTHON, "scripts/watchdog_recovery_test.py", "--json"]
     if action == "offline_video_e2e":
