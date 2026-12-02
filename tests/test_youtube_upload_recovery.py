@@ -131,6 +131,30 @@ def test_process_restart_recovers_completion_from_status_probe(tmp_path):
     assert calls == ["bytes */3"]
 
 
+@pytest.mark.parametrize("probe_first", [True, False])
+def test_completed_probe_rejects_source_changed_during_upload(tmp_path, probe_first):
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"original-video")
+    calls = []
+
+    def request(method, url, data, headers):
+        calls.append(headers["Content-Range"])
+        if not probe_first and len(calls) == 1:
+            path.write_bytes(b"changed-video")
+            raise ConnectionError("response lost after source changed")
+        if probe_first:
+            path.write_bytes(b"changed-video")
+        return response(200, {}, b'{"id":"completed-on-server"}')
+
+    with pytest.raises(UploadProtocolError, match="changed during upload") as error:
+        transfer_resumable_upload(
+            path, SESSION, "token", request=request,
+            probe_first=probe_first, sleep=lambda _: None,
+        )
+    assert error.value.state == "PAUSED"
+    assert calls == (["bytes */14"] if probe_first else ["bytes 0-13/14", "bytes */14"])
+
+
 def test_state_machine_rejects_unsafe_transitions():
     from app.youtube_upload import validate_state_transition
 
