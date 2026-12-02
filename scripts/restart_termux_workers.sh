@@ -2,10 +2,16 @@
 # Delayed, identity-checked service reload after the current relay/worker job
 # has had time to post its completion result.
 set -Eeuo pipefail
-APP_DIR="${SINTU_APP_DIR:-$HOME/SINTU-AI-YOUTUBE-STUDIO}"
+DEFAULT_APP_DIR="$HOME/SINTU-AI-YOUTUBE-STUDIO"
+if [ -d "$HOME/SINTU-AI-YOUTUBE-STUDIO-CLEAN/.git" ]; then
+  DEFAULT_APP_DIR="$HOME/SINTU-AI-YOUTUBE-STUDIO-CLEAN"
+fi
+APP_DIR="${SINTU_APP_DIR:-$DEFAULT_APP_DIR}"
 LOG_DIR="$HOME/.sintu"
 mkdir -p "$LOG_DIR"
 cd "$APP_DIR"
+export SINTU_APP_DIR="$APP_DIR"
+export PYTHONPATH="$APP_DIR${PYTHONPATH:+:$PYTHONPATH}"
 
 # The caller must have already returned success to its queue before this runs.
 sleep 15
