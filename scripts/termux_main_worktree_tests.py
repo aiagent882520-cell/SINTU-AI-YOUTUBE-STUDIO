@@ -78,7 +78,13 @@ def main() -> int:
         head = prepare_worktree(worktree)
         print(f"SINTU_MAIN_WORKTREE={head}", flush=True)
         print(f"SINTU_MAIN_WORKTREE_PATH={worktree}", flush=True)
+        # Runtime .env overrides must not silently rewrite the unit-test defaults.
+        # In particular, a device configured for Wikimedia documentary sourcing
+        # must not turn offline procedural fallback tests into network-dependent
+        # Commons lookups. Dedicated tests can set these variables explicitly.
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+        env.pop("SINTU_DOCUMENTARY_IMAGE_SOURCE", None)
+        env.pop("SINTU_IMAGE_GENERATION_MODE", None)
         result = subprocess.run([str(PYTHON), "-m", "pytest", "-q"], cwd=worktree,
             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             timeout=1800, check=False, env=env)
