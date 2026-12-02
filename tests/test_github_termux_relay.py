@@ -399,17 +399,35 @@ def test_github_mutating_requests_are_not_retried_after_transport_failure(monkey
     assert attempts == [25]
 
 
-def test_fast_forward_update_refuses_dirty_primary_checkout(monkeypatch):
+def test_fast_forward_update_refuses_unexpected_local_changes(monkeypatch):
     import subprocess
 
     monkeypatch.setattr(
         relay.subprocess, "run",
         lambda *args, **kwargs: subprocess.CompletedProcess(
-            args[0], 0, " M app/main.py\n?? owner.db", ""
+            args[0], 0, " M app/main.py\\n?? owner.db", ""
         ),
     )
-    with pytest.raises(RuntimeError, match="protect owner files"):
+    with pytest.raises(RuntimeError, match="unexpected local changes"):
         relay.ensure_clean_checkout_for_fast_forward()
+
+
+def test_fast_forward_update_preserves_known_runtime_data_files(monkeypatch):
+    import subprocess
+
+    runtime_files = (
+        "?? flow_auto_imported.json\\n"
+        "?? flow_auto_pending.json\\n"
+        "?? production_runtime.sqlite3\\n"
+        "?? sintu_termux_bridge.sqlite3"
+    )
+    monkeypatch.setattr(
+        relay.subprocess, "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args[0], 0, runtime_files, ""
+        ),
+    )
+    relay.ensure_clean_checkout_for_fast_forward()
 
 
 def test_fast_forward_update_fails_closed_when_git_status_fails(monkeypatch):
