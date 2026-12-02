@@ -22,17 +22,19 @@ sudo find /etc/apt -type f \( -name '*.list' -o -name '*.sources' \) -exec sed -
   -e 's|http://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
   -e 's|https://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
 
-timeout 300 sudo apt-get \
-  -o Acquire::Retries=3 \
-  -o Acquire::http::Timeout=20 \
-  -o Acquire::https::Timeout=20 \
+timeout 600 sudo apt-get \
+  -o Acquire::Retries=5 \
+  -o Acquire::http::Timeout=30 \
+  -o Acquire::https::Timeout=30 \
   -o Acquire::Languages=none \
   update -qq
 
-timeout 600 sudo apt-get \
-  -o Acquire::Retries=3 \
-  -o Acquire::http::Timeout=20 \
-  -o Acquire::https::Timeout=20 \
+# GitHub-hosted runners in some regions download Ubuntu media packages very slowly.
+# Keep a finite but realistic ceiling so this setup does not fail after a partial install.
+timeout 2400 sudo apt-get \
+  -o Acquire::Retries=5 \
+  -o Acquire::http::Timeout=60 \
+  -o Acquire::https::Timeout=60 \
   install -y --no-install-recommends ffmpeg
 
 ffmpeg -version
