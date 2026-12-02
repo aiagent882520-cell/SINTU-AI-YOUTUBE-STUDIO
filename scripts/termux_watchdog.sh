@@ -1,10 +1,16 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Termux process watchdog. Restarts only SINTU processes whose command lines match.
 set -Eeuo pipefail
-APP_DIR="${SINTU_APP_DIR:-$HOME/SINTU-AI-YOUTUBE-STUDIO}"
+DEFAULT_APP_DIR="$HOME/SINTU-AI-YOUTUBE-STUDIO"
+if [ -d "$HOME/SINTU-AI-YOUTUBE-STUDIO-CLEAN/.git" ]; then
+  DEFAULT_APP_DIR="$HOME/SINTU-AI-YOUTUBE-STUDIO-CLEAN"
+fi
+APP_DIR="${SINTU_APP_DIR:-$DEFAULT_APP_DIR}"
 LOG_DIR="$HOME/.sintu"
 mkdir -p "$LOG_DIR"
 cd "$APP_DIR"
+export SINTU_APP_DIR="$APP_DIR"
+export PYTHONPATH="$APP_DIR${PYTHONPATH:+:$PYTHONPATH}"
 
 process_state() {
   local name="$1" marker="$2" file="$LOG_DIR/$1.pid" pid cmd proc_state
