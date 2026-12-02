@@ -40,27 +40,7 @@ jobs:
         with:
           node-version: "22"
       - name: Install FFmpeg
-        run: |
-          set -euo pipefail
-          # Hosted runners can inherit a transient regional Ubuntu mirror.
-          # Normalize it and bound package-manager retries so the Python matrix
-          # fails clearly instead of occupying a runner indefinitely.
-          sudo find /etc/apt -type f \( -name '*.list' -o -name '*.sources' \) -exec sed -i \
-            -e 's|http://us-east-2.ec2.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
-            -e 's|https://us-east-2.ec2.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
-            -e 's|http://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
-            -e 's|https://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
-          timeout 600 sudo apt-get \
-            -o Acquire::Retries=5 \
-            -o Acquire::http::Timeout=30 \
-            -o Acquire::https::Timeout=30 \
-            -o Acquire::Languages=none \
-            update -qq
-          timeout 900 sudo apt-get \
-            -o Acquire::Retries=5 \
-            -o Acquire::http::Timeout=30 \
-            -o Acquire::https::Timeout=30 \
-            install -y --no-install-recommends ffmpeg
+        run: bash scripts/ensure_ci_ffmpeg.sh
       - name: Verify FFmpeg
         run: |
           ffmpeg -version
@@ -104,15 +84,7 @@ jobs:
       - name: Install Chromium and browser dependencies
         run: tests/browser/node_modules/.bin/playwright install chromium
       - name: Install FFmpeg
-        run: |
-          set -euo pipefail
-          sudo find /etc/apt -type f \( -name '*.list' -o -name '*.sources' \) -exec sed -i \
-            -e 's|http://us-east-2.ec2.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
-            -e 's|https://us-east-2.ec2.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
-            -e 's|http://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
-            -e 's|https://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
-          timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Languages=none update -qq
-          timeout 900 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg
+        run: bash scripts/ensure_ci_ffmpeg.sh
       - name: Run real browser Video Editor acceptance tests
         run: node --test tests/browser/*.test.cjs
 
@@ -131,15 +103,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - name: Install FFmpeg
-        run: |
-          set -euo pipefail
-          sudo find /etc/apt -type f \( -name '*.list' -o -name '*.sources' \) -exec sed -i \
-            -e 's|http://us-east-2.ec2.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
-            -e 's|https://us-east-2.ec2.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
-            -e 's|http://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
-            -e 's|https://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
-          timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Languages=none update -qq
-          timeout 900 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg
+        run: bash scripts/ensure_ci_ffmpeg.sh
       - name: Install free local voice and font tools
         run: |
           # The regional EC2 mirror and security.ubuntu.com returned repeated 503s.
