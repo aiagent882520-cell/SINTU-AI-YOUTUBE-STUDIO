@@ -423,3 +423,11 @@ def test_fast_forward_update_fails_closed_when_git_status_fails(monkeypatch):
     )
     with pytest.raises(RuntimeError, match="refusing fast-forward update"):
         relay.ensure_clean_checkout_for_fast_forward()
+
+
+def test_relay_maps_legacy_media_forensics_to_fixed_data_only_checkout():
+    command = relay.command_for("media_forensics_legacy", {})
+    assert command[:3] == [relay.PYTHON, "scripts/media_forensics.py", "--json"]
+    assert command[3:] == [
+        "--data-dir", str(Path.home() / "SINTU-AI-YOUTUBE-STUDIO")
+    ]
