@@ -405,7 +405,7 @@ def test_fast_forward_update_refuses_unexpected_local_changes(monkeypatch):
     monkeypatch.setattr(
         relay.subprocess, "run",
         lambda *args, **kwargs: subprocess.CompletedProcess(
-            args[0], 0, " M app/main.py\\n?? owner.db", ""
+            args[0], 0, " M app/main.py\n?? owner.db", ""
         ),
     )
     with pytest.raises(RuntimeError, match="unexpected local changes"):
@@ -416,9 +416,9 @@ def test_fast_forward_update_preserves_known_runtime_data_files(monkeypatch):
     import subprocess
 
     runtime_files = (
-        "?? flow_auto_imported.json\\n"
-        "?? flow_auto_pending.json\\n"
-        "?? production_runtime.sqlite3\\n"
+        "?? flow_auto_imported.json\n"
+        "?? flow_auto_pending.json\n"
+        "?? production_runtime.sqlite3\n"
         "?? sintu_termux_bridge.sqlite3"
     )
     monkeypatch.setattr(
