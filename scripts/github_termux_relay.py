@@ -171,7 +171,12 @@ class GitHub:
 
 
 def ensure_clean_checkout_for_fast_forward() -> None:
-    """Refuse to update the primary checkout when owner files are present."""
+    """Allow only the four known runtime data files; reject every other local change.
+
+    Untracked runtime databases/flow snapshots are owner data and must survive
+    updates. Git's fast-forward merge independently refuses any untracked path
+    that would be overwritten by an incoming tracked file.
+    """
     result = subprocess.run(
         ["git", "status", "--porcelain", "--untracked-files=all"],
         cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -179,8 +184,22 @@ def ensure_clean_checkout_for_fast_forward() -> None:
     )
     if result.returncode:
         raise RuntimeError("Could not verify checkout cleanliness; refusing fast-forward update.")
-    if result.stdout.strip():
-        raise RuntimeError("Primary checkout has local changes; refusing git pull to protect owner files.")
+    protected_runtime_files = {
+        "flow_auto_imported.json",
+        "flow_auto_pending.json",
+        "production_runtime.sqlite3",
+        "sintu_termux_bridge.sqlite3",
+    }
+    unexpected = []
+    for line in result.stdout.splitlines():
+        if line.startswith("?? ") and line[3:] in protected_runtime_files:
+            continue
+        unexpected.append(line)
+    if unexpected:
+        raise RuntimeError(
+            "Primary checkout has unexpected local changes; refusing git pull to protect owner files: "
+            + "; ".join(unexpected[:8])
+        )
 
 
 def command_for(action: str, payload: dict) -> list[str]:
