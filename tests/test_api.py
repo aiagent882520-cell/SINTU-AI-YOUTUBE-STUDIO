@@ -1483,8 +1483,12 @@ def test_admin_integrations_reports_truthful_engine_readiness(tmp_path, monkeypa
     assert body["other_text_providers"]["status"] == "needs_server_key"
     assert body["other_text_providers"]["deepseek"]["configured"] is False
     assert body["image_generation"]["status"] == "needs_local_workflow"
+    assert body["image_generation"]["ai_available"] is False
+    assert body["image_generation"]["procedural_fallback_available"] is False
     assert body["video_generation"]["status"] == "needs_local_workflow"
     assert body["voiceover"]["status"] == "needs_piper_model"
+    assert body["voiceover"]["neural_available"] is False
+    assert body["voiceover"]["synthetic_fallback_available"] is False
     assert body["music_generation"]["status"] == "ready_local"
     assert body["three_d_rendering"]["status"] == "needs_blender"
     assert body["video_rendering"]["status"] == "needs_ffmpeg"
