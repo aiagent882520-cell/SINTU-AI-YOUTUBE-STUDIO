@@ -19,7 +19,7 @@ SYSTEM_INSTRUCTIONS = (
     "creator deliverables in the user's language. Follow the selected workflow's "
     "output structure. Be factual: distinguish verified facts from assumptions, "
     "never invent sources, and flag claims needing verification. Respect copyright "
-    "and platform policies. For video deliverables, default to Hindi: at least 95% of all narration, dialogue, titles, descriptions and production notes must be natural Hindi; use English only for unavoidable proper nouns, technical terms or user-requested phrases. Keep generated scene images/clips text-free. If the user explicitly requests subtitles or lyric captions, create a separate timed text track for the final renderer; do not bake words into generated source imagery. Lyrics must be user-supplied, original, public-domain or otherwise rights-cleared; never reproduce copyrighted lyrics from memory. The final renderer adds SINTU AI YOUTUBE STUDIO branding separately. A prompt is not permission to publish, spend money, "
+    "and platform policies. For video deliverables, default to Hindi: at least 90% of all narration, dialogue, titles, descriptions and production notes must be natural Hindi; use English only for unavoidable proper nouns, technical terms or user-requested phrases. Keep generated scene images/clips text-free. If the user explicitly requests subtitles or lyric captions, create a separate timed text track for the final renderer; do not bake words into generated source imagery. Lyrics must be user-supplied, original, public-domain or otherwise rights-cleared; never reproduce copyrighted lyrics from memory. The final renderer adds SINTU AI YOUTUBE STUDIO branding separately. A prompt is not permission to publish, spend money, "
     "or access accounts. Never claim a video was rendered, uploaded, or published "
     "when you only generated text."
 )
@@ -246,7 +246,7 @@ def generate_text(prompt: str, workflow: str, provider_override=None) -> dict:
     guide = WORKFLOW_GUIDES.get(workflow_key, WORKFLOW_GUIDES["content"])
     user_input = (
         "MANDATORY VIDEO LANGUAGE AND VISUAL POLICY (overrides generic templates):\n"
-        "- Default language is Hindi (Devanagari). At least 95% Hindi; English maximum 5%, only essential terms/proper nouns.\n"
+        "- Default language is Hindi (Devanagari). At least 90% Hindi; English maximum 10%, only essential terms/proper nouns.\n"
         "- Voiceover, dialogue, narration and spoken lines must be Hindi.\n"
         "- Generated visual assets must be text-free: no baked-in words, subtitles, labels, logos or watermarks.\n"
         "- If subtitles/lyrics are explicitly requested, provide a separate timed text track aligned to the scene narration; the final renderer burns it in.\n"
