@@ -1141,9 +1141,16 @@ def admin_integrations():
     voice = voice_status()
     music = music_status()
     blender = blender_status()
-    image_state = "ready_local" if image["local_available"] else ("paid_available" if image["available"] else "needs_local_workflow")
+    # "Ready" means the requested AI/neural engine is actually usable.
+    # Procedural artwork and eSpeak remain explicit fallbacks, not AI readiness.
+    image_ai_ready = bool(image.get("ai_available", image.get("local_available", False)))
+    voice_neural_ready = any(
+        item.get("engine") == "Piper TTS" and item.get("available")
+        for item in voice.get("local_voices", {}).values()
+    )
+    image_state = "ready_local" if image["local_available"] and image_ai_ready else ("paid_available" if image["available"] and not image["local_available"] else "needs_local_workflow")
     video_state = "ready_local" if video["local_available"] else ("paid_available" if video["available"] else "needs_local_workflow")
-    voice_state = "ready_local" if voice["local_available"] else ("paid_available" if voice["available"] else "needs_piper_model")
+    voice_state = "ready_local" if voice_neural_ready else ("paid_available" if voice["available"] and not voice["local_available"] else "needs_piper_model")
     youtube_cfg = _youtube_config()
     meta_cfg = _meta_config()
     tiktok_cfg = _tiktok_config()
