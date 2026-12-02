@@ -108,6 +108,20 @@ def transfer_resumable_upload(
     expected_hash = sha256_file(path)
     initial_stat = path.stat()
     file_identity = (initial_stat.st_size, initial_stat.st_mtime_ns, getattr(initial_stat, "st_ino", 0))
+
+    def verify_completed_source() -> None:
+        final_stat = path.stat()
+        current_identity = (
+            final_stat.st_size,
+            final_stat.st_mtime_ns,
+            getattr(final_stat, "st_ino", 0),
+        )
+        if current_identity != file_identity or sha256_file(path) != expected_hash:
+            raise UploadProtocolError(
+                "Rendered MP4 changed during upload; session paused.",
+                state="PAUSED",
+            )
+
     offset = 0
     attempt = 0
     if on_progress:
@@ -132,6 +146,7 @@ def transfer_resumable_upload(
             probe_status, probe_headers, probe_body = 0, {}, b""
         if probe_status in (200, 201):
             result = _decode_completion(probe_body)
+            verify_completed_source()
             if on_progress:
                 on_progress(size, "VERIFYING")
             return result
@@ -164,9 +179,7 @@ def transfer_resumable_upload(
 
             if status in (200, 201):
                 result = _decode_completion(body)
-                final_stat = path.stat()
-                if (final_stat.st_size, final_stat.st_mtime_ns, getattr(final_stat, "st_ino", 0)) != file_identity or sha256_file(path) != expected_hash:
-                    raise UploadProtocolError("Rendered MP4 changed during upload; session paused.", state="PAUSED")
+                verify_completed_source()
                 if on_progress:
                     on_progress(size, "VERIFYING")
                 return result
@@ -202,6 +215,7 @@ def transfer_resumable_upload(
                 probe_status, probe_headers, probe_body = 0, {}, b""
             if probe_status in (200, 201):
                 result = _decode_completion(probe_body)
+                verify_completed_source()
                 if on_progress:
                     on_progress(size, "VERIFYING")
                 return result
