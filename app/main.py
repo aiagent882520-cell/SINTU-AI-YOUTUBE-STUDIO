@@ -1144,13 +1144,20 @@ def admin_integrations():
     # "Ready" means the requested AI/neural engine is actually usable.
     # Procedural artwork and eSpeak remain explicit fallbacks, not AI readiness.
     image_ai_ready = bool(image.get("ai_available", False))
-    voice_neural_ready = any(
-        item.get("engine") == "Piper TTS" and item.get("available")
-        for item in voice.get("local_voices", {}).values()
+    local_voices = voice.get("local_voices", {})
+    pratham_neural_ready = (
+        local_voices.get("male", {}).get("engine") == "Piper TTS"
+        and bool(local_voices.get("male", {}).get("available"))
     )
+    priyamvada_neural_ready = (
+        local_voices.get("female", {}).get("engine") == "Piper TTS"
+        and bool(local_voices.get("female", {}).get("available"))
+    )
+    # SINTU's Hindi production gate requires both named neural speakers.
+    both_neural_voices_ready = pratham_neural_ready and priyamvada_neural_ready
     image_state = "ready_local" if image["local_available"] and image_ai_ready else ("paid_available" if image["available"] and not image["local_available"] else "needs_local_workflow")
     video_state = "ready_local" if video["local_available"] else ("paid_available" if video["available"] else "needs_local_workflow")
-    voice_state = "ready_local" if voice_neural_ready else ("paid_available" if voice["available"] and not voice["local_available"] else "needs_piper_model")
+    voice_state = "ready_local" if both_neural_voices_ready else ("paid_available" if voice["available"] and not voice["local_available"] else "needs_piper_model")
     youtube_cfg = _youtube_config()
     meta_cfg = _meta_config()
     tiktok_cfg = _tiktok_config()
@@ -1184,7 +1191,10 @@ def admin_integrations():
         "voiceover": {
             "status": voice_state,
             "local_available": voice["local_available"],
-            "neural_available": any(item.get("engine") == "Piper TTS" and item.get("available") for item in voice.get("local_voices", {}).values()),
+            "neural_available": both_neural_voices_ready,
+            "pratham_neural_available": pratham_neural_ready,
+            "priyamvada_neural_available": priyamvada_neural_ready,
+            "both_neural_voices_available": both_neural_voices_ready,
             "synthetic_fallback_available": any(item.get("engine") == "eSpeak NG Hindi" and item.get("available") for item in voice.get("local_voices", {}).values()),
             "local_voices": voice.get("local_voices", {}),
             "provider": voice.get("provider"),

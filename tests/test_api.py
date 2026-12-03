@@ -1489,6 +1489,39 @@ def test_admin_integrations_reports_truthful_engine_readiness(tmp_path, monkeypa
     assert body["voiceover"]["status"] == "needs_piper_model"
     assert body["voiceover"]["neural_available"] is False
     assert body["voiceover"]["synthetic_fallback_available"] is True
+    assert body["voiceover"]["pratham_neural_available"] is False
+    assert body["voiceover"]["priyamvada_neural_available"] is False
+    assert body["voiceover"]["both_neural_voices_available"] is False
+
+    # One installed neural speaker is not enough for SINTU's two-speaker gate.
+    monkeypatch.setattr(main, "voice_status", lambda: {
+        "available": True, "local_available": True,
+        "local_voices": {
+            "male": {"available": True, "engine": "Piper TTS", "model": "hi_IN-pratham-medium.onnx"},
+            "female": {"available": False, "engine": "Not installed", "model": None},
+        },
+    })
+    partial_voice = client.get("/api/admin/integrations").json()["voiceover"]
+    assert partial_voice["status"] == "needs_piper_model"
+    assert partial_voice["pratham_neural_available"] is True
+    assert partial_voice["priyamvada_neural_available"] is False
+    assert partial_voice["both_neural_voices_available"] is False
+    assert partial_voice["neural_available"] is False
+
+    # The local voice gate opens only when both named Piper models are present.
+    monkeypatch.setattr(main, "voice_status", lambda: {
+        "available": True, "local_available": True,
+        "local_voices": {
+            "male": {"available": True, "engine": "Piper TTS", "model": "hi_IN-pratham-medium.onnx"},
+            "female": {"available": True, "engine": "Piper TTS", "model": "hi_IN-priyamvada-medium.onnx"},
+        },
+    })
+    both_voices = client.get("/api/admin/integrations").json()["voiceover"]
+    assert both_voices["status"] == "ready_local"
+    assert both_voices["neural_available"] is True
+    assert both_voices["both_neural_voices_available"] is True
+    assert both_voices["pratham_neural_available"] is True
+    assert both_voices["priyamvada_neural_available"] is True
     assert body["music_generation"]["status"] == "ready_local"
     assert body["three_d_rendering"]["status"] == "needs_blender"
     assert body["video_rendering"]["status"] == "needs_ffmpeg"
