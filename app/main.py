@@ -1141,9 +1141,16 @@ def admin_integrations():
     voice = voice_status()
     music = music_status()
     blender = blender_status()
-    image_state = "ready_local" if image["local_available"] else ("paid_available" if image["available"] else "needs_local_workflow")
+    # "Ready" means the requested AI/neural engine is actually usable.
+    # Procedural artwork and eSpeak remain explicit fallbacks, not AI readiness.
+    image_ai_ready = bool(image.get("ai_available", False))
+    voice_neural_ready = any(
+        item.get("engine") == "Piper TTS" and item.get("available")
+        for item in voice.get("local_voices", {}).values()
+    )
+    image_state = "ready_local" if image["local_available"] and image_ai_ready else ("paid_available" if image["available"] and not image["local_available"] else "needs_local_workflow")
     video_state = "ready_local" if video["local_available"] else ("paid_available" if video["available"] else "needs_local_workflow")
-    voice_state = "ready_local" if voice["local_available"] else ("paid_available" if voice["available"] else "needs_piper_model")
+    voice_state = "ready_local" if voice_neural_ready else ("paid_available" if voice["available"] and not voice["local_available"] else "needs_piper_model")
     youtube_cfg = _youtube_config()
     meta_cfg = _meta_config()
     tiktok_cfg = _tiktok_config()
@@ -1163,9 +1170,26 @@ def admin_integrations():
             "note": "Free local Ollama is the default. Paid providers never auto-fallback and remain locked until revenue plus explicit approval."
         },
         "video_rendering": {"status": "ready" if ffmpeg else "needs_ffmpeg", "engine": "FFmpeg", "ffmpeg_available": ffmpeg},
-        "image_generation": {"status": image_state, "local_available": image["local_available"], "local_diagnostics": image.get("local_diagnostics"), "provider": image.get("provider")},
+        "image_generation": {
+            "status": image_state,
+            "local_available": image["local_available"],
+            "ai_available": image.get("ai_available", False),
+            "ai_engine": image.get("ai_engine"),
+            "procedural_fallback_available": image.get("procedural_fallback_available", False),
+            "local_engine": image.get("local_engine"),
+            "local_diagnostics": image.get("local_diagnostics"),
+            "provider": image.get("provider"),
+        },
         "video_generation": {"status": video_state, "local_available": video["local_available"], "local_diagnostics": video.get("local_diagnostics"), "provider": video.get("provider")},
-        "voiceover": {"status": voice_state, "local_available": voice["local_available"], "provider": voice.get("provider"), "local_engine": voice.get("local_engine")},
+        "voiceover": {
+            "status": voice_state,
+            "local_available": voice["local_available"],
+            "neural_available": any(item.get("engine") == "Piper TTS" and item.get("available") for item in voice.get("local_voices", {}).values()),
+            "synthetic_fallback_available": any(item.get("engine") == "eSpeak NG Hindi" and item.get("available") for item in voice.get("local_voices", {}).values()),
+            "local_voices": voice.get("local_voices", {}),
+            "provider": voice.get("provider"),
+            "local_engine": voice.get("local_engine"),
+        },
         "music_generation": {"status": "ready_local" if music["local_available"] else "unavailable", "local_available": music["local_available"], "provider": music.get("provider"), "max_duration_seconds": music.get("max_duration_seconds")},
         "three_d_rendering": {"status": "ready" if blender["available"] else "needs_blender", "engine": blender.get("engine"), "executable_available": blender["available"]},
         "paid_media_generation": {"status": "enabled" if paid_media and media_token else "disabled", "provider_keys_present": {"openai": bool(os.getenv("OPENAI_API_KEY")), "gemini": bool(os.getenv("GEMINI_API_KEY")), "stability": bool(os.getenv("STABILITY_API_KEY"))}},

@@ -84,6 +84,7 @@ def main() -> int:
         # Commons lookups. Dedicated tests can set these variables explicitly.
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1"}
         env.pop("SINTU_DOCUMENTARY_IMAGE_SOURCE", None)
+        env["SINTU_DOCUMENTARY_IMAGE_SOURCE"] = "procedural"
         env.pop("SINTU_IMAGE_GENERATION_MODE", None)
         result = subprocess.run([str(PYTHON), "-m", "pytest", "-q"], cwd=worktree,
             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

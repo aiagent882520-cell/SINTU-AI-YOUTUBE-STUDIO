@@ -1469,9 +1469,9 @@ def test_admin_integrations_reports_truthful_engine_readiness(tmp_path, monkeypa
         },
     })
     monkeypatch.setattr(main, "paid_upgrades_allowed", lambda: False)
-    monkeypatch.setattr(main, "image_status", lambda: {"available": False, "local_available": False, "local_diagnostics": {"reason": "workflow missing"}, "provider": "ComfyUI local"})
+    monkeypatch.setattr(main, "image_status", lambda: {"available": True, "local_available": True, "ai_available": False, "procedural_fallback_available": True, "local_diagnostics": {"reason": "workflow missing"}, "provider": "SINTU Procedural Art offline fallback"})
     monkeypatch.setattr(main, "video_status", lambda: {"available": False, "local_available": False, "local_diagnostics": {"reason": "workflow missing"}, "provider": "ComfyUI local"})
-    monkeypatch.setattr(main, "voice_status", lambda: {"available": False, "local_available": False, "provider": "Piper local", "local_engine": "Piper TTS"})
+    monkeypatch.setattr(main, "voice_status", lambda: {"available": True, "local_available": True, "provider": "Piper / eSpeak NG local", "local_engine": "eSpeak NG Hindi", "local_voices": {"male": {"available": True, "engine": "eSpeak NG Hindi"}, "female": {"available": False, "engine": "Not installed"}}})
     monkeypatch.setattr(main, "music_status", lambda: {"available": True, "local_available": True, "provider": "SINTU Procedural Composer", "max_duration_seconds": 360})
     monkeypatch.setattr(main, "blender_status", lambda: {"available": False, "engine": "Blender (free/open-source)"})
     monkeypatch.setattr(main.shutil, "which", lambda name: None if name == "ffmpeg" else shutil.which(name))
@@ -1483,8 +1483,12 @@ def test_admin_integrations_reports_truthful_engine_readiness(tmp_path, monkeypa
     assert body["other_text_providers"]["status"] == "needs_server_key"
     assert body["other_text_providers"]["deepseek"]["configured"] is False
     assert body["image_generation"]["status"] == "needs_local_workflow"
+    assert body["image_generation"]["ai_available"] is False
+    assert body["image_generation"]["procedural_fallback_available"] is True
     assert body["video_generation"]["status"] == "needs_local_workflow"
     assert body["voiceover"]["status"] == "needs_piper_model"
+    assert body["voiceover"]["neural_available"] is False
+    assert body["voiceover"]["synthetic_fallback_available"] is True
     assert body["music_generation"]["status"] == "ready_local"
     assert body["three_d_rendering"]["status"] == "needs_blender"
     assert body["video_rendering"]["status"] == "needs_ffmpeg"
