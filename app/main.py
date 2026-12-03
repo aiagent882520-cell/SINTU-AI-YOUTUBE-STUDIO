@@ -1143,7 +1143,7 @@ def admin_integrations():
     blender = blender_status()
     # "Ready" means the requested AI/neural engine is actually usable.
     # Procedural artwork and eSpeak remain explicit fallbacks, not AI readiness.
-    image_ai_ready = bool(image.get("ai_available", image.get("local_available", False)))
+    image_ai_ready = bool(image.get("ai_available", False))
     voice_neural_ready = any(
         item.get("engine") == "Piper TTS" and item.get("available")
         for item in voice.get("local_voices", {}).values()
