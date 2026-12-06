@@ -275,7 +275,8 @@ def _validate_generation_request(prompt, width, height, timeout_seconds, *, fram
             raise ComfyUIUnavailable("Video FPS must be an integer from 1 to 60.")
 
 
-def generate_image_bytes(prompt, width, height, timeout_seconds=240):
+def generate_image_bytes(prompt, width, height, timeout_seconds=240, *, return_metadata=False):
+    """Generate an image; optionally return execution provenance with the bytes."""
     _validate_generation_request(prompt, width, height, timeout_seconds)
     status = image_workflow_status()
     if not status["available"]:
@@ -283,9 +284,11 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240):
     workflow, valid, reason = _load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
     if not valid:
         raise ComfyUIUnavailable(reason or "ComfyUI image workflow is invalid.")
+    seed = secrets.randbelow(2**31 - 1)
+    checkpoint = status.get("selected_checkpoint")
     workflow = _replace_placeholders(workflow, prompt,
         "text, watermark, low quality, distorted, malformed, extra limbs",
-        width, height, secrets.randbelow(2**31 - 1), status.get("selected_checkpoint"))
+        width, height, seed, checkpoint)
     base = status["base_url"]
     try:
         submitted = json.loads(_request(base + "/prompt", json.dumps({"prompt": workflow, "client_id": secrets.token_hex(12)}).encode(), 30))
@@ -306,10 +309,21 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240):
                     "subfolder": image_info.get("subfolder", ""),
                     "type": image_info.get("type", "output")
                 })
-                return _request_media(
+                image_bytes = _request_media(
                     base + "/view?" + query, timeout=30,
                     max_bytes=_MAX_IMAGE_OUTPUT_BYTES, media_kind="image"
                 )
+                if return_metadata:
+                    return image_bytes, {
+                        "engine": "ComfyUI",
+                        "workflow": "config/comfyui/sdxl_image_api.json" if not os.getenv("COMFYUI_IMAGE_WORKFLOW_PATH", "").strip() else "custom",
+                        "checkpoint": checkpoint,
+                        "checkpoint_family_verification": "unknown",
+                        "seed": seed,
+                        "prompt_id": prompt_id,
+                        "negative_prompt": "text, watermark, low quality, distorted, malformed, extra limbs",
+                    }
+                return image_bytes
         raise ComfyUIUnavailable("ComfyUI image generation timed out.")
     except ComfyUIUnavailable:
         raise
