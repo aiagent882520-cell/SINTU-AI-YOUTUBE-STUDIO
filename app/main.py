@@ -5479,6 +5479,20 @@ def create_image(payload: ImageInput, media_token: str = Header(default="", alia
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@app.get("/api/images/{image_id}/metadata")
+def get_image_metadata(image_id: str):
+    if not re.fullmatch(r"[a-f0-9]{32}", image_id):
+        raise HTTPException(status_code=400, detail="Invalid image ID")
+    path = IMAGE_DIR / f"{image_id}.source.json"
+    _reject_symlinked_media(path, "Image provenance")
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Image provenance not found")
+    return FileResponse(
+        path, media_type="application/json",
+        filename=f"sintu-image-{image_id}.source.json",
+    )
+
+
 @app.get("/api/images/{image_id}")
 def get_image(image_id: str):
     if not re.fullmatch(r"[a-f0-9]{32}", image_id):
