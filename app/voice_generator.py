@@ -375,11 +375,14 @@ def mix_dialogue_segments(
         total_segment_bytes += int(segment_info["size_bytes"])
         if total_segment_bytes > 250 * 1024 * 1024:
             raise ValueError("Dialogue source audio exceeds the 250 MB aggregate safety limit.")
-        probe = subprocess.run(
-            [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type",
-             "-of", "json", str(path)],
-            capture_output=True, text=True, timeout=20, check=False,
-        )
+        try:
+            probe = subprocess.run(
+                [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type",
+                 "-of", "json", str(path)],
+                capture_output=True, text=True, timeout=20, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise VoiceGenerationFailed(f"Dialogue segment {index} FFprobe validation failed or timed out.") from None
         try:
             metadata = json.loads(probe.stdout) if probe.returncode == 0 else {}
             segment_duration = float(metadata.get("format", {}).get("duration", 0))
