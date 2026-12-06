@@ -139,6 +139,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
         raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")
     size = {"portrait": "1024x1536", "landscape": "1536x1024", "square": "1024x1024"}[aspect]
     clean_prompt = prompt
+    generation_details = None
     if kind == "scene":
         clean_prompt += " Clean text-free video frame: no text, no letters, no words, no subtitles, no captions, no logo, no watermark. The final SINTU AI YOUTUBE STUDIO watermark is added by the renderer."
     if kind == "thumbnail" and aspect != "landscape":
@@ -166,7 +167,9 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
             raise ImageUnavailable("AI image generation is required, but ComfyUI is not ready: " + reason +
                                    " Select SINTU_IMAGE_GENERATION_MODE=procedural or wikimedia only to explicitly use a non-generative source.")
         try:
-            raw = generate_image_bytes(clean_prompt, width, height)
+            raw, generation_details = generate_image_bytes(
+                clean_prompt, width, height, return_metadata=True
+            )
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
@@ -187,6 +190,8 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     }
     if provider == "Wikimedia Commons (licensed real photograph)":
         metadata["source"] = provenance
+    if provider == "ComfyUI (local AI)":
+        metadata["generation"] = generation_details
     try:
         _write_image_sidecar(output, metadata)
     except (OSError, TypeError, ValueError):
