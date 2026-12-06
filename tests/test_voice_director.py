@@ -45,7 +45,7 @@ def test_adult_piper_profile_never_substitutes_for_other_age_groups(tmp_path, ag
 
 
 def test_gender_mismatch_is_rejected(tmp_path):
-    with pytest.raises(VoiceAssignmentError, match="no verified compatible profile"):
+    with pytest.raises(VoiceAssignmentError, match="override"):
         assign_character_voices(
             [{"character_id": "c1", "age_group": "adult", "gender": "female", "role": "Narrator",
               "voice_profile_id": "pratham"}],
@@ -140,7 +140,10 @@ def test_timed_dialogue_mixer_rejects_scene_boundary_crossing(tmp_path, monkeypa
     monkeypatch.setattr(voice_generator, "AUDIO_DIR", audio_dir)
     monkeypatch.setattr(voice_generator.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(voice_generator, "_validate_audio_file", lambda path, expected: {"size_bytes": path.stat().st_size})
-    monkeypatch.setattr(voice_generator.subprocess, "run", lambda *a, **k: pytest.fail("FFmpeg must not run for invalid timing"))
+    monkeypatch.setattr(voice_generator.subprocess, "run", lambda command, **kwargs: (
+        SimpleNamespace(returncode=0, stdout='{"format":{"duration":"0.75"},"streams":[{"codec_type":"audio"}]}')
+        if command[0].endswith("ffprobe") else pytest.fail("FFmpeg must not run for invalid metadata")
+    ))
     with pytest.raises(ValueError, match="crosses its scene boundary"):
         voice_generator.mix_dialogue_segments(
             None,
@@ -168,7 +171,10 @@ def test_timed_dialogue_mixer_rejects_conflicting_character_profiles(tmp_path, m
     monkeypatch.setattr(voice_generator, "AUDIO_DIR", audio_dir)
     monkeypatch.setattr(voice_generator.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(voice_generator, "_validate_audio_file", lambda path, expected: {"size_bytes": path.stat().st_size})
-    monkeypatch.setattr(voice_generator.subprocess, "run", lambda *a, **k: pytest.fail("FFmpeg must not run for conflicting identity"))
+    monkeypatch.setattr(voice_generator.subprocess, "run", lambda command, **kwargs: (
+        SimpleNamespace(returncode=0, stdout='{"format":{"duration":"0.75"},"streams":[{"codec_type":"audio"}]}')
+        if command[0].endswith("ffprobe") else pytest.fail("FFmpeg must not run for invalid metadata")
+    ))
     common = {
         "scene_index": 0, "start_seconds": 0, "volume": 1,
         "character_id": "hero",
