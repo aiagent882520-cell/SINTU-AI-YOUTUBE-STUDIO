@@ -451,7 +451,7 @@ def mix_dialogue_segments(
         completed = subprocess.run(command, capture_output=True, text=True, timeout=180, check=False)
         if completed.returncode != 0 or not output.is_file():
             raise VoiceGenerationFailed("FFmpeg could not mix the scene-aligned dialogue track.")
-        audio_info = _validate_audio_file(output, "wav")
+        audio_info = _validate_audio_file(output, "mp3")
     except (OSError, subprocess.TimeoutExpired):
         output.unlink(missing_ok=True)
         raise VoiceGenerationFailed("Timed dialogue mixing failed or timed out.") from None
