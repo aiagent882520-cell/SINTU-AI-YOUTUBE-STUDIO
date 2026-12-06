@@ -49,7 +49,7 @@ def test_reference_image_reader_accepts_only_managed_jpeg_assets(tmp_path, monke
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
     image_id = "f" * 32
     (tmp_path / f"{image_id}.jpg").write_bytes(jpeg_bytes())
-    assert image_generator._read_reference_image(image_id).startswith(b"\\xff\\xd8")
+    assert image_generator._read_reference_image(image_id).startswith(b"\xff\xd8")
     with pytest.raises(ValueError, match="valid SINTU image ID"):
         image_generator._read_reference_image("../outside")
     with pytest.raises(ValueError, match="not found"):
