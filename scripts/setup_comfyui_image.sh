@@ -19,7 +19,7 @@ if missing:
     raise SystemExit("Workflow placeholders missing: " + ", ".join(missing))
 env = Path(".env")
 lines = env.read_text(encoding="utf-8").splitlines() if env.exists() else []
-values = {"COMFYUI_BASE_URL": sys.argv[2], "COMFYUI_IMAGE_WORKFLOW_PATH": str(workflow), "SINTU_IMAGE_GENERATION_MODE": "ai"}
+values = {"COMFYUI_BASE_URL": sys.argv[2], "COMFYUI_IMAGE_WORKFLOW_PATH": str(workflow), "SINTU_IMAGE_GENERATION_MODE": "ai", "COMFYUI_IMAGE_CHECKPOINT": "sd_xl_base_1.0.safetensors"}
 for key, value in values.items():
     lines = [line for line in lines if not line.startswith(key + "=")]
     lines.append(key + "=" + value)
