@@ -779,7 +779,7 @@ def test_comfyui_reference_upload_uses_private_input_multipart(monkeypatch):
     assert b'name="image"' in captured["body"]
     assert b'name="type"' in captured["body"] and b"input" in captured["body"]
     assert b"jpeg-data" in captured["body"]
-    assert b"\\r\\n" in captured["body"]
+    assert b"\r\n" in captured["body"]
 
 
 def test_reference_workflow_must_declare_reference_image_placeholder(tmp_path):
