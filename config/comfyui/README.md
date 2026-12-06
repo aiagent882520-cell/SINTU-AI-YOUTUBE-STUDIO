@@ -1,8 +1,8 @@
 # Local ComfyUI workflows for SINTU
 
 The bundled SDXL image API workflow is
-`config/comfyui/sdxl_image_api.json`. It uses standard ComfyUI nodes and
-requires an explicitly selected installed checkpoint through
+`config/comfyui/sdxl_image_api.json`. It uses the SDXL-specific `CLIPTextEncodeSDXL` nodes for positive and negative
+conditioning and requires an explicitly selected installed checkpoint through
 `COMFYUI_IMAGE_CHECKPOINT`. The setup script pins
 `sd_xl_base_1.0.safetensors`; model weights are not included.
 
