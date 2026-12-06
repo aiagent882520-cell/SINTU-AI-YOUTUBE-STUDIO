@@ -5490,6 +5490,7 @@ def get_image_metadata(image_id: str):
     return FileResponse(
         path, media_type="application/json",
         filename=f"sintu-image-{image_id}.source.json",
+        headers={"Cache-Control": "private, no-store"},
     )
 
 
