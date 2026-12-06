@@ -203,7 +203,12 @@ def _select_image_checkpoint(workflow, object_info, missing_models):
 
 
 def image_workflow_status():
-    return _engine_status("COMFYUI_IMAGE_WORKFLOW_PATH")
+    status = _engine_status("COMFYUI_IMAGE_WORKFLOW_PATH")
+    _, reference_valid, _ = _load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH", ("__SINTU_REFERENCE_IMAGE__",)
+    )
+    status["reference_image_supported"] = bool(status["available"] and reference_valid)
+    return status
 
 
 def video_workflow_status():
