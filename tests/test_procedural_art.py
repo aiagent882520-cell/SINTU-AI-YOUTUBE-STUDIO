@@ -26,7 +26,8 @@ def test_procedural_scene_rejects_bad_input():
             pass
 
 
-def test_image_generator_uses_offline_fallback_when_comfyui_is_unavailable(tmp_path, monkeypatch):
+def test_image_generator_uses_procedural_art_only_when_explicitly_selected(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
     monkeypatch.setattr(image_generator, "image_workflow_status", lambda: {
         "available": False, "workflow_configured": False, "server_reachable": False,
