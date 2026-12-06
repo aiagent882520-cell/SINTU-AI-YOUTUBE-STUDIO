@@ -90,8 +90,11 @@ def image_status():
     # Keep AI availability distinct from the always-available illustration fallback.
     ai_available = bool(comfy["available"])
     local_available = True  # Offline procedural illustration only; not generative AI.
-    commons_enabled = os.getenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", "procedural").strip().lower() == "wikimedia"
-    engine = ("ComfyUI" if comfy["available"] else "Wikimedia Commons (licensed real photographs)" if commons_enabled else "SINTU Procedural Art (offline fallback)")
+    documentary_source = os.getenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", "").strip().lower()
+    commons_enabled = documentary_source == "wikimedia"
+    engine = ("ComfyUI (local generative AI)" if comfy["available"] else
+              "Wikimedia Commons (licensed real photographs)" if commons_enabled else
+              "AI image engine not ready (procedural illustration is opt-in)")
     return {
         "available": local_available or (enabled and configured and token_configured),
         "local_available": local_available,
@@ -100,6 +103,8 @@ def image_status():
         "local_engine": engine,
         "comfyui_available": comfy["available"],
         "procedural_fallback_available": True,
+        "default_generation_mode": "ai",
+        "production_image_ready": ai_available,
         "local_workflow_configured": comfy["workflow_configured"],
         "local_diagnostics": {key: comfy.get(key) for key in ("server_reachable", "workflow_valid", "nodes_verified", "missing_nodes", "missing_models", "selected_checkpoint", "reason")},
         "enabled_by_admin": enabled,
@@ -108,7 +113,7 @@ def image_status():
         "provider": "ComfyUI local AI / SINTU Procedural Art offline / optional OpenAI",
         "model": os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1"),
         "formats": ["jpeg"],
-        "notice": "Procedural art is not generative AI; it is an illustration fallback only. Generative AI images require a ready local ComfyUI workflow. Paid image generation remains locked until revenue and explicit approval.",
+        "notice": "Production image generation defaults to real local generative AI. Procedural art is available only when explicitly selected for offline tests or illustration workflows. AI readiness requires a verified ComfyUI workflow and installed model. Paid image generation remains locked until revenue and explicit approval.",
     }
 
 
@@ -121,7 +126,11 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     prompt = prompt.strip()
     if not prompt or len(prompt) > 3000:
         raise ValueError("Image prompt must contain 1 to 3000 characters.")
-    generation_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE", "auto").strip().lower()
+    configured_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE", "").strip().lower()
+    documentary_source = os.getenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", "").strip().lower()
+    # Real AI is the safe production default. A licensed-photo source remains
+    # available when explicitly selected; procedural art is never an implicit fallback.
+    generation_mode = configured_mode or ("wikimedia" if documentary_source == "wikimedia" else "ai")
     if generation_mode not in {"auto", "ai", "procedural", "wikimedia"}:
         raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")
     size = {"portrait": "1024x1536", "landscape": "1536x1024", "square": "1024x1024"}[aspect]
@@ -131,10 +140,11 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     if kind == "thumbnail" and aspect != "landscape":
         raise ValueError("YouTube thumbnails must use landscape aspect ratio.")
     width, height = {"portrait": (768, 1360), "landscape": (1360, 768), "square": (1024, 1024)}[aspect]
-    if generation_mode == "ai" and not status.get("comfyui_available", False):
-        reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure and start the local ComfyUI SDXL workflow."
-        raise ImageUnavailable("AI-only mode is enabled but ComfyUI is not ready: " + reason)
-    if generation_mode == "ai" and status.get("comfyui_available", False):
+    if generation_mode in {"ai", "auto"} and not status.get("comfyui_available", False):
+        reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure and start the local ComfyUI image workflow with a verified checkpoint."
+        raise ImageUnavailable("AI image generation is required, but ComfyUI is not ready: " + reason +
+                               " Select SINTU_IMAGE_GENERATION_MODE=procedural only for an explicit offline illustration/test run.")
+    if generation_mode in {"ai", "auto"} and status.get("comfyui_available", False):
         try:
             raw = generate_image_bytes(clean_prompt, width, height)
             provider = "ComfyUI (local AI)"
@@ -148,7 +158,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
             raise ImageUnavailable(str(exc)) from None
-    elif (generation_mode == "wikimedia" or (generation_mode == "auto" and kind == "scene" and os.getenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", "procedural").strip().lower() == "wikimedia")):
+    elif generation_mode == "wikimedia":
         try:
             raw, provenance = fetch_documentary_image(prompt)
             provider = "Wikimedia Commons (licensed real photograph)"
