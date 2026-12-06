@@ -813,3 +813,19 @@ def test_reference_upload_rejects_comfyui_subfolder_paths(monkeypatch):
     )
     with pytest.raises(comfyui_client.ComfyUIUnavailable, match="invalid reference-image upload path"):
         comfyui_client._upload_reference_image("http://127.0.0.1:8188", b"jpeg-data")
+
+
+def test_reference_workflow_requires_loadimage_path_to_sampler():
+    connected = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "2": {"class_type": "IPAdapterApply", "inputs": {"image": ["1", 0], "model": ["3", 0]}},
+        "3": {"class_type": "CheckpointLoaderSimple", "inputs": {}},
+        "4": {"class_type": "KSampler", "inputs": {"model": ["2", 0]}},
+    }
+    disconnected = {
+        **connected,
+        "2": {"class_type": "IPAdapterApply", "inputs": {"image": "unused", "model": ["3", 0]}},
+        "4": {"class_type": "KSampler", "inputs": {"model": ["3", 0]}},
+    }
+    assert comfyui_client._workflow_has_reference_conditioning_path(connected) is True
+    assert comfyui_client._workflow_has_reference_conditioning_path(disconnected) is False
