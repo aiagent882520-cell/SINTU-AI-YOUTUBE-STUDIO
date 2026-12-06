@@ -284,15 +284,15 @@ def _upload_reference_image(base_url, image_bytes):
     boundary = "----SINTU" + secrets.token_hex(16)
     filename = "sintu-reference-" + secrets.token_hex(12) + ".jpg"
     body = (
-        b"--" + boundary.encode() + b"\\r\\n"
-        + b'Content-Disposition: form-data; name="image"; filename="' + filename.encode() + b'"\\r\\n'
-        + b"Content-Type: image/jpeg\\r\\n\\r\\n"
-        + image_bytes + b"\\r\\n"
-        + b"--" + boundary.encode() + b"\\r\\n"
-        + b'Content-Disposition: form-data; name="type"\\r\\n\\r\\ninput\\r\\n'
-        + b"--" + boundary.encode() + b"\\r\\n"
-        + b'Content-Disposition: form-data; name="overwrite"\\r\\n\\r\\nfalse\\r\\n'
-        + b"--" + boundary.encode() + b"--\\r\\n"
+        b"--" + boundary.encode() + b"\r\n"
+        + b'Content-Disposition: form-data; name="image"; filename="' + filename.encode() + b'"\r\n'
+        + b"Content-Type: image/jpeg\r\n\r\n"
+        + image_bytes + b"\r\n"
+        + b"--" + boundary.encode() + b"\r\n"
+        + b'Content-Disposition: form-data; name="type"\r\n\r\ninput\r\n'
+        + b"--" + boundary.encode() + b"\r\n"
+        + b'Content-Disposition: form-data; name="overwrite"\r\n\r\nfalse\r\n'
+        + b"--" + boundary.encode() + b"--\r\n"
     )
     request = urllib.request.Request(
         base_url + "/upload/image", data=body,
