@@ -7,6 +7,16 @@ target dimensions. The graph also performs checkpoint loading, latent creation,
 sampling, VAE decoding and image saving. This is an SDXL-specific conditioning
 graph; the configured checkpoint must still be an actual compatible SDXL model. Model weights are not included in this repository.
 
+**Important verification boundary:** ComfyUI's `/object_info` endpoint exposes the
+installed checkpoint filename, not the checkpoint architecture. Matching the
+configured filename (including `sd_xl_base_1.0.safetensors`) is therefore only an
+installation/name check; it is not proof that the file contains SDXL weights.
+SINTU does not infer model family from a filename. Before production use, verify
+the checkpoint's trusted source and model metadata, then run a real image
+inference with this exact SDXL graph and inspect the resulting image and
+ComfyUI execution history. A workflow readiness probe or passing CI test alone
+must never be reported as successful SDXL inference.
+
 Production image generation defaults to real local AI. Procedural illustrations
 are not AI and are available only through an explicit offline/test opt-in.
 Wikimedia Commons images are real photographs, not generated images.
