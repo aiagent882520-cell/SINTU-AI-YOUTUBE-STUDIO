@@ -228,7 +228,7 @@ def generate_voiceover(text: str, voice: str = "alloy") -> dict:
             output.unlink(missing_ok=True)
             raise VoiceGenerationFailed(f"{engine} failed to generate Hindi speech.")
         try:
-            audio_info = _validate_audio_file(output, "mp3")
+            audio_info = _validate_audio_file(output, "wav")
         except VoiceGenerationFailed:
             output.unlink(missing_ok=True)
             raise
