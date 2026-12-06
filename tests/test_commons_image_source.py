@@ -125,3 +125,33 @@ def test_commons_accepts_commercially_reusable_adaptable_licences(licence):
 ])
 def test_commons_rejects_noncommercial_no_derivatives_and_unknown_licences(licence):
     assert not commons._is_reusable_license(licence)
+
+
+def test_explicit_wikimedia_mode_wins_even_when_comfyui_is_ready(tmp_path, monkeypatch):
+    source = {
+        "provider": "Wikimedia Commons",
+        "title": "File:Fort.jpg",
+        "source_url": "https://commons.wikimedia.org/wiki/File:Fort.jpg",
+        "license": "CC BY 4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "artist": "Photographer",
+        "credit": "Wikimedia Commons",
+        "attribution_required": True,
+        "search_query": "historic fort",
+    }
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "wikimedia")
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    monkeypatch.setattr(image_generator, "image_status", lambda: {
+        "comfyui_available": True, "local_available": True,
+        "model": "unused", "enabled_by_admin": False,
+        "provider_configured": False, "access_token_configured": False,
+    })
+    monkeypatch.setattr(image_generator, "generate_image_bytes", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("Explicit Wikimedia mode must not invoke ComfyUI")
+    ))
+    monkeypatch.setattr(image_generator, "fetch_documentary_image", lambda prompt: (image_bytes(), source))
+
+    result = image_generator.generate_image("Historic fort", kind="scene")
+
+    assert result["provider"] == "Wikimedia Commons (licensed real photograph)"
+    assert result["source"]["license"] == "CC BY 4.0"
