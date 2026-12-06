@@ -543,7 +543,10 @@ def test_bundled_workflow_injects_selected_checkpoint_into_generation(monkeypatc
     assert submitted[0]["1"]["inputs"]["ckpt_name"] == "verified.safetensors"
     assert submitted[0]["4"]["inputs"]["width"] == 768
     assert submitted[0]["4"]["inputs"]["height"] == 1360
-    assert submitted[0]["2"]["inputs"]["text"] == "A fort at sunrise"
+    assert submitted[0]["2"]["inputs"]["text_g"] == "A fort at sunrise"
+    assert submitted[0]["2"]["inputs"]["text_l"] == "A fort at sunrise"
+    assert submitted[0]["2"]["inputs"]["target_width"] == 768
+    assert submitted[0]["2"]["inputs"]["target_height"] == 1360
 
     
 def test_bundled_workflow_rejects_configured_checkpoint_not_installed(monkeypatch):
@@ -556,7 +559,7 @@ def test_bundled_workflow_rejects_configured_checkpoint_not_installed(monkeypatc
             "CheckpointLoaderSimple": {"input": {"required": {
                 "ckpt_name": ["COMBO", {"options": []}]
             }}},
-            "CLIPTextEncode": {}, "EmptyLatentImage": {}, "KSampler": {},
+            "CLIPTextEncodeSDXL": {}, "EmptyLatentImage": {}, "KSampler": {},
             "VAEDecode": {}, "SaveImage": {},
         }).encode()
     monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
