@@ -1165,7 +1165,7 @@ def admin_integrations():
     voice = voice_status()
     music = music_status()
     blender = blender_status()
-    image_state = "ready_local" if image["local_available"] else ("paid_available" if image["available"] else "needs_local_workflow")
+    image_state = ("ready_local_ai" if image.get("ai_available") else ("ready_licensed_photos" if image.get("commons_enabled") else ("paid_available" if image.get("paid_available") else "needs_local_ai_workflow")))
     video_state = "ready_local" if video["local_available"] else ("paid_available" if video["available"] else "needs_local_workflow")
     voice_state = "ready_local" if voice["local_available"] else ("paid_available" if voice["available"] else "needs_piper_model")
     youtube_cfg = _youtube_config()
@@ -1187,7 +1187,7 @@ def admin_integrations():
             "note": "Free local Ollama is the default. Paid providers never auto-fallback and remain locked until revenue plus explicit approval."
         },
         "video_rendering": {"status": "ready" if ffmpeg else "needs_ffmpeg", "engine": "FFmpeg", "ffmpeg_available": ffmpeg},
-        "image_generation": {"status": image_state, "local_available": image["local_available"], "local_diagnostics": image.get("local_diagnostics"), "provider": image.get("provider")},
+        "image_generation": {"status": image_state, "ai_available": image.get("ai_available", False), "production_image_ready": image.get("production_image_ready", False), "procedural_available": image.get("procedural_available", False), "local_diagnostics": image.get("local_diagnostics"), "provider": image.get("provider")},
         "video_generation": {"status": video_state, "local_available": video["local_available"], "local_diagnostics": video.get("local_diagnostics"), "provider": video.get("provider")},
         "voiceover": {"status": voice_state, "local_available": voice["local_available"], "provider": voice.get("provider"), "local_engine": voice.get("local_engine")},
         "music_generation": {"status": "ready_local" if music["local_available"] else "unavailable", "local_available": music["local_available"], "provider": music.get("provider"), "max_duration_seconds": music.get("max_duration_seconds")},
