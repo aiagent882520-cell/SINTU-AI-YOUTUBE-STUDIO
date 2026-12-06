@@ -447,7 +447,7 @@ def test_bundled_sd15_image_workflow_loads_without_manual_path(monkeypatch):
     assert workflow["7"]["class_type"] == "SaveImage"
 
 
-def test_bundled_workflow_auto_selects_first_installed_checkpoint(monkeypatch):
+def test_bundled_workflow_requires_explicit_checkpoint_even_when_models_are_installed(monkeypatch):
     monkeypatch.delenv("COMFYUI_IMAGE_WORKFLOW_PATH", raising=False)
     monkeypatch.delenv("COMFYUI_IMAGE_CHECKPOINT", raising=False)
     def request(url, data=None, timeout=30):
@@ -463,8 +463,29 @@ def test_bundled_workflow_auto_selects_first_installed_checkpoint(monkeypatch):
     monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
     monkeypatch.setattr(comfyui_client, "_request", request)
     status = comfyui_client.image_workflow_status()
+    assert status["available"] is False
+    assert status["selected_checkpoint"] is None
+    assert "COMFYUI_IMAGE_CHECKPOINT" in status["missing_models"][0]["configured"]
+
+
+def test_bundled_workflow_accepts_explicit_installed_checkpoint(monkeypatch):
+    monkeypatch.delenv("COMFYUI_IMAGE_WORKFLOW_PATH", raising=False)
+    monkeypatch.setenv("COMFYUI_IMAGE_CHECKPOINT", "second.safetensors")
+    def request(url, data=None, timeout=30):
+        if url.endswith("/system_stats"):
+            return b'{"system":{}}'
+        return json.dumps({
+            "CheckpointLoaderSimple": {"input": {"required": {
+                "ckpt_name": ["COMBO", {"options": ["first.safetensors", "second.safetensors"]}]
+            }}},
+            "CLIPTextEncode": {}, "EmptyLatentImage": {}, "KSampler": {},
+            "VAEDecode": {}, "SaveImage": {},
+        }).encode()
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
+    monkeypatch.setattr(comfyui_client, "_request", request)
+    status = comfyui_client.image_workflow_status()
     assert status["available"] is True
-    assert status["selected_checkpoint"] == "first.safetensors"
+    assert status["selected_checkpoint"] == "second.safetensors"
 
 
 def test_bundled_workflow_reports_missing_checkpoint(monkeypatch):
@@ -484,7 +505,7 @@ def test_bundled_workflow_reports_missing_checkpoint(monkeypatch):
     monkeypatch.setattr(comfyui_client, "_request", request)
     status = comfyui_client.image_workflow_status()
     assert status["available"] is False
-    assert status["missing_models"][0]["configured"] == "No installed checkpoint found"
+    assert "COMFYUI_IMAGE_CHECKPOINT" in status["missing_models"][0]["configured"]
 
 
 def test_bundled_workflow_injects_selected_checkpoint_into_generation(monkeypatch):
