@@ -16,6 +16,7 @@ def _forbid_comfyui(*args, **kwargs):
 
 
 def test_local_scene_generation_uses_short_video_aspect_ratio(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
     monkeypatch.setattr(image_generator, "image_status", _offline_status)
     monkeypatch.setattr(image_generator, "generate_image_bytes", _forbid_comfyui)
@@ -34,6 +35,7 @@ def test_local_scene_generation_uses_short_video_aspect_ratio(tmp_path, monkeypa
 
 
 def test_local_landscape_generation_uses_widescreen_aspect_ratio(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
     monkeypatch.setattr(image_generator, "image_status", _offline_status)
     monkeypatch.setattr(image_generator, "generate_image_bytes", _forbid_comfyui)
@@ -61,3 +63,30 @@ def test_procedural_image_generation_is_deterministic_and_offline():
     with Image.open(BytesIO(first)) as generated:
         assert generated.size == (320, 480)
         assert generated.format == "PNG"
+
+
+
+def test_real_ai_is_the_default_and_fails_closed_when_comfyui_is_unavailable(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.delenv("SINTU_IMAGE_GENERATION_MODE", raising=False)
+    monkeypatch.delenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", raising=False)
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    monkeypatch.setattr(image_generator, "image_status", _offline_status)
+    monkeypatch.setattr(image_generator, "generate_procedural_scene_bytes", _forbid_comfyui)
+
+    with pytest.raises(image_generator.ImageUnavailable, match="AI image generation is required"):
+        image_generator.generate_image("Photorealistic cinematic scene")
+
+
+def test_auto_mode_never_silently_falls_back_to_procedural_art(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "auto")
+    monkeypatch.delenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", raising=False)
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    monkeypatch.setattr(image_generator, "image_status", _offline_status)
+    monkeypatch.setattr(image_generator, "generate_procedural_scene_bytes", _forbid_comfyui)
+
+    with pytest.raises(image_generator.ImageUnavailable, match="AI image generation is required"):
+        image_generator.generate_image("Photorealistic cinematic scene")
