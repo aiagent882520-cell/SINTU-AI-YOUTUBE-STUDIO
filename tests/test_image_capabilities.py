@@ -201,8 +201,8 @@ def test_image_api_accepts_and_forwards_reproducible_seed(monkeypatch):
     monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
     monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
     captured = {}
-    def fake_generate(prompt, kind, aspect, seed):
-        captured.update(prompt=prompt, kind=kind, aspect=aspect, seed=seed)
+    def fake_generate(prompt, kind, aspect, seed, reference_image_id=None):
+        captured.update(prompt=prompt, kind=kind, aspect=aspect, seed=seed, reference_image_id=reference_image_id)
         return {"image_id": "a" * 32, "provider": "ComfyUI (local AI)"}
     monkeypatch.setattr(main, "generate_image", fake_generate)
 
@@ -218,6 +218,7 @@ def test_image_api_accepts_and_forwards_reproducible_seed(monkeypatch):
         "kind": "scene",
         "aspect": "landscape",
         "seed": 24680,
+        "reference_image_id": None,
     }
 
 
@@ -279,3 +280,33 @@ def test_image_provenance_endpoint_blocks_symlink_and_sets_private_cache(tmp_pat
 
     blocked = client.get(f"/api/images/{image_id}/metadata")
     assert blocked.status_code == 404
+
+
+def test_image_api_accepts_managed_reference_image_id(monkeypatch):
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
+    captured = {}
+
+    def fake_generate(prompt, kind, aspect, seed, reference_image_id=None):
+        captured["reference_image_id"] = reference_image_id
+        return {"image_id": "d" * 32, "provider": "ComfyUI (local AI)"}
+
+    monkeypatch.setattr(main, "generate_image", fake_generate)
+    reference_id = "e" * 32
+    response = TestClient(main.app).post(
+        "/api/images",
+        json={"prompt": "Same character, cinematic close-up", "aspect": "portrait",
+              "reference_image_id": reference_id},
+    )
+    assert response.status_code == 200
+    assert captured["reference_image_id"] == reference_id
+
+
+def test_image_api_rejects_malformed_reference_image_id(monkeypatch):
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
+    response = TestClient(main.app).post(
+        "/api/images",
+        json={"prompt": "Cinematic scene", "reference_image_id": "../../private.jpg"},
+    )
+    assert response.status_code == 422
