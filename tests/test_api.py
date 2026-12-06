@@ -502,7 +502,8 @@ def test_voiceover_requires_media_access_token(tmp_path, monkeypatch):
     assert allowed.json()["format"] == "MP3"
 
 
-def test_offline_procedural_image_generation_is_available_by_default(tmp_path, monkeypatch):
+def test_offline_procedural_image_generation_requires_explicit_opt_in(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     client = client_for_test(tmp_path, monkeypatch)
     monkeypatch.delenv("ENABLE_PAID_MEDIA_GENERATION", raising=False)
     capabilities = client.get("/api/images/capabilities").json()
@@ -514,7 +515,8 @@ def test_offline_procedural_image_generation_is_available_by_default(tmp_path, m
     assert response.json()["provider"] == "SINTU Procedural Art (offline)"
 
 
-def test_offline_image_fallback_does_not_require_paid_access_token(tmp_path, monkeypatch):
+def test_explicit_offline_procedural_mode_does_not_require_paid_access_token(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     client = client_for_test(tmp_path, monkeypatch)
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
