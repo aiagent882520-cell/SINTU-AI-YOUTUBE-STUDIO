@@ -6,9 +6,16 @@
     }
   },
   "2": {
-    "class_type": "CLIPTextEncode",
+    "class_type": "CLIPTextEncodeSDXL",
     "inputs": {
-      "text": "__SINTU_PROMPT__",
+      "width": "__SINTU_WIDTH__",
+      "height": "__SINTU_HEIGHT__",
+      "crop_w": 0,
+      "crop_h": 0,
+      "target_width": "__SINTU_WIDTH__",
+      "target_height": "__SINTU_HEIGHT__",
+      "text_g": "__SINTU_PROMPT__",
+      "text_l": "__SINTU_PROMPT__",
       "clip": [
         "1",
         1
@@ -16,9 +23,16 @@
     }
   },
   "3": {
-    "class_type": "CLIPTextEncode",
+    "class_type": "CLIPTextEncodeSDXL",
     "inputs": {
-      "text": "__SINTU_NEGATIVE__",
+      "width": "__SINTU_WIDTH__",
+      "height": "__SINTU_HEIGHT__",
+      "crop_w": 0,
+      "crop_h": 0,
+      "target_width": "__SINTU_WIDTH__",
+      "target_height": "__SINTU_HEIGHT__",
+      "text_g": "__SINTU_NEGATIVE__",
+      "text_l": "__SINTU_NEGATIVE__",
       "clip": [
         "1",
         1
