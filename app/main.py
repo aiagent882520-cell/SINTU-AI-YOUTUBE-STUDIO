@@ -4986,6 +4986,9 @@ def _probe_render_scene_durations(paths, *, default_duration=None, timeline_item
                  "-of", "default=noprint_wrappers=1:nokey=1", str(item["path"])],
                 capture_output=True, text=True, timeout=30, check=False,
             )
+            path = Path(item["path"])
+            if path.is_symlink() or not path.is_file():
+                raise RenderFailed("Timeline video source is missing or unsafe for dialogue alignment.")
             if probe.returncode != 0:
                 raise RenderFailed("Video duration could not be read for dialogue alignment.")
             try:
@@ -4995,8 +4998,11 @@ def _probe_render_scene_durations(paths, *, default_duration=None, timeline_item
                 duration = trim_end - trim_start
             except (TypeError, ValueError):
                 raise RenderFailed("Video trim duration is invalid for dialogue alignment.") from None
-            if not math.isfinite(duration) or duration <= 0:
-                raise RenderFailed("Video timeline duration is not finite and positive.")
+            if (not math.isfinite(source_duration) or source_duration <= 0
+                    or not math.isfinite(duration) or duration < 0.25
+                    or trim_start < 0 or trim_start >= source_duration
+                    or trim_end > source_duration + 0.05):
+                raise RenderFailed("Video timeline trim range is invalid for dialogue alignment.")
             durations.append(duration)
         return durations
     if paths:
@@ -5005,6 +5011,9 @@ def _probe_render_scene_durations(paths, *, default_duration=None, timeline_item
             raise RendererUnavailable("FFprobe is required to align dialogue to source video clips.")
         durations = []
         for path in paths:
+            path = Path(path)
+            if path.is_symlink() or not path.is_file():
+                raise RenderFailed("Source video is missing or unsafe for dialogue alignment.")
             probe = subprocess.run(
                 [ffprobe, "-v", "error", "-show_entries", "format=duration",
                  "-of", "default=noprint_wrappers=1:nokey=1", str(path)],

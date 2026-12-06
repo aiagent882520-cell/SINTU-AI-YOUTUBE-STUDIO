@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import math
 import shutil
 import struct
@@ -314,3 +315,38 @@ def test_documentary_voice_gate_rejects_espeak_and_accepts_piper():
     assert main._documentary_voice_requirement_error(
         "2d-cartoon", {"local_available": True, "local_engine": "eSpeak NG Hindi"}
     ) is None
+
+
+def test_real_piper_dialogue_segment_is_synthesized_and_mixed_when_installed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The offline CI job installs a pinned Piper model; generic jobs skip honestly."""
+    from app import voice_director, voice_generator
+
+    piper = shutil.which(os.getenv("PIPER_EXECUTABLE", "piper"))
+    model = os.getenv("PIPER_MODEL_PATH", "").strip()
+    if not piper or not model or not Path(model).is_file():
+        pytest.skip("A verified local Hindi Piper executable and model are not installed.")
+    monkeypatch.setattr(voice_generator, "AUDIO_DIR", tmp_path / "generated_audio")
+    assignment = voice_director.assign_character_voices([{
+        "character_id": "test-narrator", "age_group": "adult",
+        "gender": "male", "role": "Narrator", "emotion": "neutral",
+    }])["assignments"]["test-narrator"]
+    generated = voice_generator.generate_voiceover("यह पात्र अपना संवाद बोल रहा है।", "male")
+    assert generated["voice"] == "Piper TTS"
+    assert generated["model"] == Path(model).name
+    segment = {
+        **assignment,
+        "scene_index": 0,
+        "start_seconds": 0.25,
+        "volume": 0.8,
+        "audio_path": str(voice_generator.AUDIO_DIR / generated["filename"]),
+        "requested_emotion": "neutral",
+        "achieved_emotion": "neutral",
+        "emotion_supported": False,
+    }
+    mixed = voice_generator.mix_dialogue_segments(None, [segment], [3.0])
+    assert mixed["segment_count"] == 1
+    assert mixed["character_profiles"] == {"test-narrator": assignment["profile_id"]}
+    assert mixed["path"].is_file()
+    assert voice_generator._validate_audio_file(mixed["path"], "wav")["size_bytes"] > 44
