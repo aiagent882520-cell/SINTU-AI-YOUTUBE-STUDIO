@@ -398,7 +398,7 @@ def mix_dialogue_segments(
             "scene_index": scene_index,
             "character_id": character_id,
             "profile_id": profile_id,
-            "model_path": str(model_path),
+            "model_path": model_path.name,
             "engine": item.get("engine"),
             "quality": item.get("quality"),
             "requested_emotion": item.get("requested_emotion", "neutral"),
@@ -464,6 +464,7 @@ def mix_dialogue_segments(
         "segment_count": len(prepared),
         "segments": prepared,
         "character_profiles": profile_by_character,
-        "character_models": model_by_character,
+        "character_models": {character_id: Path(model_path).name
+                             for character_id, model_path in model_by_character.items()},
         "mixing": "FFmpeg MP3 160kbps, 48kHz stereo, scene-relative offsets, bounded limiter",
     }
