@@ -689,7 +689,7 @@ class DialogueSegmentInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
     start_seconds: float = Field(default=0, ge=0, le=600)
     volume: float = Field(default=1.0, gt=0, le=1)
-    emotion: str = Field(default="neutral", max_length=20)
+    emotion: str | None = Field(default=None, max_length=20)
 
 
 class RenderInput(BaseModel):
@@ -4939,7 +4939,7 @@ def _synthesize_character_dialogue(characters, dialogue_segments, voice_override
     try:
         for segment in dialogue_records:
             assignment = assignments["assignments"][segment["character_id"]]
-            requested_emotion = str(segment.get("emotion") or "neutral").strip().casefold()
+            requested_emotion = str(segment.get("emotion") or assignment.get("requested_emotion") or "neutral").strip().casefold()
             if requested_emotion not in {"happy", "sad", "angry", "fearful", "curious", "surprised",
                                          "calm", "hopeful", "serious", "whispering", "neutral"}:
                 raise ValueError("Dialogue segment requested an unsupported emotion label.")

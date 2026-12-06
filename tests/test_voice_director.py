@@ -190,3 +190,13 @@ def test_timed_dialogue_mixer_rejects_conflicting_character_profiles(tmp_path, m
              {**common, "profile_id": "priyamvada", "audio_path": str(b)}],
             [3.0],
         )
+
+
+
+def test_voice_override_cannot_reference_unknown_character(tmp_path):
+    with pytest.raises(VoiceAssignmentError, match="unknown character"):
+        assign_character_voices(
+            [{"character_id": "known", "age_group": "adult", "gender": "male", "role": "Narrator"}],
+            profiles=make_profiles(tmp_path),
+            overrides={"not-present": "pratham"},
+        )

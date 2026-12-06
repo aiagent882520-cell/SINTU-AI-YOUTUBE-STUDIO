@@ -116,6 +116,12 @@ def assign_character_voices(
     overrides = overrides or {}
     if not isinstance(overrides, dict):
         raise VoiceAssignmentError("Voice overrides must map character IDs to profile IDs.")
+    known_character_ids = {
+        str(item.get("character_id") or "").strip()
+        for item in characters if isinstance(item, dict)
+    }
+    if any(str(key).strip() not in known_character_ids for key in overrides):
+        raise VoiceAssignmentError("Voice override references an unknown character ID.")
     by_id = {}
     assignments = {}
     results = []
