@@ -433,7 +433,7 @@ def test_comfyui_checks_each_model_input_across_all_workflow_nodes():
     ]
 
 
-def test_bundled_sd15_image_workflow_loads_without_manual_path(monkeypatch):
+def test_bundled_sdxl_cinematic_workflow_loads_without_manual_path(monkeypatch):
     monkeypatch.delenv("COMFYUI_IMAGE_WORKFLOW_PATH", raising=False)
     workflow, configured, reason = comfyui_client._load_api_workflow(
         "COMFYUI_IMAGE_WORKFLOW_PATH",
