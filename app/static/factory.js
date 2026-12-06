@@ -135,11 +135,27 @@
       }
     }catch(error){notice(error.message,true);if(button){button.disabled=false;button.textContent="Generate final MP4";}}
   }
+  async function syncRunAnalytics(id, panel, button) {
+    if(!window.confirm("Is completed run ke verified YouTube upload ke official analytics sync karein? Isse sirf read-only metrics save honge.")) return;
+    button.disabled=true;button.textContent="Syncing…";
+    const end=new Date(Date.now()-86400000), start=new Date(end);
+    start.setUTCDate(start.getUTCDate()-27);
+    const date=value=>value.toISOString().slice(0,10);
+    try{
+      const result=await api("/api/production/runs/"+encodeURIComponent(id)+"/youtube-analytics/sync",{
+        method:"POST",body:JSON.stringify({start_date:date(start),end_date:date(end)})
+      });
+      const metrics=result.snapshot?.metrics||{};
+      notice("YouTube Analytics synced · "+(metrics.views??0)+" views · "+date(start)+" to "+date(end));
+      panel.remove();await viewRun(id);
+    }catch(error){notice(error.message,true);button.disabled=false;button.textContent="Sync YouTube Analytics";}
+  }
   async function viewRun(id) {
     try{
-      const [run, timeline]=await Promise.all([
+      const [run, timeline, analytics]=await Promise.all([
         api("/api/production/runs/"+encodeURIComponent(id)),
-        api("/api/production/runs/"+encodeURIComponent(id)+"/events")
+        api("/api/production/runs/"+encodeURIComponent(id)+"/events"),
+        api("/api/production/runs/"+encodeURIComponent(id)+"/youtube-analytics")
       ]);
       const card=[...$("factoryRuns").querySelectorAll(".factory-run")].find(node=>node.textContent.includes(id));
       if(!card) return;
@@ -148,6 +164,20 @@
       panel=document.createElement("section");panel.className="factory-run-details factory-stage";
       const heading=document.createElement("h3");heading.textContent="Run execution details · "+run.status;panel.append(heading);
       const current=document.createElement("p");current.className="factory-meta";current.textContent="Current role: "+(run.current_role||"—")+" · Attempts: "+(run.attempt_count||0);panel.append(current);
+      if(run.status==="completed"){
+        const sync=document.createElement("button");sync.type="button";sync.className="secondary";sync.textContent="Sync YouTube Analytics";
+        sync.addEventListener("click",()=>syncRunAnalytics(id,panel,sync));panel.append(sync);
+      }
+      const analyticsTitle=document.createElement("b");analyticsTitle.textContent="Saved YouTube Analytics";panel.append(analyticsTitle);
+      const snapshots=analytics.snapshots||[];
+      if(!snapshots.length){const emptyAnalytics=document.createElement("p");emptyAnalytics.className="factory-meta";emptyAnalytics.textContent="No video-level analytics snapshots saved for this run yet.";panel.append(emptyAnalytics);}
+      for(const snapshot of snapshots){
+        const metrics=snapshot.metrics||{},row=document.createElement("p");row.className="factory-meta";
+        row.textContent=snapshot.youtube_video_id+" · "+snapshot.start_date+" to "+snapshot.end_date+
+          " · Views: "+(metrics.views??"—")+" · Watch minutes: "+(metrics.estimatedMinutesWatched??"—")+
+          " · Subscribers: +"+(metrics.subscribersGained??"—")+" / -"+(metrics.subscribersLost??"—");
+        panel.append(row);
+      }
       const pipelineTitle=document.createElement("b");pipelineTitle.textContent="21-stage pipeline ledger";panel.append(pipelineTitle);
       const pipelineNote=document.createElement("p");pipelineNote.className="factory-meta";
       pipelineNote.textContent="Mapped specialist/checker roles advance applicable stages through quality. The authenticated Owner's confirmed Generate final MP4 action records Owner Review approval and advances verified render/package stages; publishing, analytics and learning still need separate executors.";
