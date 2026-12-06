@@ -98,6 +98,8 @@ def test_timed_dialogue_mixer_applies_scene_relative_offsets(tmp_path, monkeypat
     audio_dir.mkdir()
     segment_path = audio_dir / "dialogue.wav"
     segment_path.write_bytes(b"RIFF" + b"\x00" * 40)
+    model_path = audio_dir / "pratham.onnx"
+    model_path.write_bytes(b"model")
     monkeypatch.setattr(voice_generator, "AUDIO_DIR", audio_dir)
     monkeypatch.setattr(voice_generator.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(voice_generator, "_validate_audio_file", lambda path, expected: {"size_bytes": path.stat().st_size})
@@ -116,7 +118,7 @@ def test_timed_dialogue_mixer_applies_scene_relative_offsets(tmp_path, monkeypat
         [{
             "scene_index": 1, "start_seconds": 0.5, "volume": 0.8,
             "character_id": "hero", "profile_id": "pratham", "engine": "Piper TTS", "quality": "neural",
-            "audio_path": str(segment_path),
+            "model_path": str(model_path), "audio_path": str(segment_path),
             "assignment_provenance": "profile_metadata_compatibility",
             "identity_verification": "assignment_consistency_only_not_biometric",
             "emotion_supported": False, "achieved_emotion": "neutral",
@@ -137,6 +139,8 @@ def test_timed_dialogue_mixer_rejects_scene_boundary_crossing(tmp_path, monkeypa
     audio_dir.mkdir()
     segment_path = audio_dir / "dialogue.wav"
     segment_path.write_bytes(b"RIFF" + b"\x00" * 40)
+    model_path = audio_dir / "pratham.onnx"
+    model_path.write_bytes(b"model")
     monkeypatch.setattr(voice_generator, "AUDIO_DIR", audio_dir)
     monkeypatch.setattr(voice_generator.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(voice_generator, "_validate_audio_file", lambda path, expected: {"size_bytes": path.stat().st_size})
@@ -150,7 +154,7 @@ def test_timed_dialogue_mixer_rejects_scene_boundary_crossing(tmp_path, monkeypa
             [{
                 "scene_index": 0, "start_seconds": 0.5, "volume": 1,
                 "character_id": "hero", "profile_id": "pratham", "engine": "Piper TTS", "quality": "neural",
-                "audio_path": str(segment_path),
+                "model_path": str(model_path), "audio_path": str(segment_path),
                 "assignment_provenance": "profile_metadata_compatibility",
                 "identity_verification": "assignment_consistency_only_not_biometric",
                 "emotion_supported": False, "achieved_emotion": "neutral",
@@ -168,6 +172,8 @@ def test_timed_dialogue_mixer_rejects_conflicting_character_profiles(tmp_path, m
     b = audio_dir / "b.wav"
     a.write_bytes(b"RIFF" + b"\x00" * 40)
     b.write_bytes(b"RIFF" + b"\x00" * 40)
+    model_path = audio_dir / "pratham.onnx"
+    model_path.write_bytes(b"model")
     monkeypatch.setattr(voice_generator, "AUDIO_DIR", audio_dir)
     monkeypatch.setattr(voice_generator.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(voice_generator, "_validate_audio_file", lambda path, expected: {"size_bytes": path.stat().st_size})
@@ -179,6 +185,7 @@ def test_timed_dialogue_mixer_rejects_conflicting_character_profiles(tmp_path, m
         "scene_index": 0, "start_seconds": 0, "volume": 1,
         "character_id": "hero",
         "engine": "Piper TTS", "quality": "neural",
+        "model_path": str(model_path),
         "assignment_provenance": "profile_metadata_compatibility",
         "identity_verification": "assignment_consistency_only_not_biometric",
         "emotion_supported": False, "achieved_emotion": "neutral",

@@ -6240,6 +6240,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                     "scene_count": len(scene_prompts),
                     "dialogue_segment_count": (dialogue_report or {}).get("segment_count", 0),
                     "dialogue_character_profiles": (dialogue_report or {}).get("character_profiles", {}),
+                    "dialogue_character_models": (dialogue_report or {}).get("character_models", {}),
                     "dialogue_identity_verification": "assignment_consistency_only_not_biometric" if dialogue_report else None,
                     "subtitles_burned_in": bool(subtitle_lines),
                     "animation_report": animation_report if use_procedural_2d else None,
@@ -6285,6 +6286,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                 "dialogue_engine": "Piper TTS" if dialogue_report else None,
                 "dialogue_segment_count": (dialogue_report or {}).get("segment_count", 0),
                 "dialogue_character_profiles": (dialogue_report or {}).get("character_profiles", {}),
+                "dialogue_character_models": (dialogue_report or {}).get("character_models", {}),
                 "music_engine": str(music_result.get("provider") or "local"),
                 "renderer": "FFmpeg",
                 "thumbnail": {
@@ -6343,6 +6345,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             "dialogue": {
                 "segment_count": dialogue_report["segment_count"],
                 "character_profiles": dialogue_report["character_profiles"],
+                "character_models": dialogue_report["character_models"],
                 "emotion_capability": "verified_profile_metadata_only",
                 "identity_verification": "assignment_consistency_only_not_biometric",
                 "mixing": dialogue_report["mixing"],

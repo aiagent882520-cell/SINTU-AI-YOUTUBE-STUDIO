@@ -317,6 +317,7 @@ def mix_dialogue_segments(
             raise VoiceGenerationFailed("Narration audio is missing or unsafe.")
         _validate_audio_file(narration_path, narration_path.suffix.lstrip(".").lower())
     profile_by_character = {}
+    model_by_character = {}
     prepared = []
     total_segment_bytes = 0
     scene_offsets = [0.0]
@@ -350,9 +351,13 @@ def mix_dialogue_segments(
             raise ValueError(f"Dialogue segment {index} is missing verified Piper neural profile provenance.")
         if item.get("identity_verification") != "assignment_consistency_only_not_biometric":
             raise ValueError(f"Dialogue segment {index} has an invalid identity-verification claim.")
+        model_path = Path(str(item.get("model_path") or ""))
+        if model_path.is_symlink() or not model_path.is_file() or model_path.stat().st_size <= 0:
+            raise ValueError(f"Dialogue segment {index} assigned model file is missing or unsafe.")
         previous = profile_by_character.setdefault(character_id, profile_id)
-        if previous != profile_id:
-            raise ValueError(f"Character {character_id!r} was assigned conflicting voice profiles.")
+        previous_model = model_by_character.setdefault(character_id, str(model_path.resolve()))
+        if previous != profile_id or previous_model != str(model_path.resolve()):
+            raise ValueError(f"Character {character_id!r} was assigned conflicting voice profiles or models.")
         requested_emotion = str(item.get("requested_emotion", "neutral")).casefold()
         achieved_emotion = str(item.get("achieved_emotion", "neutral")).casefold()
         supported_emotions = [str(value).casefold() for value in item.get("supports_emotions", [])]
@@ -393,6 +398,9 @@ def mix_dialogue_segments(
             "scene_index": scene_index,
             "character_id": character_id,
             "profile_id": profile_id,
+            "model_path": str(model_path),
+            "engine": item.get("engine"),
+            "quality": item.get("quality"),
             "requested_emotion": item.get("requested_emotion", "neutral"),
             "achieved_emotion": item.get("achieved_emotion", "neutral"),
         })
@@ -456,5 +464,6 @@ def mix_dialogue_segments(
         "segment_count": len(prepared),
         "segments": prepared,
         "character_profiles": profile_by_character,
+        "character_models": model_by_character,
         "mixing": "FFmpeg MP3 160kbps, 48kHz stereo, scene-relative offsets, bounded limiter",
     }
