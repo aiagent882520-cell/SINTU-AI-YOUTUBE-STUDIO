@@ -94,6 +94,7 @@ def test_documentary_scene_uses_commons_photo_and_writes_provenance(tmp_path, mo
         "search_query": "historic Indian fort",
     }
     monkeypatch.setenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", "wikimedia")
+    monkeypatch.delenv("SINTU_IMAGE_GENERATION_MODE", raising=False)
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
     monkeypatch.setattr(image_generator, "image_workflow_status", lambda: {
         "available": False, "workflow_configured": False, "server_reachable": False,
