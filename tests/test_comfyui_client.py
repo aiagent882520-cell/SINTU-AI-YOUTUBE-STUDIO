@@ -444,6 +444,11 @@ def test_bundled_sdxl_cinematic_workflow_loads_without_manual_path(monkeypatch):
     assert reason is None
     assert workflow["1"]["class_type"] == "CheckpointLoaderSimple"
     assert workflow["1"]["inputs"]["ckpt_name"] == "__SINTU_CHECKPOINT__"
+    assert workflow["2"]["class_type"] == "CLIPTextEncodeSDXL"
+    assert workflow["3"]["class_type"] == "CLIPTextEncodeSDXL"
+    assert workflow["2"]["inputs"]["text_g"] == "__SINTU_PROMPT__"
+    assert workflow["2"]["inputs"]["text_l"] == "__SINTU_PROMPT__"
+    assert workflow["2"]["inputs"]["target_width"] == "__SINTU_WIDTH__"
     assert workflow["5"]["class_type"] == "KSampler"
     assert workflow["7"]["class_type"] == "SaveImage"
 
@@ -458,7 +463,7 @@ def test_bundled_workflow_requires_explicit_checkpoint_even_when_models_are_inst
             "CheckpointLoaderSimple": {"input": {"required": {
                 "ckpt_name": ["COMBO", {"options": ["first.safetensors", "second.safetensors"]}]
             }}},
-            "CLIPTextEncode": {}, "EmptyLatentImage": {}, "KSampler": {},
+            "CLIPTextEncodeSDXL": {}, "EmptyLatentImage": {}, "KSampler": {},
             "VAEDecode": {}, "SaveImage": {},
         }).encode()
     monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
@@ -479,7 +484,7 @@ def test_bundled_workflow_accepts_explicit_installed_checkpoint(monkeypatch):
             "CheckpointLoaderSimple": {"input": {"required": {
                 "ckpt_name": ["COMBO", {"options": ["first.safetensors", "second.safetensors"]}]
             }}},
-            "CLIPTextEncode": {}, "EmptyLatentImage": {}, "KSampler": {},
+            "CLIPTextEncodeSDXL": {}, "EmptyLatentImage": {}, "KSampler": {},
             "VAEDecode": {}, "SaveImage": {},
         }).encode()
     monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
@@ -499,7 +504,7 @@ def test_bundled_workflow_reports_missing_checkpoint(monkeypatch):
             "CheckpointLoaderSimple": {"input": {"required": {
                 "ckpt_name": ["COMBO", {"options": []}]
             }}},
-            "CLIPTextEncode": {}, "EmptyLatentImage": {}, "KSampler": {},
+            "CLIPTextEncodeSDXL": {}, "EmptyLatentImage": {}, "KSampler": {},
             "VAEDecode": {}, "SaveImage": {},
         }).encode()
     monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
