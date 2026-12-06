@@ -281,6 +281,7 @@ def test_production_run_analytics_sync_uses_only_its_verified_upload(tmp_path, m
         {"id": rid, "owner_username": owner, "status": "completed"} if rid == run_id and owner == "owner-a" else None
     ))
     monkeypatch.setattr(main, "_youtube_connection", lambda: {"channel_id": "channel-123"})
+    monkeypatch.setattr(main, "validate_publishable_render_binding", lambda run, video_id: True)
     monkeypatch.setattr(main, "_youtube_access_token", lambda: "access-token")
     calls = []
 
@@ -302,13 +303,12 @@ def test_production_run_analytics_sync_uses_only_its_verified_upload(tmp_path, m
 
     monkeypatch.setattr(main, "_youtube_request", fake_youtube_request)
     monkeypatch.setattr(main, "record_youtube_analytics_snapshot", fake_record)
-    payload = main.ProductionYoutubeAnalyticsSyncInput(
-        start_date="2026-11-01", end_date="2026-11-30"
+    result = main.sync_production_run_youtube_analytics(
+        run_id, object(), start_date="2026-11-01", end_date="2026-11-30"
     )
-    result = main.sync_production_run_youtube_analytics(run_id, payload, object())
 
     assert result["source"] == "YouTube Analytics API"
-    assert result["video_id"] == video_id
+    assert result["youtube_video_id"] == video_id
     assert saved == {
         "run_id": run_id, "owner": "owner-a", "video_id": video_id,
         "start": "2026-11-01", "end": "2026-11-30",
@@ -331,11 +331,10 @@ def test_production_run_analytics_sync_rejects_missing_verified_upload(tmp_path,
     monkeypatch.setattr(main, "get_production_run", lambda rid, owner: {
         "id": rid, "owner_username": owner, "status": "completed"
     })
-    payload = main.ProductionYoutubeAnalyticsSyncInput(
-        start_date="2026-11-01", end_date="2026-11-30"
-    )
     try:
-        main.sync_production_run_youtube_analytics(run_id, payload, object())
+        main.sync_production_run_youtube_analytics(
+            run_id, object(), start_date="2026-11-01", end_date="2026-11-30"
+        )
     except HTTPException as exc:
         assert exc.status_code == 409
         assert "completed, verified YouTube upload" in exc.detail
