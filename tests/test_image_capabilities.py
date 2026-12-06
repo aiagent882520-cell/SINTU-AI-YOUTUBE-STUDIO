@@ -201,8 +201,8 @@ def test_image_api_accepts_and_forwards_reproducible_seed(monkeypatch):
     monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
     monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
     captured = {}
-    def fake_generate(prompt, kind, aspect, seed, reference_image_id=None):
-        captured.update(prompt=prompt, kind=kind, aspect=aspect, seed=seed, reference_image_id=reference_image_id)
+    def fake_generate(prompt, kind, aspect, seed):
+        captured.update(prompt=prompt, kind=kind, aspect=aspect, seed=seed)
         return {"image_id": "a" * 32, "provider": "ComfyUI (local AI)"}
     monkeypatch.setattr(main, "generate_image", fake_generate)
 
@@ -218,7 +218,6 @@ def test_image_api_accepts_and_forwards_reproducible_seed(monkeypatch):
         "kind": "scene",
         "aspect": "landscape",
         "seed": 24680,
-        "reference_image_id": None,
     }
 
 
