@@ -121,7 +121,7 @@ def image_status():
     }
 
 
-def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -> dict:
+def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", seed: int | None = None) -> dict:
     status = image_status()
     if kind not in {"scene", "thumbnail"}:
         raise ValueError("Image kind must be scene or thumbnail.")
@@ -137,6 +137,10 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     generation_mode = configured_mode or ("wikimedia" if documentary_source == "wikimedia" else "ai")
     if generation_mode not in {"auto", "ai", "procedural", "wikimedia"}:
         raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**31):
+        raise ValueError("Image seed must be an integer from 0 to 2147483647.")
+    if seed is not None and generation_mode not in {"auto", "ai"}:
+        raise ValueError("Explicit image seeds are supported only by AI image generation.")
     size = {"portrait": "1024x1536", "landscape": "1536x1024", "square": "1024x1024"}[aspect]
     clean_prompt = prompt
     generation_details = None
@@ -168,7 +172,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
                                    " Select SINTU_IMAGE_GENERATION_MODE=procedural or wikimedia only to explicitly use a non-generative source.")
         try:
             raw, generation_details = generate_image_bytes(
-                clean_prompt, width, height, return_metadata=True
+                clean_prompt, width, height, seed=seed, return_metadata=True
             )
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
