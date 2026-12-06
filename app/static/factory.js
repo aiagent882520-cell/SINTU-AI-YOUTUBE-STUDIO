@@ -142,8 +142,8 @@
     start.setUTCDate(start.getUTCDate()-27);
     const date=value=>value.toISOString().slice(0,10);
     try{
-      const result=await api("/api/production/runs/"+encodeURIComponent(id)+"/youtube-analytics/sync",{
-        method:"POST",body:JSON.stringify({start_date:date(start),end_date:date(end)})
+      const result=await api("/api/production/runs/"+encodeURIComponent(id)+"/youtube-analytics/sync?start_date="+encodeURIComponent(date(start))+"&end_date="+encodeURIComponent(date(end)),{
+        method:"POST"
       });
       const metrics=result.snapshot?.metrics||{};
       notice("YouTube Analytics synced · "+(metrics.views??0)+" views · "+date(start)+" to "+date(end));
