@@ -6110,6 +6110,8 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         raise HTTPException(status_code=409, detail=str(exc)) from None
     created_images, created_image_providers = [], []
     audio_id = music_id = None
+    dialogue_report = None
+    dialogue_audio_path = None
     render_output_path = render_manifest_file = delivery_package_file = thumbnail_path = None
     documentary_qa_file = None
     package_verified = False
@@ -6130,13 +6132,13 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         voice_result = generate_voiceover(narration)
         audio_id = voice_result["audio_id"]
         audio_path = AUDIO_DIR / voice_result["filename"]
-        dialogue_report = None
         if payload.dialogue_segments:
             audio_path, dialogue_report = _synthesize_character_dialogue(
                 payload.characters, payload.dialogue_segments, payload.voice_overrides,
                 [float(payload.seconds_per_scene)] * len(scene_prompts),
                 narration_path=audio_path,
             )
+            dialogue_audio_path = audio_path
         music_result = generate_music(
             "Original instrumental background score; no vocals; cinematic documentary ambience",
             max(5, min(360, len(scene_prompts) * payload.seconds_per_scene)),
@@ -6392,6 +6394,25 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                 if audio_id:
                     for suffix in (".wav", ".mp3"):
                         (AUDIO_DIR / f"{audio_id}{suffix}").unlink(missing_ok=True)
+                if dialogue_audio_path is not None:
+                    try:
+                        if (dialogue_audio_path != AUDIO_DIR / f"{audio_id}.wav"
+                                and dialogue_audio_path != AUDIO_DIR / f"{audio_id}.mp3"
+                                and not Path(dialogue_audio_path).is_symlink()
+                                and Path(dialogue_audio_path).is_file()
+                                and Path(dialogue_audio_path).resolve().is_relative_to(AUDIO_DIR.resolve())):
+                            Path(dialogue_audio_path).unlink()
+                    except OSError:
+                        pass
+                if dialogue_report:
+                    for segment in dialogue_report.get("segments", []):
+                        try:
+                            segment_path = Path(segment["path"])
+                            if (not segment_path.is_symlink() and segment_path.is_file()
+                                    and segment_path.resolve().is_relative_to(AUDIO_DIR.resolve())):
+                                segment_path.unlink()
+                        except (KeyError, OSError, TypeError):
+                            pass
                 if music_id:
                     for path in MUSIC_DIR.glob(music_id + ".*"):
                         if not path.is_symlink():
