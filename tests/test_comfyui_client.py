@@ -779,3 +779,37 @@ def test_comfyui_reference_upload_uses_private_input_multipart(monkeypatch):
     assert b'name="image"' in captured["body"]
     assert b'name="type"' in captured["body"] and b"input" in captured["body"]
     assert b"jpeg-data" in captured["body"]
+
+
+def test_reference_workflow_must_declare_reference_image_placeholder(tmp_path):
+    workflow = tmp_path / "reference.json"
+    data = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "not-a-reference"}},
+        "2": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}},
+    }
+    workflow.write_text(json.dumps(data), encoding="utf-8")
+    loaded, valid, reason = comfyui_client._load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH", ("__SINTU_REFERENCE_IMAGE__",)
+    )
+    assert loaded is None
+    assert valid is False
+    assert "__SINTU_REFERENCE_IMAGE__" in reason
+
+
+def test_reference_upload_rejects_comfyui_subfolder_paths(monkeypatch):
+    import pytest
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit=-1):
+            return b'{"name":"reference.jpg","subfolder":"../outside","type":"input"}'
+
+    monkeypatch.setattr(
+        comfyui_client.urllib.request, "urlopen",
+        lambda *args, **kwargs: FakeResponse(),
+    )
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="invalid reference-image upload path"):
+        comfyui_client._upload_reference_image("http://127.0.0.1:8188", b"jpeg-data")
