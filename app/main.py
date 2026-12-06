@@ -53,7 +53,8 @@ from . import principal_ai_council, principal_knowledge_graph
 from . import access_control
 from .video_renderer import render_storyboard, render_ai_clips, render_mixed_timeline, verify_publishable_mp4, create_video_frame_thumbnail, RendererUnavailable, RenderFailed, OUTPUT_DIR
 from .format_rendering import all_format_render_profiles, format_render_profile
-from .voice_generator import generate_voiceover, voice_status, VoiceUnavailable, VoiceGenerationFailed, AUDIO_DIR
+from .voice_generator import generate_voiceover, mix_dialogue_segments, voice_status, VoiceUnavailable, VoiceGenerationFailed, AUDIO_DIR
+from .voice_director import assign_character_voices, VoiceAssignmentError
 from .image_generator import generate_image, image_status, ImageUnavailable, ImageGenerationFailed, IMAGE_DIR
 from .music_generator import generate_music, music_status, MusicUnavailable, MusicGenerationFailed
 from .video_generator import generate_video, video_status, VideoUnavailable, VideoGenerationFailed, AI_VIDEO_DIR
@@ -5689,10 +5690,31 @@ class ProductionRenderInput(RenderInput):
     format_id: str = Field(min_length=1, max_length=80)
 
 
+class ProductionCharacterInput(BaseModel):
+    character_id: str = Field(min_length=1, max_length=80)
+    age_group: str = Field(min_length=1, max_length=20)
+    gender: str = Field(min_length=1, max_length=20)
+    role: str = Field(min_length=1, max_length=120)
+    emotion: str = Field(default="neutral", max_length=20)
+    voice_profile_id: str | None = Field(default=None, max_length=80)
+
+
+class ProductionDialogueInput(BaseModel):
+    character_id: str = Field(min_length=1, max_length=80)
+    scene_index: int = Field(ge=0, le=24)
+    text: str = Field(min_length=1, max_length=4000)
+    start_seconds: float = Field(default=0, ge=0, le=600)
+    volume: float = Field(default=1.0, gt=0, le=1)
+    emotion: str = Field(default="neutral", max_length=20)
+
+
 class ProductionMediaInput(BaseModel):
     # Empty means use the approved AI Video Generator / storyboard deliverable.
     scene_prompts: list[str] = Field(default_factory=list, max_length=25)
     narration: str | None = Field(default=None, max_length=4000)
+    characters: list[ProductionCharacterInput] = Field(default_factory=list, max_length=100)
+    dialogue_segments: list[ProductionDialogueInput] = Field(default_factory=list, max_length=200)
+    voice_overrides: dict[str, str] = Field(default_factory=dict)
     subtitles: list[str] = Field(default_factory=list, max_length=25)
     burn_subtitles: bool = True
     sound_effects_enabled: bool = True
@@ -5932,13 +5954,58 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                 created_image_providers.append(provider)
         voice_result = generate_voiceover(narration)
         audio_id = voice_result["audio_id"]
+        audio_path = AUDIO_DIR / voice_result["filename"]
+        dialogue_report = None
+        if payload.dialogue_segments:
+            if not payload.characters:
+                raise ValueError("Character metadata is required when dialogue segments are supplied.")
+            character_records = [item.model_dump() if hasattr(item, "model_dump") else item.dict()
+                                 for item in payload.characters]
+            dialogue_records = [item.model_dump() if hasattr(item, "model_dump") else item.dict()
+                                for item in payload.dialogue_segments]
+            if any(item["scene_index"] >= len(scene_prompts) for item in dialogue_records):
+                raise ValueError("Dialogue scene_index must refer to an existing scene (zero-based).")
+            used_character_ids = {item["character_id"] for item in dialogue_records}
+            selected_characters = [item for item in character_records if item["character_id"] in used_character_ids]
+            if len(selected_characters) != len(used_character_ids):
+                raise ValueError("Every dialogue segment must reference a supplied character.")
+            assignments = assign_character_voices(selected_characters, overrides=payload.voice_overrides)
+            generated_segments = []
+            for segment in dialogue_records:
+                assignment = assignments["assignments"][segment["character_id"]]
+                requested_emotion = str(segment.get("emotion") or assignment["requested_emotion"]).strip().casefold()
+                if requested_emotion not in {"happy", "sad", "angry", "fearful", "curious", "surprised",
+                                             "calm", "hopeful", "serious", "whispering", "neutral"}:
+                    raise ValueError("Dialogue segment requested an unsupported emotion label.")
+                emotion_supported = requested_emotion in assignment.get("supports_emotions", [])
+                speaker = assignment["gender"]
+                segment_voice = generate_voiceover(segment["text"], speaker)
+                if segment_voice.get("voice") != "Piper TTS" or Path(str(assignment["model_path"])).name != segment_voice.get("model"):
+                    (AUDIO_DIR / segment_voice["filename"]).unlink(missing_ok=True)
+                    raise VoiceUnavailable(
+                        f"Character {segment['character_id']} requires the assigned verified Piper profile; "
+                        "synthetic or substituted voice output is not accepted."
+                    )
+                generated_segments.append({
+                    **assignment,
+                    "scene_index": segment["scene_index"],
+                    "start_seconds": segment["start_seconds"],
+                    "volume": segment["volume"],
+                    "audio_path": str(AUDIO_DIR / segment_voice["filename"]),
+                    "requested_emotion": requested_emotion,
+                    "achieved_emotion": requested_emotion if emotion_supported else "neutral",
+                    "emotion_supported": emotion_supported,
+                })
+            dialogue_report = mix_dialogue_segments(
+                audio_path, generated_segments, [payload.seconds_per_scene] * len(scene_prompts)
+            )
+            audio_path = dialogue_report["path"]
         music_result = generate_music(
             "Original instrumental background score; no vocals; cinematic documentary ambience",
             max(5, min(360, len(scene_prompts) * payload.seconds_per_scene)),
         )
         music_id = music_result["music_id"]
         image_paths = [IMAGE_DIR / f"{image_id}.jpg" for image_id in created_images]
-        audio_path = AUDIO_DIR / voice_result["filename"]
         music_matches = list(MUSIC_DIR.glob(music_id + ".*"))
         if (not use_procedural_2d and not all(path.is_file() for path in image_paths)) or not audio_path.is_file() or not music_matches:
             raise RenderFailed("A generated media asset is missing; final render was stopped.")
@@ -6015,7 +6082,9 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                 format_id=run["format_id"],
                 topic=run.get("topic", ""),
                 output_path=render_output_path,
-                asset_paths=[*image_paths, audio_path, music_matches[0], thumbnail_path,
+                asset_paths=[*image_paths, AUDIO_DIR / voice_result["filename"], audio_path,
+                             *([Path(item["audio_path"]) for item in (dialogue_report or {}).get("segments", [])]),
+                             music_matches[0], thumbnail_path,
                              *([Path(documentary_qa_report["report_path"])] if documentary_qa_report else [])],
                 settings={
                     "resolution": resolution,
@@ -6023,6 +6092,9 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                     "quality": payload.quality,
                     "seconds_per_scene": payload.seconds_per_scene,
                     "scene_count": len(scene_prompts),
+                    "dialogue_segment_count": (dialogue_report or {}).get("segment_count", 0),
+                    "dialogue_character_profiles": (dialogue_report or {}).get("character_profiles", {}),
+                    "dialogue_identity_verification": "assignment_consistency_only_not_biometric" if dialogue_report else None,
                     "subtitles_burned_in": bool(subtitle_lines),
                     "animation_report": animation_report if use_procedural_2d else None,
                     "research_evidence_sha256": research_record["sha256"] if research_record else None,
@@ -6033,6 +6105,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                     "image_providers_by_scene": list(created_image_providers),
                     "animation": animation_report["engine"] if animation_report else None,
                     "voice": str(voice_result.get("provider") or "local"),
+                    "dialogue": "Piper TTS" if dialogue_report else None,
                     "music": str(music_result.get("provider") or "local"),
                     "renderer": "FFmpeg",
                     "thumbnail": "FFmpeg verified MP4 representative frame",
@@ -6063,6 +6136,9 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                 "image_engine": created_image_providers[0] if created_image_providers else "SINTU Scene-aware 2D Animation",
                 "image_providers_by_scene": list(created_image_providers),
                 "voice_engine": str(voice_result.get("provider") or "local"),
+                "dialogue_engine": "Piper TTS" if dialogue_report else None,
+                "dialogue_segment_count": (dialogue_report or {}).get("segment_count", 0),
+                "dialogue_character_profiles": (dialogue_report or {}).get("character_profiles", {}),
                 "music_engine": str(music_result.get("provider") or "local"),
                 "renderer": "FFmpeg",
                 "thumbnail": {
@@ -6118,6 +6194,13 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         return {
             "run_id": run_id, "status": updated["status"],
             "generated_images": created_images, "voiceover": voice_result,
+            "dialogue": {
+                "segment_count": dialogue_report["segment_count"],
+                "character_profiles": dialogue_report["character_profiles"],
+                "emotion_capability": "verified_profile_metadata_only",
+                "identity_verification": "assignment_consistency_only_not_biometric",
+                "mixing": dialogue_report["mixing"],
+            } if dialogue_report else None,
             "background_music": music_result, "subtitles": caption_lines,
             "captions_burned_in": bool(subtitle_lines),
             "delivery_package": package_summary,
@@ -6130,6 +6213,8 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             } if research_record else None),
             "detail": "Local MP4 and SHA-256-verified production delivery ZIP generated. YouTube publishing still requires separate human approval.",
         }
+    except VoiceAssignmentError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
     except (ImageUnavailable, VoiceUnavailable, MusicUnavailable, RendererUnavailable, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except (ImageGenerationFailed, VoiceGenerationFailed, MusicGenerationFailed, RenderFailed) as exc:
