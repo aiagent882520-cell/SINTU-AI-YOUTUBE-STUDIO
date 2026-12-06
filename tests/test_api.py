@@ -4742,3 +4742,21 @@ def test_production_run_youtube_analytics_sync_enforces_lifecycle_and_date_range
     )
     assert oversized_range.status_code == 422
     assert "365 days" in oversized_range.json()["detail"]
+
+
+
+def test_image_api_fails_closed_instead_of_using_procedural_art_by_default(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.delenv("SINTU_IMAGE_GENERATION_MODE", raising=False)
+    monkeypatch.delenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", raising=False)
+    monkeypatch.setattr(image_generator, "image_workflow_status", lambda: {
+        "available": False, "workflow_configured": False,
+        "server_reachable": False, "workflow_valid": False,
+        "nodes_verified": False, "missing_nodes": [],
+        "missing_models": [], "reason": "ComfyUI is not configured",
+    })
+
+    response = client.post("/api/images", json={"prompt": "Photorealistic cinematic scene"})
+
+    assert response.status_code == 503
+    assert "AI image generation is required" in response.json()["detail"]
