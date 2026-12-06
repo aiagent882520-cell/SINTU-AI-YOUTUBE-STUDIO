@@ -166,7 +166,7 @@ def test_ai_image_generation_persists_checkpoint_seed_and_workflow_provenance(tm
         "access_token_configured": False, "model": "unused",
     })
 
-    def generated_image(prompt, width, height, *, return_metadata=False):
+    def generated_image(prompt, width, height, *, seed=None, return_metadata=False):
         buffer = BytesIO()
         Image.new("RGB", (width, height), (48, 80, 112)).save(buffer, format="PNG")
         provenance = {
@@ -179,11 +179,13 @@ def test_ai_image_generation_persists_checkpoint_seed_and_workflow_provenance(tm
             "negative_prompt": "text, watermark, low quality",
         }
         assert return_metadata is True
+        assert seed == 24680
+        provenance["seed"] = seed
         return buffer.getvalue(), provenance
 
     monkeypatch.setattr(image_generator, "generate_image_bytes", generated_image)
 
-    result = image_generator.generate_image("Photorealistic cinematic fort", "scene", "landscape")
+    result = image_generator.generate_image("Photorealistic cinematic fort", "scene", "landscape", seed=24680)
     sidecar = tmp_path / f"{result['image_id']}.source.json"
     metadata = json.loads(sidecar.read_text(encoding="utf-8"))
 
@@ -193,3 +195,27 @@ def test_ai_image_generation_persists_checkpoint_seed_and_workflow_provenance(tm
     assert metadata["generation"]["seed"] == 123456789
     assert metadata["generation"]["prompt_id"] == "job-123"
     assert metadata["generation"]["checkpoint_family_verification"] == "unknown"
+
+
+def test_image_api_accepts_and_forwards_reproducible_seed(monkeypatch):
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
+    captured = {}
+    def fake_generate(prompt, kind, aspect, seed):
+        captured.update(prompt=prompt, kind=kind, aspect=aspect, seed=seed)
+        return {"image_id": "a" * 32, "provider": "ComfyUI (local AI)"}
+    monkeypatch.setattr(main, "generate_image", fake_generate)
+
+    response = TestClient(main.app).post(
+        "/api/images",
+        json={"prompt": "Cinematic fort at dawn", "kind": "scene",
+              "aspect": "landscape", "seed": 24680},
+    )
+
+    assert response.status_code == 200
+    assert captured == {
+        "prompt": "Cinematic fort at dawn",
+        "kind": "scene",
+        "aspect": "landscape",
+        "seed": 24680,
+    }
