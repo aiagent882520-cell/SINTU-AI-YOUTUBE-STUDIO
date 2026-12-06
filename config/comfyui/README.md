@@ -4,7 +4,10 @@ The bundled SDXL image API workflow is
 `config/comfyui/sdxl_image_api.json`. It uses the SDXL-specific `CLIPTextEncodeSDXL` nodes for positive and negative
 conditioning and requires an explicitly selected installed checkpoint through
 `COMFYUI_IMAGE_CHECKPOINT`. The setup script pins
-`sd_xl_base_1.0.safetensors`; model weights are not included.
+`sd_xl_base_1.0.safetensors`; model weights are not included. ComfyUI's installed-model list confirms only the filename, not the
+checkpoint architecture. Do not treat that name as proof of SDXL: verify the
+checkpoint's trusted source/metadata and complete a real inference with this
+graph before production use. CI and readiness probes do not prove inference.
 
 Place custom ComfyUI **API-format** workflow exports here only when deliberately
 overriding the bundled workflow. The video graph is model/node specific; SINTU
