@@ -46,7 +46,7 @@ def _has_excessive_json_nesting(payload, max_depth=64):
 def _load_api_workflow(env_name, required_placeholders=None):
     configured = os.getenv(env_name, "").strip()
     if not configured and env_name == "COMFYUI_IMAGE_WORKFLOW_PATH":
-        path = Path(__file__).resolve().parent.parent / "workflows" / "comfyui" / "sd15_image_api.json"
+        path = Path(__file__).resolve().parent.parent / "config" / "comfyui" / "sdxl_image_api.json"
         configured = str(path)
     elif not configured:
         return None, False, "API workflow file path is not configured."
