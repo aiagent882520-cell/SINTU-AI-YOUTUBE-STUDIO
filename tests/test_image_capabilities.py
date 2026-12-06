@@ -310,3 +310,42 @@ def test_image_api_rejects_malformed_reference_image_id(monkeypatch):
         json={"prompt": "Cinematic scene", "reference_image_id": "../../private.jpg"},
     )
     assert response.status_code == 422
+
+
+def test_image_generation_passes_managed_reference_to_comfyui_and_records_it(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "ai")
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    monkeypatch.setattr(image_generator, "image_status", lambda: {
+        "comfyui_available": True, "local_available": True,
+        "enabled_by_admin": False, "provider_configured": False,
+        "access_token_configured": False, "model": "unused",
+    })
+    reference_id = "7" * 32
+    reference_buffer = BytesIO()
+    Image.new("RGB", (128, 128), (20, 40, 60)).save(reference_buffer, format="JPEG")
+    (tmp_path / f"{reference_id}.jpg").write_bytes(reference_buffer.getvalue())
+    captured = {}
+
+    def generated_image(prompt, width, height, *, seed=None, return_metadata=False,
+                        reference_image=None):
+        captured["reference_image"] = reference_image
+        output = BytesIO()
+        Image.new("RGB", (width, height), (80, 90, 100)).save(output, format="PNG")
+        return output.getvalue(), {
+            "engine": "ComfyUI", "workflow": "custom", "checkpoint": "test.safetensors",
+            "checkpoint_family_verification": "unknown", "seed": 123,
+            "prompt_id": "reference-job", "negative_prompt": "low quality",
+            "reference_image": True,
+        }
+
+    monkeypatch.setattr(image_generator, "generate_image_bytes", generated_image)
+    result = image_generator.generate_image(
+        "Same character in a new cinematic scene", "scene", "landscape",
+        reference_image_id=reference_id,
+    )
+    assert captured["reference_image"] == reference_buffer.getvalue()
+    metadata = json.loads((tmp_path / f"{result['image_id']}.source.json").read_text())
+    assert metadata["reference_image_id"] == reference_id
+    assert metadata["generation"]["reference_image"] is True
