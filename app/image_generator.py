@@ -89,15 +89,17 @@ def image_status():
     comfy = image_workflow_status()
     # Keep AI availability distinct from the always-available illustration fallback.
     ai_available = bool(comfy["available"])
-    local_available = True  # Offline procedural illustration only; not generative AI.
+    local_available = True  # Procedural illustration capability; not proof of AI readiness.
     documentary_source = os.getenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", "").strip().lower()
     commons_enabled = documentary_source == "wikimedia"
+    paid_available = bool(enabled and configured and token_configured)
     engine = ("ComfyUI (local generative AI)" if comfy["available"] else
               "Wikimedia Commons (licensed real photographs)" if commons_enabled else
               "AI image engine not ready (procedural illustration is opt-in)")
     return {
-        "available": local_available or (enabled and configured and token_configured),
+        "available": bool(ai_available or commons_enabled or paid_available),
         "local_available": local_available,
+        "procedural_available": local_available,
         "ai_available": ai_available,
         "ai_engine": "ComfyUI (local generative AI)" if ai_available else None,
         "local_engine": engine,
@@ -105,12 +107,14 @@ def image_status():
         "procedural_fallback_available": True,
         "default_generation_mode": "ai",
         "production_image_ready": ai_available,
+        "commons_enabled": commons_enabled,
+        "paid_available": paid_available,
         "local_workflow_configured": comfy["workflow_configured"],
         "local_diagnostics": {key: comfy.get(key) for key in ("server_reachable", "workflow_valid", "nodes_verified", "missing_nodes", "missing_models", "selected_checkpoint", "reason")},
         "enabled_by_admin": enabled,
         "provider_configured": configured,
         "access_token_configured": token_configured,
-        "provider": "ComfyUI local AI / SINTU Procedural Art offline / optional OpenAI",
+        "provider": "ComfyUI local AI / explicitly selected Wikimedia Commons photos / opt-in procedural illustration / optional OpenAI",
         "model": os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1"),
         "formats": ["jpeg"],
         "notice": "Production image generation defaults to real local generative AI. Procedural art is available only when explicitly selected for offline tests or illustration workflows. AI readiness requires a verified ComfyUI workflow and installed model. Paid image generation remains locked until revenue and explicit approval.",
