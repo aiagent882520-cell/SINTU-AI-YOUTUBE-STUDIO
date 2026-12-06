@@ -278,16 +278,16 @@ def _validate_generation_request(prompt, width, height, timeout_seconds, *, fram
 def generate_image_bytes(prompt, width, height, timeout_seconds=240, *, seed=None, return_metadata=False):
     """Generate an image; optionally return execution provenance with the bytes."""
     _validate_generation_request(prompt, width, height, timeout_seconds)
+    if seed is None:
+        seed = secrets.randbelow(2**31 - 1)
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**31:
+        raise ComfyUIUnavailable("Image seed must be an integer from 0 to 2147483647.")
     status = image_workflow_status()
     if not status["available"]:
         raise ComfyUIUnavailable("Free ComfyUI image workflow is not configured. Set COMFYUI_IMAGE_WORKFLOW_PATH to an API-format workflow JSON.")
     workflow, valid, reason = _load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
     if not valid:
         raise ComfyUIUnavailable(reason or "ComfyUI image workflow is invalid.")
-    if seed is None:
-        seed = secrets.randbelow(2**31 - 1)
-    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**31:
-        raise ComfyUIUnavailable("Image seed must be an integer from 0 to 2147483647.")
     checkpoint = status.get("selected_checkpoint")
     workflow = _replace_placeholders(workflow, prompt,
         "text, watermark, low quality, distorted, malformed, extra limbs",
