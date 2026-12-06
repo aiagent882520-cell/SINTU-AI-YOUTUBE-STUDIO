@@ -153,3 +153,43 @@ def test_procedural_capability_does_not_claim_production_ai_readiness(monkeypatc
     assert status["ai_available"] is False
     assert status["production_image_ready"] is False
     assert status["available"] is False
+
+
+def test_ai_image_generation_persists_checkpoint_seed_and_workflow_provenance(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "ai")
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    monkeypatch.setattr(image_generator, "image_status", lambda: {
+        "comfyui_available": True, "local_available": True,
+        "enabled_by_admin": False, "provider_configured": False,
+        "access_token_configured": False, "model": "unused",
+    })
+
+    def generated_image(prompt, width, height, *, return_metadata=False):
+        buffer = BytesIO()
+        Image.new("RGB", (width, height), (48, 80, 112)).save(buffer, format="PNG")
+        provenance = {
+            "engine": "ComfyUI",
+            "workflow": "config/comfyui/sdxl_image_api.json",
+            "checkpoint": "chosen-model.safetensors",
+            "checkpoint_family_verification": "unknown",
+            "seed": 123456789,
+            "prompt_id": "job-123",
+            "negative_prompt": "text, watermark, low quality",
+        }
+        assert return_metadata is True
+        return buffer.getvalue(), provenance
+
+    monkeypatch.setattr(image_generator, "generate_image_bytes", generated_image)
+
+    result = image_generator.generate_image("Photorealistic cinematic fort", "scene", "landscape")
+    sidecar = tmp_path / f"{result['image_id']}.source.json"
+    metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+
+    assert metadata["prompt"] == "Photorealistic cinematic fort"
+    assert metadata["provider"] == "ComfyUI (local AI)"
+    assert metadata["generation"]["checkpoint"] == "chosen-model.safetensors"
+    assert metadata["generation"]["seed"] == 123456789
+    assert metadata["generation"]["prompt_id"] == "job-123"
+    assert metadata["generation"]["checkpoint_family_verification"] == "unknown"
