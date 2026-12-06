@@ -5277,6 +5277,10 @@ def render_video(payload: RenderInput, request: Request):
                 "identity_verification": "assignment_consistency_only_not_biometric",
             }
         return rendered
+    except (VoiceUnavailable, VoiceAssignmentError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except VoiceGenerationFailed as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
     except RendererUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except RenderFailed as exc:
