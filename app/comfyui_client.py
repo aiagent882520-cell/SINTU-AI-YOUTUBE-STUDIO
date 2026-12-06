@@ -186,10 +186,13 @@ def _select_image_checkpoint(workflow, object_info, missing_models):
             sections = info.get("input", {}) if isinstance(info, dict) else {}
             definition = (sections.get("required", {}) or {}).get(input_name, [])
             choices = definition[1].get("options", []) if isinstance(definition, list) and len(definition) > 1 and isinstance(definition[1], dict) else []
-            selected = configured or (choices[0] if isinstance(choices, list) and choices else "")
+            # Never silently select the first installed model: model ordering is
+            # arbitrary and may choose an unsuitable SD 1.5/SDXL checkpoint.
+            selected = configured
             if not selected:
                 missing_models.append({"node_id": str(node_id), "node_type": "CheckpointLoaderSimple",
-                                       "input": input_name, "configured": "No installed checkpoint found"})
+                                       "input": input_name,
+                                       "configured": "Set COMFYUI_IMAGE_CHECKPOINT to an exact installed checkpoint"})
                 return None
             inputs[input_name] = selected
             if isinstance(choices, list) and selected not in choices:
