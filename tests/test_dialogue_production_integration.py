@@ -83,8 +83,10 @@ def test_mixed_timeline_dialogue_offsets_use_trimmed_clip_duration(monkeypatch, 
     monkeypatch.setattr(main.subprocess, "run", lambda *a, **k: SimpleNamespace(
         returncode=0, stdout="8.0", stderr=""
     ))
+    clip_path = tmp_path / "clip.mp4"
+    clip_path.write_bytes(b"test-video-placeholder")
     items = [
         {"kind": "image", "duration": 3, "path": tmp_path / "still.jpg"},
-        {"kind": "video", "path": tmp_path / "clip.mp4", "trim_start": 1.0, "trim_end": 5.0},
+        {"kind": "video", "path": clip_path, "trim_start": 1.0, "trim_end": 5.0},
     ]
     assert main._probe_render_scene_durations([], timeline_items=items) == [3.0, 4.0]

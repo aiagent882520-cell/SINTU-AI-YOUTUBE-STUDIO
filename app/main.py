@@ -4981,14 +4981,17 @@ def _probe_render_scene_durations(paths, *, default_duration=None, timeline_item
                 continue
             if not ffprobe:
                 raise RendererUnavailable("FFprobe is required to align dialogue to trimmed video clips.")
-            probe = subprocess.run(
-                [ffprobe, "-v", "error", "-show_entries", "format=duration",
-                 "-of", "default=noprint_wrappers=1:nokey=1", str(item["path"])],
-                capture_output=True, text=True, timeout=30, check=False,
-            )
             path = Path(item["path"])
             if path.is_symlink() or not path.is_file():
                 raise RenderFailed("Timeline video source is missing or unsafe for dialogue alignment.")
+            try:
+                probe = subprocess.run(
+                    [ffprobe, "-v", "error", "-show_entries", "format=duration",
+                     "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+                    capture_output=True, text=True, timeout=30, check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                raise RenderFailed("Video duration probe failed or timed out during dialogue alignment.") from None
             if probe.returncode != 0:
                 raise RenderFailed("Video duration could not be read for dialogue alignment.")
             try:
@@ -5014,11 +5017,14 @@ def _probe_render_scene_durations(paths, *, default_duration=None, timeline_item
             path = Path(path)
             if path.is_symlink() or not path.is_file():
                 raise RenderFailed("Source video is missing or unsafe for dialogue alignment.")
-            probe = subprocess.run(
-                [ffprobe, "-v", "error", "-show_entries", "format=duration",
-                 "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-                capture_output=True, text=True, timeout=30, check=False,
-            )
+            try:
+                probe = subprocess.run(
+                    [ffprobe, "-v", "error", "-show_entries", "format=duration",
+                     "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+                    capture_output=True, text=True, timeout=30, check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                raise RenderFailed("Source video duration probe failed or timed out during dialogue alignment.") from None
             if probe.returncode != 0:
                 raise RenderFailed("Source video duration could not be read for dialogue alignment.")
             try:
