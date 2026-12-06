@@ -131,6 +131,7 @@ def image_status():
         "local_available": local_available,
         "procedural_available": local_available,
         "ai_available": ai_available,
+        "reference_image_supported": bool(comfy.get("reference_image_supported", False)),
         "ai_engine": "ComfyUI (local generative AI)" if ai_available else None,
         "local_engine": engine,
         "comfyui_available": comfy["available"],
