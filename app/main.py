@@ -6205,7 +6205,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                 topic=run.get("topic", ""),
                 output_path=render_output_path,
                 asset_paths=[*image_paths, AUDIO_DIR / voice_result["filename"], audio_path,
-                             *([Path(item["audio_path"]) for item in (dialogue_report or {}).get("segments", [])]),
+                             *([Path(item["path"]) for item in (dialogue_report or {}).get("segments", [])]),
                              music_matches[0], thumbnail_path,
                              *([Path(documentary_qa_report["report_path"])] if documentary_qa_report else [])],
                 settings={
