@@ -742,3 +742,40 @@ def test_comfyui_generation_rejects_invalid_seed_before_server_probe(monkeypatch
     for seed in (True, -1, 2**31, "123"):
         with pytest.raises(comfyui_client.ComfyUIUnavailable, match="seed"):
             comfyui_client.generate_image_bytes("A documentary scene", 768, 1360, seed=seed)
+
+
+def test_comfyui_reference_placeholder_is_replaced_with_uploaded_name():
+    workflow = {"1": {"inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}}}
+    result = comfyui_client._replace_placeholders(
+        workflow, "prompt", "negative", 768, 1360, 123, "model.safetensors",
+        "sintu-reference-abc.jpg",
+    )
+    assert result["1"]["inputs"]["image"] == "sintu-reference-abc.jpg"
+
+
+def test_comfyui_reference_upload_uses_private_input_multipart(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit=-1):
+            return b'{"name":"sintu-reference-test.jpg","subfolder":"","type":"input"}'
+
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["content_type"] = request.headers["Content-type"]
+        captured["body"] = request.data
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fake_urlopen)
+    uploaded = comfyui_client._upload_reference_image("http://127.0.0.1:8188", b"jpeg-data")
+    assert uploaded == "sintu-reference-test.jpg"
+    assert captured["url"].endswith("/upload/image")
+    assert captured["content_type"].startswith("multipart/form-data; boundary=")
+    assert b'name="image"' in captured["body"]
+    assert b'name="type"' in captured["body"] and b"input" in captured["body"]
+    assert b"jpeg-data" in captured["body"]
