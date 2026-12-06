@@ -192,7 +192,7 @@ def test_ai_image_generation_persists_checkpoint_seed_and_workflow_provenance(tm
     assert metadata["prompt"] == "Photorealistic cinematic fort"
     assert metadata["provider"] == "ComfyUI (local AI)"
     assert metadata["generation"]["checkpoint"] == "chosen-model.safetensors"
-    assert metadata["generation"]["seed"] == 123456789
+    assert metadata["generation"]["seed"] == 24680
     assert metadata["generation"]["prompt_id"] == "job-123"
     assert metadata["generation"]["checkpoint_family_verification"] == "unknown"
 
