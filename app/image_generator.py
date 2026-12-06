@@ -144,24 +144,13 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     if kind == "thumbnail" and aspect != "landscape":
         raise ValueError("YouTube thumbnails must use landscape aspect ratio.")
     width, height = {"portrait": (768, 1360), "landscape": (1360, 768), "square": (1024, 1024)}[aspect]
-    if generation_mode in {"ai", "auto"} and not status.get("comfyui_available", False):
-        reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure and start the local ComfyUI image workflow with a verified checkpoint."
-        raise ImageUnavailable("AI image generation is required, but ComfyUI is not ready: " + reason +
-                               " Select SINTU_IMAGE_GENERATION_MODE=procedural only for an explicit offline illustration/test run.")
-    if generation_mode in {"ai", "auto"} and status.get("comfyui_available", False):
+    if generation_mode == "procedural":
         try:
-            raw = generate_image_bytes(clean_prompt, width, height)
-            provider = "ComfyUI (local AI)"
-            notice = "Locally generated AI image. Review model license and likeness rights before publishing."
-        except ComfyUIUnavailable as exc:
-            raise ImageUnavailable(str(exc)) from None
-    elif status.get("comfyui_available", False):
-        try:
-            raw = generate_image_bytes(clean_prompt, width, height)
-            provider = "ComfyUI (local AI)"
-            notice = "Locally generated AI image. Review model license and likeness rights before publishing."
-        except ComfyUIUnavailable as exc:
-            raise ImageUnavailable(str(exc)) from None
+            raw = generate_procedural_scene_bytes(clean_prompt, width, height)
+            provider = "SINTU Procedural Art (offline)"
+            notice = "Original procedural illustration; not a generative-AI image. No network, account, model download or paid API required."
+        except (ValueError, OSError) as exc:
+            raise ImageGenerationFailed(str(exc)) from None
     elif generation_mode == "wikimedia":
         try:
             raw, provenance = fetch_documentary_image(prompt)
@@ -171,37 +160,17 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
             raise ImageUnavailable(str(exc)) from None
         except (ValueError, OSError) as exc:
             raise ImageGenerationFailed(str(exc)) from None
-    elif status["local_available"] and generation_mode in {"auto", "procedural"}:
-        try:
-            raw = generate_procedural_scene_bytes(clean_prompt, width, height)
-            provider = "SINTU Procedural Art (offline)"
-            notice = "Original procedural illustration; not a generative-AI image. No network, account, model download or paid API required."
-        except (ValueError, OSError) as exc:
-            raise ImageGenerationFailed(str(exc)) from None
     else:
-        if generation_mode == "ai":
-            raise ImageUnavailable("Local generative AI is not ready. Start ComfyUI and configure its SDXL checkpoint; procedural fallback is disabled in AI-only mode.")
-        if not status["enabled_by_admin"]:
-            raise ImageUnavailable("Free image generation is unavailable and paid generation remains locked.")
-        if not status["provider_configured"] or not status["access_token_configured"]:
-            raise ImageUnavailable("Optional paid image provider credentials are not configured.")
+        if not status.get("comfyui_available", False):
+            reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure and start the local ComfyUI SDXL workflow with an installed checkpoint."
+            raise ImageUnavailable("AI image generation is required, but ComfyUI is not ready: " + reason +
+                                   " Select SINTU_IMAGE_GENERATION_MODE=procedural or wikimedia only to explicitly use a non-generative source.")
         try:
-            from openai import OpenAI
-            client = OpenAI(api_key=os.environ["OPENAI_API_KEY"], timeout=120.0, max_retries=1)
-            response = client.images.generate(model=status["model"], prompt=clean_prompt,
-                size=size, quality="medium", output_format="png")
-            encoded = response.data[0].b64_json
-            if not encoded:
-                raise ImageGenerationFailed("Image provider returned no image data.")
-            raw = base64.b64decode(encoded, validate=True)
-            provider = status["model"]
-            notice = "AI-generated image. Check facts, likeness rights, and platform thumbnail policies before publishing."
-        except (ImageUnavailable, ImageGenerationFailed, ValueError):
-            raise
-        except (UnidentifiedImageError, OSError, base64.binascii.Error):
-            raise ImageGenerationFailed("Image provider returned invalid image data.") from None
-        except Exception as exc:
-            raise ImageGenerationFailed(f"Image generation failed ({type(exc).__name__}). Check API quota and model access.") from None
+            raw = generate_image_bytes(clean_prompt, width, height)
+            provider = "ComfyUI (local AI)"
+            notice = "Locally generated AI image. Review model license and likeness rights before publishing."
+        except ComfyUIUnavailable as exc:
+            raise ImageUnavailable(str(exc)) from None
 
     image_id, image, output = _save_generated_image(raw)
     metadata = {
