@@ -219,3 +219,14 @@ def test_image_api_accepts_and_forwards_reproducible_seed(monkeypatch):
         "aspect": "landscape",
         "seed": 24680,
     }
+
+
+def test_image_api_rejects_boolean_seed_as_non_integer(monkeypatch):
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
+    response = TestClient(main.app).post(
+        "/api/images",
+        json={"prompt": "Cinematic fort at dawn", "kind": "scene",
+              "aspect": "landscape", "seed": True},
+    )
+    assert response.status_code == 422
