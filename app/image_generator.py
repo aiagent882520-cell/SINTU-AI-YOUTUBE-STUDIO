@@ -117,7 +117,7 @@ def image_status():
         "provider": "ComfyUI local AI / explicitly selected Wikimedia Commons photos / opt-in procedural illustration / optional OpenAI",
         "model": os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1"),
         "formats": ["jpeg"],
-        "notice": "Production image generation defaults to real local generative AI. Procedural art is available only when explicitly selected for offline tests or illustration workflows. AI readiness requires a verified ComfyUI workflow and installed model. Paid image generation remains locked until revenue and explicit approval.",
+        "notice": "Procedural art is not generative AI. Production image generation defaults to real local generative AI and requires a verified ComfyUI workflow and installed model. Procedural art is available only when explicitly selected for offline tests or illustration workflows. Paid image generation remains locked until revenue and explicit approval.",
     }
 
 
