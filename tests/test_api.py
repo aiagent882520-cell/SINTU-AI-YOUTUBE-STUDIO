@@ -507,8 +507,9 @@ def test_offline_procedural_image_generation_requires_explicit_opt_in(tmp_path, 
     client = client_for_test(tmp_path, monkeypatch)
     monkeypatch.delenv("ENABLE_PAID_MEDIA_GENERATION", raising=False)
     capabilities = client.get("/api/images/capabilities").json()
-    assert capabilities["available"] is True
-    assert capabilities["procedural_fallback_available"] is True
+    assert capabilities["available"] is False
+    assert capabilities["production_image_ready"] is False
+    assert capabilities["procedural_available"] is True
     assert capabilities["comfyui_available"] is False
     response = client.post("/api/images", json={"prompt": "A cinematic mountain", "kind": "scene", "aspect": "portrait"})
     assert response.status_code == 200
