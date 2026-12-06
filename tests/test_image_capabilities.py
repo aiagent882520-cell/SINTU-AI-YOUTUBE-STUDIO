@@ -252,3 +252,30 @@ def test_image_provenance_endpoint_returns_saved_sidecar(tmp_path, monkeypatch):
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("application/json")
     assert response.json() == expected
+
+
+def test_image_provenance_endpoint_blocks_symlink_and_sets_private_cache(tmp_path, monkeypatch):
+    import json
+    import pytest
+
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path)
+    image_id = "c" * 32
+    sidecar = tmp_path / f"{image_id}.source.json"
+    sidecar.write_text(json.dumps({"image_id": image_id}), encoding="utf-8")
+    client = TestClient(main.app)
+
+    response = client.get(f"/api/images/{image_id}/metadata")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+
+    sidecar.unlink()
+    outside = tmp_path.parent / f"{image_id}-outside.json"
+    outside.write_text('{"private": true}', encoding="utf-8")
+    try:
+        sidecar.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable on this platform")
+
+    blocked = client.get(f"/api/images/{image_id}/metadata")
+    assert blocked.status_code == 404
