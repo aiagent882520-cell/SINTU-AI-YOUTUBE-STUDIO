@@ -230,3 +230,25 @@ def test_image_api_rejects_boolean_seed_as_non_integer(monkeypatch):
               "aspect": "landscape", "seed": True},
     )
     assert response.status_code == 422
+
+
+def test_image_provenance_endpoint_returns_saved_sidecar(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path)
+    image_id = "b" * 32
+    expected = {
+        "image_id": image_id,
+        "provider": "ComfyUI (local AI)",
+        "generation": {"seed": 24680, "checkpoint_family_verification": "unknown"},
+    }
+    (tmp_path / f"{image_id}.source.json").write_text(
+        json.dumps(expected), encoding="utf-8"
+    )
+
+    response = TestClient(main.app).get(f"/api/images/{image_id}/metadata")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.json() == expected
