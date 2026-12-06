@@ -131,3 +131,25 @@ def test_image_generation_removes_asset_when_provenance_write_fails(tmp_path, mo
     assert list(tmp_path.glob("*.jpg")) == []
     assert list(tmp_path.glob("*.source.json")) == []
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+
+def test_procedural_capability_does_not_claim_production_ai_readiness(monkeypatch):
+    monkeypatch.delenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("MEDIA_GENERATION_TOKEN", raising=False)
+    monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "false")
+    monkeypatch.setattr(image_generator, "image_workflow_status", lambda: {
+        "available": False, "workflow_configured": False,
+        "server_reachable": False, "workflow_valid": False,
+        "nodes_verified": False, "missing_nodes": [],
+        "missing_models": [], "reason": "ComfyUI is not configured",
+    })
+
+    status = image_generator.image_status()
+
+    assert status["procedural_available"] is True
+    assert status["local_available"] is True
+    assert status["ai_available"] is False
+    assert status["production_image_ready"] is False
+    assert status["available"] is False
