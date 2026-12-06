@@ -81,3 +81,27 @@ Piper model. These gates do not install models automatically.
 Real generated-image quality, character consistency, natural voice quality,
 and actual inference performance still require a real host run and owner review.
 CI mocks and offline procedural tests do not establish those properties.
+
+
+## Reference-image consistency workflow
+
+The optional `reference_image_id` field on `POST /api/images` accepts the ID of
+an existing SINTU-managed JPEG image. The image is validated inside the managed
+image directory, uploaded to ComfyUI's local `/upload/image` endpoint, and
+passed into an owner-configured API workflow.
+
+The bundled SDXL text-to-image workflow does not provide reference conditioning.
+To enable this capability, configure a custom API workflow with a
+`LoadImage.inputs.image` value of `__SINTU_REFERENCE_IMAGE__` and a connected
+reference-conditioning path to `KSampler` or `KSamplerAdvanced`. The graph
+must preserve the standard SINTU prompt, width, height, seed and checkpoint
+inputs. ComfyUI's `/object_info` must advertise every node in the graph. The
+image capabilities response exposes `reference_image_supported`; it remains
+false until the custom graph is both available and structurally verified.
+
+SINTU does not bundle or assume an IP-Adapter/ControlNet custom-node version or
+model file. Use the exact nodes and licensed model files installed on the
+ComfyUI host. A valid graph and successful upload are not proof of visual
+identity consistency: generate several scenes and inspect character face,
+wardrobe, age, and appearance before production approval. This API support does
+not yet claim a finished UI character-library workflow.
