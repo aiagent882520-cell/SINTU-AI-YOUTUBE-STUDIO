@@ -5260,6 +5260,7 @@ def render_video(payload: RenderInput, request: Request):
                     rendered["dialogue"] = {
                         "segment_count": dialogue_report["segment_count"],
                         "character_profiles": dialogue_report["character_profiles"],
+                        "character_models": dialogue_report["character_models"],
                         "identity_verification": "assignment_consistency_only_not_biometric",
                     }
                 return {"status": "completed", "render": rendered, "published": False}
@@ -5277,6 +5278,7 @@ def render_video(payload: RenderInput, request: Request):
                 rendered["dialogue"] = {
                     "segment_count": dialogue_report["segment_count"],
                     "character_profiles": dialogue_report["character_profiles"],
+                    "character_models": dialogue_report["character_models"],
                     "identity_verification": "assignment_consistency_only_not_biometric",
                 }
             return rendered
