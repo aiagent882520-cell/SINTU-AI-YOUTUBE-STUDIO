@@ -443,6 +443,7 @@ def test_bundled_sdxl_cinematic_workflow_loads_without_manual_path(monkeypatch):
     assert configured is True
     assert reason is None
     assert workflow["1"]["class_type"] == "CheckpointLoaderSimple"
+    assert workflow["1"]["inputs"]["ckpt_name"] == "__SINTU_CHECKPOINT__"
     assert workflow["5"]["class_type"] == "KSampler"
     assert workflow["7"]["class_type"] == "SaveImage"
 
