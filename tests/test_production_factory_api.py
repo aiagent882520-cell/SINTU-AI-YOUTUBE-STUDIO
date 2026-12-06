@@ -398,3 +398,14 @@ def test_local_media_route_builds_package_before_completing_package_stage():
     assert "captions=caption_lines" in source
     assert "delivery_package['sha256']" in source
     assert '"/api/production/runs/{run_id}/package"' in source
+
+def test_factory_dashboard_connects_run_details_to_owner_scoped_youtube_analytics():
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[1] / "app" / "static" / "factory.js"
+    source = script.read_text(encoding="utf-8")
+    assert '"/api/production/runs/"+encodeURIComponent(id)+"/youtube-analytics/sync"' in source
+    assert '"/api/production/runs/"+encodeURIComponent(id)+"/youtube-analytics"' in source
+    assert "Sync YouTube Analytics" in source
+    assert "Saved YouTube Analytics" in source
+    assert "start_date:date(start),end_date:date(end)" in source
