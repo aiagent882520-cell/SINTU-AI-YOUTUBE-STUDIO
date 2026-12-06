@@ -11,6 +11,8 @@ import gzip
 import sqlite3
 import re
 import shutil
+import subprocess
+import math
 import tempfile
 import threading
 import zipfile
@@ -672,6 +674,24 @@ class TimelineItemInput(BaseModel):
     transition: str = Field(default="cut", pattern=r"^(cut|fade)$")
 
 
+class CharacterVoiceInput(BaseModel):
+    character_id: str = Field(min_length=1, max_length=80)
+    age_group: str = Field(min_length=1, max_length=20)
+    gender: str = Field(min_length=1, max_length=20)
+    role: str = Field(min_length=1, max_length=120)
+    emotion: str = Field(default="neutral", max_length=20)
+    voice_profile_id: str | None = Field(default=None, max_length=80)
+
+
+class DialogueSegmentInput(BaseModel):
+    character_id: str = Field(min_length=1, max_length=80)
+    scene_index: int = Field(ge=0, le=24)
+    text: str = Field(min_length=1, max_length=4000)
+    start_seconds: float = Field(default=0, ge=0, le=600)
+    volume: float = Field(default=1.0, gt=0, le=1)
+    emotion: str = Field(default="neutral", max_length=20)
+
+
 class RenderInput(BaseModel):
     title: str = Field(min_length=1, max_length=100)
     scenes: list[str] = Field(min_length=1, max_length=25)
@@ -683,6 +703,9 @@ class RenderInput(BaseModel):
     timeline: list[str] = Field(default_factory=list, max_length=25)
     timeline_items: list[TimelineItemInput] = Field(default_factory=list, max_length=25)
     audio_id: str | None = Field(default=None, max_length=32)
+    characters: list[CharacterVoiceInput] = Field(default_factory=list, max_length=100)
+    dialogue_segments: list[DialogueSegmentInput] = Field(default_factory=list, max_length=200)
+    voice_overrides: dict[str, str] = Field(default_factory=dict)
     subtitles: list[str] = Field(default_factory=list, max_length=25)
     music_id: str | None = Field(default=None, max_length=32)
     music_volume: float = Field(default=0.18, ge=0, le=1)
@@ -4897,8 +4920,111 @@ def upload_music(payload: MusicUploadInput, media_token: str = Header(default=""
             "size_bytes": len(raw), "notice": "Use only music you own or are licensed to use."}
 
 
+def _synthesize_character_dialogue(characters, dialogue_segments, voice_overrides, scene_durations, narration_path=None):
+    """Assign and synthesize dialogue, then return one scene-aligned validated mix."""
+    if not characters or not dialogue_segments:
+        raise ValueError("Character metadata and dialogue segments are both required.")
+    character_records = [item.model_dump() if hasattr(item, "model_dump") else item.dict()
+                         if hasattr(item, "dict") else dict(item) for item in characters]
+    dialogue_records = [item.model_dump() if hasattr(item, "model_dump") else item.dict()
+                        if hasattr(item, "dict") else dict(item) for item in dialogue_segments]
+    if any(item["scene_index"] >= len(scene_durations) for item in dialogue_records):
+        raise ValueError("Dialogue scene_index must refer to an existing scene (zero-based).")
+    used_character_ids = {item["character_id"] for item in dialogue_records}
+    selected_characters = [item for item in character_records if item["character_id"] in used_character_ids]
+    if len(selected_characters) != len(used_character_ids):
+        raise ValueError("Every dialogue segment must reference a supplied character.")
+    assignments = assign_character_voices(selected_characters, overrides=voice_overrides)
+    generated_segments = []
+    try:
+        for segment in dialogue_records:
+            assignment = assignments["assignments"][segment["character_id"]]
+            requested_emotion = str(segment.get("emotion") or "neutral").strip().casefold()
+            if requested_emotion not in {"happy", "sad", "angry", "fearful", "curious", "surprised",
+                                         "calm", "hopeful", "serious", "whispering", "neutral"}:
+                raise ValueError("Dialogue segment requested an unsupported emotion label.")
+            emotion_supported = requested_emotion in assignment.get("supports_emotions", [])
+            segment_voice = generate_voiceover(segment["text"], assignment["gender"])
+            if (segment_voice.get("voice") != "Piper TTS"
+                    or Path(str(assignment["model_path"])).name != segment_voice.get("model")):
+                (AUDIO_DIR / segment_voice["filename"]).unlink(missing_ok=True)
+                raise VoiceUnavailable(
+                    f"Character {segment['character_id']} requires the assigned verified Piper profile; "
+                    "synthetic or substituted voice output is not accepted."
+                )
+            generated_segments.append({
+                **assignment,
+                "scene_index": segment["scene_index"],
+                "start_seconds": segment["start_seconds"],
+                "volume": segment["volume"],
+                "audio_path": str(AUDIO_DIR / segment_voice["filename"]),
+                "requested_emotion": requested_emotion,
+                "achieved_emotion": requested_emotion if emotion_supported else "neutral",
+                "emotion_supported": emotion_supported,
+            })
+        report = mix_dialogue_segments(narration_path, generated_segments, scene_durations)
+        return report["path"], report
+    except Exception:
+        for item in generated_segments:
+            Path(item["audio_path"]).unlink(missing_ok=True)
+        raise
+
+
+def _probe_render_scene_durations(paths, *, default_duration=None, timeline_items=None):
+    """Resolve actual scene durations before calculating dialogue offsets."""
+    if timeline_items is not None:
+        durations = []
+        ffprobe = shutil.which("ffprobe")
+        for item in timeline_items:
+            if item["kind"] == "image":
+                durations.append(float(item["duration"]))
+                continue
+            if not ffprobe:
+                raise RendererUnavailable("FFprobe is required to align dialogue to trimmed video clips.")
+            probe = subprocess.run(
+                [ffprobe, "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=noprint_wrappers=1:nokey=1", str(item["path"])],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            if probe.returncode != 0:
+                raise RenderFailed("Video duration could not be read for dialogue alignment.")
+            try:
+                source_duration = float(probe.stdout.strip())
+                trim_start = float(item.get("trim_start", 0) or 0)
+                trim_end = float(item["trim_end"]) if item.get("trim_end") is not None else source_duration
+                duration = trim_end - trim_start
+            except (TypeError, ValueError):
+                raise RenderFailed("Video trim duration is invalid for dialogue alignment.") from None
+            if not math.isfinite(duration) or duration <= 0:
+                raise RenderFailed("Video timeline duration is not finite and positive.")
+            durations.append(duration)
+        return durations
+    if paths:
+        ffprobe = shutil.which("ffprobe")
+        if not ffprobe:
+            raise RendererUnavailable("FFprobe is required to align dialogue to source video clips.")
+        durations = []
+        for path in paths:
+            probe = subprocess.run(
+                [ffprobe, "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            if probe.returncode != 0:
+                raise RenderFailed("Source video duration could not be read for dialogue alignment.")
+            try:
+                duration = float(probe.stdout.strip())
+            except ValueError:
+                raise RenderFailed("Source video duration is invalid for dialogue alignment.") from None
+            if not math.isfinite(duration) or duration <= 0:
+                raise RenderFailed("Source video duration is not finite and positive.")
+            durations.append(duration)
+        return durations
+    return [float(default_duration)] * 1
+
+
 @app.post("/api/render")
-def render_video(payload: RenderInput):
+def render_video(payload: RenderInput, request: Request):
     title = payload.title.strip()
     scenes = [scene.strip() for scene in payload.scenes]
     if payload.timeline and payload.timeline_items:
@@ -5000,6 +5126,13 @@ def render_video(payload: RenderInput):
             audio_path = AUDIO_DIR / f"{payload.audio_id}.wav"
         if not audio_path.is_file():
             raise HTTPException(status_code=404, detail="Voiceover audio not found.")
+    dialogue_report = None
+    if payload.dialogue_segments:
+        actor = getattr(request.state, "user", None) or {}
+        if not actor.get("is_owner"):
+            raise HTTPException(status_code=403, detail="Only the authenticated Owner may assign character voice profiles.")
+        if not payload.characters:
+            raise HTTPException(status_code=400, detail="Character metadata is required for dialogue segments.")
     try:
         if timeline_entries:
             timeline_items = []
@@ -5051,14 +5184,36 @@ def render_video(payload: RenderInput):
                     raise HTTPException(status_code=404, detail=f"Timeline {kind} asset not found.")
                 timeline_items.append(item)
                 scene_transitions.append(transition_mode or payload.transition)
-            return render_mixed_timeline(timeline_items, title, scenes,
-                                         seconds_per_scene=payload.seconds_per_scene,
-                                         audio_path=audio_path, music_path=music_path,
-                                         music_volume=payload.music_volume,
-                                         subtitles=payload.subtitles, transition=payload.transition, transitions=scene_transitions,
-                                         sound_effects_enabled=payload.sound_effects_enabled,
-                                         sound_effects_volume=payload.sound_effects_volume,
-                                         resolution=resolution, fps=payload.fps, quality=payload.quality)
+            if payload.dialogue_segments:
+                scene_durations = _probe_render_scene_durations([], timeline_items=timeline_items)
+                audio_path, dialogue_report = _synthesize_character_dialogue(
+                    payload.characters, payload.dialogue_segments, payload.voice_overrides,
+                    scene_durations, narration_path=audio_path,
+                )
+            rendered = render_mixed_timeline(timeline_items, title, scenes,
+                                             seconds_per_scene=payload.seconds_per_scene,
+                                             audio_path=audio_path, music_path=music_path,
+                                             music_volume=payload.music_volume,
+                                             subtitles=payload.subtitles, transition=payload.transition, transitions=scene_transitions,
+                                             sound_effects_enabled=payload.sound_effects_enabled,
+                                             sound_effects_volume=payload.sound_effects_volume,
+                                             resolution=resolution, fps=payload.fps, quality=payload.quality)
+            if dialogue_report:
+                rendered["dialogue"] = {
+                    "segment_count": dialogue_report["segment_count"],
+                    "character_profiles": dialogue_report["character_profiles"],
+                    "identity_verification": "assignment_consistency_only_not_biometric",
+                }
+            return rendered
+        if payload.dialogue_segments:
+            if video_paths:
+                scene_durations = _probe_render_scene_durations(video_paths)
+            else:
+                scene_durations = [float(payload.seconds_per_scene)] * len(scenes)
+            audio_path, dialogue_report = _synthesize_character_dialogue(
+                payload.characters, payload.dialogue_segments, payload.voice_overrides,
+                scene_durations, narration_path=audio_path,
+            )
         if payload.format_id in {"2d-cartoon", "story-animation"} and not image_paths and not video_paths and not timeline_entries and not payload.auto_generate_images:
             from .animation_2d import render_2d_animation_clips
             try:
@@ -5078,17 +5233,30 @@ def render_video(payload: RenderInput):
                 rendered["animation_mode"] = "2D character animation"
                 rendered["animation_provider"] = "SINTU Procedural 2D Animation (local)"
                 rendered["camera_movement"] = "animated cinematic pan and zoom"
+                if dialogue_report:
+                    rendered["dialogue"] = {
+                        "segment_count": dialogue_report["segment_count"],
+                        "character_profiles": dialogue_report["character_profiles"],
+                        "identity_verification": "assignment_consistency_only_not_biometric",
+                    }
                 return {"status": "completed", "render": rendered, "published": False}
             except (RuntimeError, ValueError) as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from None
 
         if video_paths:
-            return render_ai_clips(video_paths, audio_path=audio_path, music_path=music_path,
-                                   music_volume=payload.music_volume, subtitles=payload.subtitles,
-                                   scene_descriptions=scenes, sound_effects_enabled=payload.sound_effects_enabled,
-                                   sound_effects_volume=payload.sound_effects_volume,
-                                   transition=payload.transition, resolution=resolution,
-                                   fps=payload.fps, quality=payload.quality)
+            rendered = render_ai_clips(video_paths, audio_path=audio_path, music_path=music_path,
+                                         music_volume=payload.music_volume, subtitles=payload.subtitles,
+                                         scene_descriptions=scenes, sound_effects_enabled=payload.sound_effects_enabled,
+                                         sound_effects_volume=payload.sound_effects_volume,
+                                         transition=payload.transition, resolution=resolution,
+                                         fps=payload.fps, quality=payload.quality)
+            if dialogue_report:
+                rendered["dialogue"] = {
+                    "segment_count": dialogue_report["segment_count"],
+                    "character_profiles": dialogue_report["character_profiles"],
+                    "identity_verification": "assignment_consistency_only_not_biometric",
+                }
+            return rendered
         rendered = render_storyboard(title, scenes, payload.seconds_per_scene,
                                       image_paths=image_paths, audio_path=audio_path,
                                       subtitles=payload.subtitles, music_path=music_path,
@@ -5102,6 +5270,12 @@ def render_video(payload: RenderInput):
                 for item in generated_scene_images
             ]
             rendered["scene_images_generated"] = len(generated_scene_images)
+        if dialogue_report:
+            rendered["dialogue"] = {
+                "segment_count": dialogue_report["segment_count"],
+                "character_profiles": dialogue_report["character_profiles"],
+                "identity_verification": "assignment_consistency_only_not_biometric",
+            }
         return rendered
     except RendererUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
@@ -5690,30 +5864,12 @@ class ProductionRenderInput(RenderInput):
     format_id: str = Field(min_length=1, max_length=80)
 
 
-class ProductionCharacterInput(BaseModel):
-    character_id: str = Field(min_length=1, max_length=80)
-    age_group: str = Field(min_length=1, max_length=20)
-    gender: str = Field(min_length=1, max_length=20)
-    role: str = Field(min_length=1, max_length=120)
-    emotion: str = Field(default="neutral", max_length=20)
-    voice_profile_id: str | None = Field(default=None, max_length=80)
-
-
-class ProductionDialogueInput(BaseModel):
-    character_id: str = Field(min_length=1, max_length=80)
-    scene_index: int = Field(ge=0, le=24)
-    text: str = Field(min_length=1, max_length=4000)
-    start_seconds: float = Field(default=0, ge=0, le=600)
-    volume: float = Field(default=1.0, gt=0, le=1)
-    emotion: str = Field(default="neutral", max_length=20)
-
-
 class ProductionMediaInput(BaseModel):
     # Empty means use the approved AI Video Generator / storyboard deliverable.
     scene_prompts: list[str] = Field(default_factory=list, max_length=25)
     narration: str | None = Field(default=None, max_length=4000)
-    characters: list[ProductionCharacterInput] = Field(default_factory=list, max_length=100)
-    dialogue_segments: list[ProductionDialogueInput] = Field(default_factory=list, max_length=200)
+    characters: list[CharacterVoiceInput] = Field(default_factory=list, max_length=100)
+    dialogue_segments: list[DialogueSegmentInput] = Field(default_factory=list, max_length=200)
     voice_overrides: dict[str, str] = Field(default_factory=dict)
     subtitles: list[str] = Field(default_factory=list, max_length=25)
     burn_subtitles: bool = True
@@ -5957,49 +6113,11 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         audio_path = AUDIO_DIR / voice_result["filename"]
         dialogue_report = None
         if payload.dialogue_segments:
-            if not payload.characters:
-                raise ValueError("Character metadata is required when dialogue segments are supplied.")
-            character_records = [item.model_dump() if hasattr(item, "model_dump") else item.dict()
-                                 for item in payload.characters]
-            dialogue_records = [item.model_dump() if hasattr(item, "model_dump") else item.dict()
-                                for item in payload.dialogue_segments]
-            if any(item["scene_index"] >= len(scene_prompts) for item in dialogue_records):
-                raise ValueError("Dialogue scene_index must refer to an existing scene (zero-based).")
-            used_character_ids = {item["character_id"] for item in dialogue_records}
-            selected_characters = [item for item in character_records if item["character_id"] in used_character_ids]
-            if len(selected_characters) != len(used_character_ids):
-                raise ValueError("Every dialogue segment must reference a supplied character.")
-            assignments = assign_character_voices(selected_characters, overrides=payload.voice_overrides)
-            generated_segments = []
-            for segment in dialogue_records:
-                assignment = assignments["assignments"][segment["character_id"]]
-                requested_emotion = str(segment.get("emotion") or assignment["requested_emotion"]).strip().casefold()
-                if requested_emotion not in {"happy", "sad", "angry", "fearful", "curious", "surprised",
-                                             "calm", "hopeful", "serious", "whispering", "neutral"}:
-                    raise ValueError("Dialogue segment requested an unsupported emotion label.")
-                emotion_supported = requested_emotion in assignment.get("supports_emotions", [])
-                speaker = assignment["gender"]
-                segment_voice = generate_voiceover(segment["text"], speaker)
-                if segment_voice.get("voice") != "Piper TTS" or Path(str(assignment["model_path"])).name != segment_voice.get("model"):
-                    (AUDIO_DIR / segment_voice["filename"]).unlink(missing_ok=True)
-                    raise VoiceUnavailable(
-                        f"Character {segment['character_id']} requires the assigned verified Piper profile; "
-                        "synthetic or substituted voice output is not accepted."
-                    )
-                generated_segments.append({
-                    **assignment,
-                    "scene_index": segment["scene_index"],
-                    "start_seconds": segment["start_seconds"],
-                    "volume": segment["volume"],
-                    "audio_path": str(AUDIO_DIR / segment_voice["filename"]),
-                    "requested_emotion": requested_emotion,
-                    "achieved_emotion": requested_emotion if emotion_supported else "neutral",
-                    "emotion_supported": emotion_supported,
-                })
-            dialogue_report = mix_dialogue_segments(
-                audio_path, generated_segments, [payload.seconds_per_scene] * len(scene_prompts)
+            audio_path, dialogue_report = _synthesize_character_dialogue(
+                payload.characters, payload.dialogue_segments, payload.voice_overrides,
+                [float(payload.seconds_per_scene)] * len(scene_prompts),
+                narration_path=audio_path,
             )
-            audio_path = dialogue_report["path"]
         music_result = generate_music(
             "Original instrumental background score; no vocals; cinematic documentary ambience",
             max(5, min(360, len(scene_prompts) * payload.seconds_per_scene)),
