@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import tempfile
 import uuid
 from datetime import datetime, timezone
@@ -58,6 +59,35 @@ def _save_generated_image(raw: bytes):
         output.unlink(missing_ok=True)
         raise ImageGenerationFailed("Generated image could not be stored safely.") from None
     return image_id, image, output
+
+
+def _read_reference_image(reference_image_id: str) -> bytes:
+    """Load only a managed SINTU image asset as a bounded ComfyUI reference."""
+    if not isinstance(reference_image_id, str) or not re.fullmatch(r"[a-f0-9]{32}", reference_image_id):
+        raise ValueError("Reference image ID must be a valid SINTU image ID.")
+    path = IMAGE_DIR / f"{reference_image_id}.jpg"
+    if path.is_symlink():
+        raise ValueError("Reference image is not a managed SINTU asset.")
+    try:
+        resolved_dir = IMAGE_DIR.resolve()
+        resolved_path = path.resolve(strict=True)
+        if resolved_path.parent != resolved_dir or not resolved_path.is_file():
+            raise ValueError("Reference image is not a managed SINTU asset.")
+        if resolved_path.stat().st_size > MAX_IMAGE_BYTES:
+            raise ValueError("Reference image exceeds the allowed size.")
+        raw = resolved_path.read_bytes()
+        with Image.open(BytesIO(raw)) as source:
+            if source.format != "JPEG":
+                raise ValueError("Reference image must be a managed JPEG asset.")
+            width, height = source.size
+            if width < 64 or height < 64 or width > 4096 or height > 4096 or width * height > 16_777_216:
+                raise ValueError("Reference image dimensions are outside safe limits.")
+            source.verify()
+        return raw
+    except FileNotFoundError:
+        raise ValueError("Reference image was not found.") from None
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        raise ValueError("Reference image is invalid or unsafe.") from None
 
 
 def _write_image_sidecar(output: Path, metadata: dict) -> Path:
@@ -121,7 +151,7 @@ def image_status():
     }
 
 
-def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", seed: int | None = None) -> dict:
+def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", seed: int | None = None, reference_image_id: str | None = None) -> dict:
     status = image_status()
     if kind not in {"scene", "thumbnail"}:
         raise ValueError("Image kind must be scene or thumbnail.")
@@ -141,6 +171,11 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", s
         raise ValueError("Image seed must be an integer from 0 to 2147483647.")
     if seed is not None and generation_mode not in {"auto", "ai"}:
         raise ValueError("Explicit image seeds are supported only by AI image generation.")
+    reference_image_bytes = None
+    if reference_image_id is not None:
+        if generation_mode not in {"auto", "ai"}:
+            raise ValueError("Reference images are supported only by local AI generation.")
+        reference_image_bytes = _read_reference_image(reference_image_id)
     size = {"portrait": "1024x1536", "landscape": "1536x1024", "square": "1024x1024"}[aspect]
     clean_prompt = prompt
     generation_details = None
@@ -171,8 +206,11 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", s
             raise ImageUnavailable("AI image generation is required, but ComfyUI is not ready: " + reason +
                                    " Select SINTU_IMAGE_GENERATION_MODE=procedural or wikimedia only to explicitly use a non-generative source.")
         try:
+            generation_options = {"seed": seed, "return_metadata": True}
+            if reference_image_bytes is not None:
+                generation_options["reference_image"] = reference_image_bytes
             raw, generation_details = generate_image_bytes(
-                clean_prompt, width, height, seed=seed, return_metadata=True
+                clean_prompt, width, height, **generation_options
             )
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
@@ -196,6 +234,8 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", s
         metadata["source"] = provenance
     if provider == "ComfyUI (local AI)":
         metadata["generation"] = generation_details
+        if reference_image_id is not None:
+            metadata["reference_image_id"] = reference_image_id
     try:
         _write_image_sidecar(output, metadata)
     except (OSError, TypeError, ValueError):
