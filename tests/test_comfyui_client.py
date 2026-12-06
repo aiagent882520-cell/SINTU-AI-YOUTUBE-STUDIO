@@ -730,3 +730,15 @@ def test_comfyui_media_output_rejects_empty_or_invalid_payloads():
             except comfyui_client.ComfyUIUnavailable as exc:
                 assert media_kind in str(exc)
     assert comfyui_client._require_output_bytes(b"valid-media", "image") == b"valid-media"
+
+
+def test_comfyui_generation_rejects_invalid_seed_before_server_probe(monkeypatch):
+    import pytest
+
+    def unexpected_probe():
+        raise AssertionError("invalid seed must be rejected before contacting ComfyUI")
+
+    monkeypatch.setattr(comfyui_client, "image_workflow_status", unexpected_probe)
+    for seed in (True, -1, 2**31, "123"):
+        with pytest.raises(comfyui_client.ComfyUIUnavailable, match="seed"):
+            comfyui_client.generate_image_bytes("A documentary scene", 768, 1360, seed=seed)
