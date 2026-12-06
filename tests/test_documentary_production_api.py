@@ -164,7 +164,7 @@ def test_documentary_factory_api_renders_real_animated_mp4_with_audio_and_subtit
         "assignments": {
             "guide": {
                 "character_id": "guide", "gender": "male", "profile_id": "pratham",
-                "model_path": str(voice_model), "supports_emotions": [],
+                "model_path": str(voice_model), "supports_emotions": [], "engine": "Piper TTS", "quality": "neural",
                 "assignment_provenance": "profile_metadata_compatibility",
                 "identity_verification": "assignment_consistency_only_not_biometric",
             }
@@ -345,7 +345,7 @@ def test_real_piper_dialogue_segment_is_synthesized_and_mixed_when_installed(
         "achieved_emotion": "neutral",
         "emotion_supported": False,
     }
-    mixed = voice_generator.mix_dialogue_segments(None, [segment], [3.0])
+    mixed = voice_generator.mix_dialogue_segments(None, [segment], [6.0])
     assert mixed["segment_count"] == 1
     assert mixed["character_profiles"] == {"test-narrator": assignment["profile_id"]}
     assert mixed["path"].is_file()
