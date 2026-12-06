@@ -202,12 +202,47 @@ def _select_image_checkpoint(workflow, object_info, missing_models):
     return None
 
 
+def _workflow_has_reference_conditioning_path(workflow):
+    """Require LoadImage to feed a sampler, not merely contain an unused placeholder."""
+    sources = {
+        node_id for node_id, node in workflow.items()
+        if node.get("class_type") == "LoadImage"
+        and node.get("inputs", {}).get("image") == "__SINTU_REFERENCE_IMAGE__"
+    }
+    samplers = {
+        node_id for node_id, node in workflow.items()
+        if node.get("class_type") in {"KSampler", "KSamplerAdvanced"}
+    }
+    if not sources or not samplers:
+        return False
+    consumers = {}
+    for node_id, node in workflow.items():
+        for value in node.get("inputs", {}).values():
+            if (isinstance(value, list) and len(value) == 2
+                    and isinstance(value[0], str) and value[0] in workflow):
+                consumers.setdefault(value[0], set()).add(node_id)
+    pending = list(sources)
+    visited = set()
+    while pending:
+        current = pending.pop()
+        if current in samplers:
+            return True
+        if current in visited:
+            continue
+        visited.add(current)
+        pending.extend(consumers.get(current, ()))
+    return False
+
+
 def image_workflow_status():
     status = _engine_status("COMFYUI_IMAGE_WORKFLOW_PATH")
-    _, reference_valid, _ = _load_api_workflow(
+    reference_workflow, reference_valid, _ = _load_api_workflow(
         "COMFYUI_IMAGE_WORKFLOW_PATH", ("__SINTU_REFERENCE_IMAGE__",)
     )
-    status["reference_image_supported"] = bool(status["available"] and reference_valid)
+    structurally_supported = bool(
+        reference_valid and _workflow_has_reference_conditioning_path(reference_workflow)
+    )
+    status["reference_image_supported"] = bool(status["available"] and structurally_supported)
     return status
 
 
@@ -334,6 +369,8 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240, *, seed=Non
         if reference_image is not None:
             raise ComfyUIUnavailable("Reference image requested, but the configured ComfyUI workflow must include a verified reference-conditioning graph and __SINTU_REFERENCE_IMAGE__ input placeholder.")
         raise ComfyUIUnavailable(reason or "ComfyUI image workflow is invalid.")
+    if reference_image is not None and not status.get("reference_image_supported", False):
+        raise ComfyUIUnavailable("The configured ComfyUI workflow does not connect its reference LoadImage node to a supported sampler. Reference conditioning is unavailable.")
     checkpoint = status.get("selected_checkpoint")
     base = status["base_url"]
     reference_image_name = _upload_reference_image(base, reference_image) if reference_image is not None else None
