@@ -737,7 +737,7 @@ class ImageInput(BaseModel):
     prompt: str = Field(min_length=1, max_length=3000)
     kind: str = Field(default="scene", max_length=20)
     aspect: str = Field(default="portrait", max_length=20)
-    seed: int | None = Field(default=None, ge=0, le=2147483647)
+    seed: int | None = Field(default=None, strict=True, ge=0, le=2147483647)
 
 class VoiceInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
