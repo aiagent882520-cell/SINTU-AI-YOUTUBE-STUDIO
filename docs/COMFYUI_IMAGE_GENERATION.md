@@ -1,9 +1,11 @@
 # SINTU local AI image generation
 
 SINTU's bundled image workflow is an SDXL checkpoint-based ComfyUI graph at
-`config/comfyui/sdxl_image_api.json`. It uses standard ComfyUI nodes for
-checkpoint loading, prompt encoding, latent creation, sampling, VAE decoding
-and image saving. Model weights are not included in this repository.
+`config/comfyui/sdxl_image_api.json`. It uses ComfyUI `CLIPTextEncodeSDXL` nodes for both positive and negative
+conditioning, with the requested image dimensions passed as SDXL original and
+target dimensions. The graph also performs checkpoint loading, latent creation,
+sampling, VAE decoding and image saving. This is an SDXL-specific conditioning
+graph; the configured checkpoint must still be an actual compatible SDXL model. Model weights are not included in this repository.
 
 Production image generation defaults to real local AI. Procedural illustrations
 are not AI and are available only through an explicit offline/test opt-in.
