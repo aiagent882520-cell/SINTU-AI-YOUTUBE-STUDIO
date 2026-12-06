@@ -228,7 +228,7 @@ def generate_voiceover(text: str, voice: str = "alloy") -> dict:
             output.unlink(missing_ok=True)
             raise VoiceGenerationFailed(f"{engine} failed to generate Hindi speech.")
         try:
-            audio_info = _validate_audio_file(output, "wav")
+            audio_info = _validate_audio_file(output, "mp3")
         except VoiceGenerationFailed:
             output.unlink(missing_ok=True)
             raise
@@ -294,8 +294,8 @@ def mix_dialogue_segments(
     Segment offsets are relative to their scene. Files must be generated audio
     inside AUDIO_DIR; character/profile identity is checked before FFmpeg runs.
     """
-    if not isinstance(segments, list) or not segments or len(segments) > 200:
-        raise ValueError("Between 1 and 200 dialogue segments are required.")
+    if not isinstance(segments, list) or not segments or len(segments) > 100:
+        raise ValueError("Between 1 and 100 dialogue segments are required.")
     if not isinstance(scene_durations, list) or not scene_durations:
         raise ValueError("Scene durations are required for dialogue timing.")
     durations = []
@@ -318,6 +318,7 @@ def mix_dialogue_segments(
         _validate_audio_file(narration_path, narration_path.suffix.lstrip(".").lower())
     profile_by_character = {}
     prepared = []
+    total_segment_bytes = 0
     scene_offsets = [0.0]
     for duration in durations:
         scene_offsets.append(scene_offsets[-1] + duration)
@@ -365,7 +366,10 @@ def mix_dialogue_segments(
                 raise ValueError(f"Dialogue segment {index} claims an unverified emotion capability.")
         elif achieved_emotion != "neutral":
             raise ValueError(f"Dialogue segment {index} claims unsupported emotional delivery.")
-        _validate_audio_file(path, path.suffix.lstrip(".").lower())
+        segment_info = _validate_audio_file(path, path.suffix.lstrip(".").lower())
+        total_segment_bytes += int(segment_info["size_bytes"])
+        if total_segment_bytes > 250 * 1024 * 1024:
+            raise ValueError("Dialogue source audio exceeds the 250 MB aggregate safety limit.")
         probe = subprocess.run(
             [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type",
              "-of", "json", str(path)],
@@ -397,7 +401,7 @@ def mix_dialogue_segments(
         raise ValueError("Dialogue timeline cannot exceed 30 minutes.")
     output_id = uuid.uuid4().hex
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-    output = AUDIO_DIR / f"{output_id}.wav"
+    output = AUDIO_DIR / f"{output_id}.mp3"
     command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-filter_complex_threads", "1"]
     input_count = 0
     if narration_path is not None:
@@ -429,7 +433,7 @@ def mix_dialogue_segments(
     )
     command += [
         "-filter_complex", ";".join(filters), "-map", "[mixed]",
-        "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2",
+        "-c:a", "libmp3lame", "-b:a", "160k", "-ar", "48000", "-ac", "2",
         "-t", f"{total_duration:.3f}", str(output),
     ]
     try:
@@ -452,5 +456,5 @@ def mix_dialogue_segments(
         "segment_count": len(prepared),
         "segments": prepared,
         "character_profiles": profile_by_character,
-        "mixing": "FFmpeg 48kHz stereo, scene-relative offsets, bounded limiter",
+        "mixing": "FFmpeg MP3 160kbps, 48kHz stereo, scene-relative offsets, bounded limiter",
     }

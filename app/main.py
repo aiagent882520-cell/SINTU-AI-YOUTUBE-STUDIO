@@ -704,7 +704,7 @@ class RenderInput(BaseModel):
     timeline_items: list[TimelineItemInput] = Field(default_factory=list, max_length=25)
     audio_id: str | None = Field(default=None, max_length=32)
     characters: list[CharacterVoiceInput] = Field(default_factory=list, max_length=100)
-    dialogue_segments: list[DialogueSegmentInput] = Field(default_factory=list, max_length=200)
+    dialogue_segments: list[DialogueSegmentInput] = Field(default_factory=list, max_length=100)
     voice_overrides: dict[str, str] = Field(default_factory=dict)
     subtitles: list[str] = Field(default_factory=list, max_length=25)
     music_id: str | None = Field(default=None, max_length=32)
@@ -4952,6 +4952,13 @@ def _synthesize_character_dialogue(characters, dialogue_segments, voice_override
                     f"Character {segment['character_id']} requires the assigned verified Piper profile; "
                     "synthetic or substituted voice output is not accepted."
                 )
+            generated_audio_path = AUDIO_DIR / segment_voice["filename"]
+            if generated_audio_path.stat().st_size > 250 * 1024 * 1024:
+                generated_audio_path.unlink(missing_ok=True)
+                raise VoiceGenerationFailed("Dialogue segment exceeds the aggregate audio safety limit.")
+            if sum(Path(item["audio_path"]).stat().st_size for item in generated_segments) + generated_audio_path.stat().st_size > 250 * 1024 * 1024:
+                generated_audio_path.unlink(missing_ok=True)
+                raise VoiceGenerationFailed("Dialogue source audio exceeds the 250 MB aggregate safety limit.")
             generated_segments.append({
                 **assignment,
                 "scene_index": segment["scene_index"],
@@ -5888,7 +5895,7 @@ class ProductionMediaInput(BaseModel):
     scene_prompts: list[str] = Field(default_factory=list, max_length=25)
     narration: str | None = Field(default=None, max_length=4000)
     characters: list[CharacterVoiceInput] = Field(default_factory=list, max_length=100)
-    dialogue_segments: list[DialogueSegmentInput] = Field(default_factory=list, max_length=200)
+    dialogue_segments: list[DialogueSegmentInput] = Field(default_factory=list, max_length=100)
     voice_overrides: dict[str, str] = Field(default_factory=dict)
     subtitles: list[str] = Field(default_factory=list, max_length=25)
     burn_subtitles: bool = True

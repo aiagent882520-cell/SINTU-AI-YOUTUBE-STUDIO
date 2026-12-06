@@ -349,4 +349,4 @@ def test_real_piper_dialogue_segment_is_synthesized_and_mixed_when_installed(
     assert mixed["segment_count"] == 1
     assert mixed["character_profiles"] == {"test-narrator": assignment["profile_id"]}
     assert mixed["path"].is_file()
-    assert voice_generator._validate_audio_file(mixed["path"], "wav")["size_bytes"] > 44
+    assert voice_generator._validate_audio_file(mixed["path"], "mp3")["size_bytes"] > 44
