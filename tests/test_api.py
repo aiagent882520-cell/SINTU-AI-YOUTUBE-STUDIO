@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import pytest
 
-from app import main, video_renderer
+from app import image_generator, main, video_renderer
 
 def client_for_test(tmp_path, monkeypatch):
     monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
