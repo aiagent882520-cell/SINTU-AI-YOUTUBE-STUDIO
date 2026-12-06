@@ -534,7 +534,7 @@ def test_image_generation_endpoint_contract(tmp_path, monkeypatch):
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("MEDIA_GENERATION_TOKEN", "expected-token")
-    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect: {
+    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect, seed=None: {
         "image_id": "b" * 32, "url": "/api/images/" + "b" * 32,
         "kind": kind, "aspect": aspect, "width": 1536, "height": 1024,
         "format": "JPEG", "size_bytes": 1234, "model": "test-image-model"
@@ -3235,9 +3235,12 @@ def test_scene_image_prompts_are_text_free(tmp_path, monkeypatch):
     captured = {}
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path / "images")
     monkeypatch.setattr(image_generator, "image_workflow_status", lambda: {"available": True, "workflow_configured": True})
-    def fake_generate(prompt, width, height):
+    def fake_generate(prompt, width, height, *, seed=None, return_metadata=False, reference_image=None):
         captured["prompt"] = prompt
-        return output.getvalue()
+        raw = output.getvalue()
+        if return_metadata:
+            return raw, {"engine": "test", "seed": seed, "reference_image": bool(reference_image)}
+        return raw
     monkeypatch.setattr(image_generator, "generate_image_bytes", fake_generate)
     image_generator.generate_image("A mysterious ancient stepwell", kind="scene", aspect="portrait")
     assert "no text" in captured["prompt"].lower()
