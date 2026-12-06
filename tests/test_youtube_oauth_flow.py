@@ -288,10 +288,10 @@ def test_production_run_analytics_sync_uses_only_its_verified_upload(tmp_path, m
         calls.append((url, headers))
         return 200, {}, json.dumps({
             "columnHeaders": [
-                {"name": "video"}, {"name": "views"}, {"name": "estimatedMinutesWatched"},
+                {"name": "views"}, {"name": "estimatedMinutesWatched"},
                 {"name": "averageViewDuration"}, {"name": "subscribersGained"}, {"name": "subscribersLost"},
             ],
-            "rows": [[video_id, 42, 13.5, 19.2, 1, 0]],
+            "rows": [[42, 13.5, 19.2, 1, 0]],
         }).encode()
 
     saved = {}
