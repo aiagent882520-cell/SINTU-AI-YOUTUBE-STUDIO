@@ -1165,7 +1165,7 @@ def admin_integrations():
     voice = voice_status()
     music = music_status()
     blender = blender_status()
-    image_state = ("ready_local_ai" if image.get("ai_available") else ("ready_licensed_photos" if image.get("commons_enabled") else ("paid_available" if image.get("paid_available") else "needs_local_ai_workflow")))
+    image_state = ("ready_local_ai" if image.get("ai_available") else ("ready_licensed_photos" if image.get("commons_enabled") else ("paid_available" if image.get("paid_available") else "needs_local_workflow")))
     video_state = "ready_local" if video["local_available"] else ("paid_available" if video["available"] else "needs_local_workflow")
     voice_state = "ready_local" if voice["local_available"] else ("paid_available" if voice["available"] else "needs_piper_model")
     youtube_cfg = _youtube_config()
