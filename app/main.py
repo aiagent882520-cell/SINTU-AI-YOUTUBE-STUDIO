@@ -3862,6 +3862,92 @@ def youtube_channel_analytics(
     }
 
 
+class ProductionYoutubeAnalyticsSyncInput(BaseModel):
+    start_date: str = Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}$")
+    end_date: str = Field(pattern=r"^\\d{4}-\\d{2}-\\d{2}$")
+
+
+@app.post("/api/production/runs/{run_id}/youtube-analytics/sync")
+def sync_production_run_youtube_analytics(
+    run_id: str,
+    payload: ProductionYoutubeAnalyticsSyncInput,
+    request: Request,
+):
+    """Fetch official metrics for this run's verified upload and persist an Owner-scoped snapshot."""
+    if not re.fullmatch(r"[a-f0-9]{32}", run_id):
+        raise HTTPException(status_code=400, detail="Invalid production run ID.")
+    owner = _production_project_owner(request)
+    run = get_production_run(run_id, owner)
+    if not run:
+        raise HTTPException(status_code=404, detail="Production run not found.")
+    if run.get("status") != "completed":
+        raise HTTPException(status_code=409, detail="Only a completed production run can sync YouTube analytics.")
+
+    try:
+        start = datetime.strptime(payload.start_date, "%Y-%m-%d").date()
+        end = datetime.strptime(payload.end_date, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Analytics dates must use YYYY-MM-DD.") from None
+    if end < start or (end - start).days > 364:
+        raise HTTPException(status_code=422, detail="Analytics date range must be ordered and no longer than 365 days.")
+
+    with db() as conn:
+        upload = conn.execute(
+            """SELECT youtube_video_id FROM youtube_uploads
+               WHERE production_run_id=? AND status='COMPLETED'
+                 AND youtube_video_id IS NOT NULL
+               ORDER BY updated_at DESC,calendar_id DESC LIMIT 1""",
+            (run_id,),
+        ).fetchone()
+    if not upload:
+        raise HTTPException(status_code=409, detail="No completed, verified YouTube upload is linked to this production run.")
+    youtube_video_id = str(upload["youtube_video_id"])
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", youtube_video_id):
+        raise HTTPException(status_code=409, detail="Linked YouTube video ID is invalid.")
+
+    if not _youtube_connection():
+        raise HTTPException(status_code=409, detail="Connect the YouTube channel before syncing analytics.")
+    access_token = _youtube_access_token()
+    params = {
+        "ids": "channel==MINE",
+        "startDate": start.isoformat(),
+        "endDate": end.isoformat(),
+        "metrics": "views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost",
+        "filters": "video==" + youtube_video_id,
+    }
+    url = "https://youtubeanalytics.googleapis.com/v2/reports?" + urllib.parse.urlencode(params)
+    try:
+        _, _, body = _youtube_request(url, headers={"Authorization": "Bearer " + access_token})
+        report = json.loads(body.decode("utf-8"))
+        columns = [item.get("name", "") for item in report.get("columnHeaders", [])]
+        rows = report.get("rows") or []
+        if not columns or not rows or not isinstance(rows[0], list) or len(rows[0]) != len(columns):
+            raise HTTPException(status_code=409, detail="YouTube Analytics has no metrics for this video and date range yet.")
+        metrics = dict(zip(columns, rows[0]))
+        allowed = {"views", "estimatedMinutesWatched", "averageViewDuration", "subscribersGained", "subscribersLost"}
+        metrics = {key: metrics[key] for key in allowed if key in metrics}
+        if not metrics:
+            raise HTTPException(status_code=502, detail="YouTube Analytics returned no supported metrics.")
+    except HTTPException:
+        raise
+    except (UnicodeDecodeError, json.JSONDecodeError, AttributeError, TypeError, ValueError):
+        raise HTTPException(status_code=502, detail="YouTube Analytics response could not be validated.") from None
+
+    try:
+        snapshot = record_youtube_analytics_snapshot(
+            run_id, owner, youtube_video_id, start.isoformat(), end.isoformat(), metrics
+        )
+    except (ValueError, LookupError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {
+        "run_id": run_id,
+        "video_id": youtube_video_id,
+        "snapshot": snapshot,
+        "source": "YouTube Analytics API",
+        "note": "Official video-level metrics saved. Revenue is not inferred or marked as received.",
+    }
+
+
 class YoutubeRevenueSyncInput(BaseModel):
     start_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     end_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
