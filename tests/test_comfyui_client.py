@@ -830,3 +830,53 @@ def test_reference_workflow_requires_loadimage_path_to_sampler():
     }
     assert comfyui_client._workflow_has_reference_conditioning_path(connected) is True
     assert comfyui_client._workflow_has_reference_conditioning_path(disconnected) is False
+
+
+def test_comfyui_reference_generation_uploads_and_executes_conditioning_workflow(monkeypatch):
+    workflow = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "2": {"class_type": "IPAdapterApply", "inputs": {"image": ["1", 0]}},
+        "3": {"class_type": "KSampler", "inputs": {
+            "model": ["2", 0], "positive": "__SINTU_PROMPT__",
+            "width": "__SINTU_WIDTH__", "height": "__SINTU_HEIGHT__",
+            "seed": "__SINTU_SEED__",
+        }},
+        "4": {"class_type": "SaveImage", "inputs": {"images": ["3", 0]}},
+    }
+    monkeypatch.setattr(comfyui_client, "image_workflow_status", lambda: {
+        "available": True, "reference_image_supported": True,
+        "base_url": "http://127.0.0.1:8188", "selected_checkpoint": "test.safetensors",
+    })
+    monkeypatch.setattr(
+        comfyui_client, "_load_api_workflow",
+        lambda *args, **kwargs: (workflow, True, None),
+    )
+    uploaded = []
+    monkeypatch.setattr(
+        comfyui_client, "_upload_reference_image",
+        lambda base, raw: uploaded.append((base, raw)) or "sintu-reference-test.jpg",
+    )
+    submitted = {}
+
+    def fake_request(url, data=None, timeout=30):
+        if url.endswith("/prompt"):
+            submitted.update(json.loads(data)["prompt"])
+            return b'{"prompt_id":"reference-job"}'
+        if url.endswith("/history/reference-job"):
+            return b'{"reference-job":{"outputs":{"4":{"images":[{"filename":"out.png","type":"output"}]}}}}'
+        raise AssertionError("Unexpected ComfyUI request: " + url)
+
+    monkeypatch.setattr(comfyui_client, "_request", fake_request)
+    monkeypatch.setattr(comfyui_client, "_request_media", lambda *args, **kwargs: b"generated-image")
+    monkeypatch.setattr(comfyui_client.time, "sleep", lambda seconds: None)
+
+    result, metadata = comfyui_client.generate_image_bytes(
+        "cinematic character scene", 768, 1360, seed=123,
+        return_metadata=True, reference_image=b"managed-reference-jpeg",
+    )
+    assert result == b"generated-image"
+    assert uploaded == [("http://127.0.0.1:8188", b"managed-reference-jpeg")]
+    assert submitted["1"]["inputs"]["image"] == "sintu-reference-test.jpg"
+    assert submitted["3"]["inputs"]["positive"] == "cinematic character scene"
+    assert metadata["reference_image"] is True
+    assert metadata["seed"] == 123
