@@ -154,4 +154,5 @@ def test_explicit_wikimedia_mode_wins_even_when_comfyui_is_ready(tmp_path, monke
     result = image_generator.generate_image("Historic fort", kind="scene")
 
     assert result["provider"] == "Wikimedia Commons (licensed real photograph)"
+    assert result["local"] is False
     assert result["source"]["license"] == "CC BY 4.0"
