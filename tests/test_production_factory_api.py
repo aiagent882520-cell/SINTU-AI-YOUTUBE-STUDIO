@@ -391,8 +391,21 @@ def test_local_media_route_builds_package_before_completing_package_stage():
     source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
     assert "create_delivery_package(" in source
     assert "create_video_frame_thumbnail(render_output_path, run_id)" in source
-    assert "asset_paths=[*image_paths, audio_path, music_matches[0], thumbnail_path," in source
+    assert 'asset_paths=[*image_paths, audio_path,' in source
+    assert '*([AUDIO_DIR / voice_result["filename"]] if dialogue_report else [])' in source
+    assert 'Path(item["path"]) for item in (dialogue_report or {}).get("segments", [])' in source
     assert "documentary_qa_report" in source
     assert "captions=caption_lines" in source
     assert "delivery_package['sha256']" in source
     assert '"/api/production/runs/{run_id}/package"' in source
+
+def test_factory_dashboard_connects_run_details_to_owner_scoped_youtube_analytics():
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[1] / "app" / "static" / "factory.js"
+    source = script.read_text(encoding="utf-8")
+    assert '"/api/production/runs/"+encodeURIComponent(id)+"/youtube-analytics/sync"' in source
+    assert '"/api/production/runs/"+encodeURIComponent(id)+"/youtube-analytics"' in source
+    assert "Sync YouTube Analytics" in source
+    assert "Saved YouTube Analytics" in source
+    assert "start_date:date(start),end_date:date(end)" in source

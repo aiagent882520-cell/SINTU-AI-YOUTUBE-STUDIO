@@ -26,7 +26,8 @@ def test_procedural_scene_rejects_bad_input():
             pass
 
 
-def test_image_generator_uses_offline_fallback_when_comfyui_is_unavailable(tmp_path, monkeypatch):
+def test_image_generator_uses_procedural_art_only_when_explicitly_selected(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
     monkeypatch.setattr(image_generator, "image_workflow_status", lambda: {
         "available": False, "workflow_configured": False, "server_reachable": False,
@@ -53,3 +54,19 @@ def test_image_status_exposes_fallback_without_claiming_comfyui(monkeypatch):
     assert status["procedural_fallback_available"] is True
     assert status["comfyui_available"] is False
     assert "not generative AI" in status["notice"]
+
+
+
+def test_explicit_procedural_mode_wins_even_when_comfyui_is_ready(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    monkeypatch.setattr(image_generator, "image_status", lambda: {
+        "comfyui_available": True, "local_available": True,
+        "model": "unused", "enabled_by_admin": False,
+        "provider_configured": False, "access_token_configured": False,
+    })
+    monkeypatch.setattr(image_generator, "generate_image_bytes", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("Explicit procedural mode must not invoke ComfyUI")
+    ))
+    result = image_generator.generate_image("A historic fort at sunrise")
+    assert result["provider"] == "SINTU Procedural Art (offline)"

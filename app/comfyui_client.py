@@ -46,7 +46,7 @@ def _has_excessive_json_nesting(payload, max_depth=64):
 def _load_api_workflow(env_name, required_placeholders=None):
     configured = os.getenv(env_name, "").strip()
     if not configured and env_name == "COMFYUI_IMAGE_WORKFLOW_PATH":
-        path = Path(__file__).resolve().parent.parent / "workflows" / "comfyui" / "sd15_image_api.json"
+        path = Path(__file__).resolve().parent.parent / "config" / "comfyui" / "sdxl_image_api.json"
         configured = str(path)
     elif not configured:
         return None, False, "API workflow file path is not configured."
@@ -186,10 +186,13 @@ def _select_image_checkpoint(workflow, object_info, missing_models):
             sections = info.get("input", {}) if isinstance(info, dict) else {}
             definition = (sections.get("required", {}) or {}).get(input_name, [])
             choices = definition[1].get("options", []) if isinstance(definition, list) and len(definition) > 1 and isinstance(definition[1], dict) else []
-            selected = configured or (choices[0] if isinstance(choices, list) and choices else "")
+            # Never silently select the first installed model: model ordering is
+            # arbitrary and may choose an unsuitable SD 1.5/SDXL checkpoint.
+            selected = configured
             if not selected:
                 missing_models.append({"node_id": str(node_id), "node_type": "CheckpointLoaderSimple",
-                                       "input": input_name, "configured": "No installed checkpoint found"})
+                                       "input": input_name,
+                                       "configured": "Set COMFYUI_IMAGE_CHECKPOINT to an exact installed checkpoint"})
                 return None
             inputs[input_name] = selected
             if isinstance(choices, list) and selected not in choices:
@@ -199,18 +202,58 @@ def _select_image_checkpoint(workflow, object_info, missing_models):
     return None
 
 
+def _workflow_has_reference_conditioning_path(workflow):
+    """Require LoadImage to feed a sampler, not merely contain an unused placeholder."""
+    sources = {
+        node_id for node_id, node in workflow.items()
+        if node.get("class_type") == "LoadImage"
+        and node.get("inputs", {}).get("image") == "__SINTU_REFERENCE_IMAGE__"
+    }
+    samplers = {
+        node_id for node_id, node in workflow.items()
+        if node.get("class_type") in {"KSampler", "KSamplerAdvanced"}
+    }
+    if not sources or not samplers:
+        return False
+    consumers = {}
+    for node_id, node in workflow.items():
+        for value in node.get("inputs", {}).values():
+            if (isinstance(value, list) and len(value) == 2
+                    and isinstance(value[0], str) and value[0] in workflow):
+                consumers.setdefault(value[0], set()).add(node_id)
+    pending = list(sources)
+    visited = set()
+    while pending:
+        current = pending.pop()
+        if current in samplers:
+            return True
+        if current in visited:
+            continue
+        visited.add(current)
+        pending.extend(consumers.get(current, ()))
+    return False
+
+
 def image_workflow_status():
-    return _engine_status("COMFYUI_IMAGE_WORKFLOW_PATH")
+    status = _engine_status("COMFYUI_IMAGE_WORKFLOW_PATH")
+    reference_workflow, reference_valid, _ = _load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH", ("__SINTU_REFERENCE_IMAGE__",)
+    )
+    structurally_supported = bool(
+        reference_valid and _workflow_has_reference_conditioning_path(reference_workflow)
+    )
+    status["reference_image_supported"] = bool(status["available"] and structurally_supported)
+    return status
 
 
 def video_workflow_status():
     return _engine_status("COMFYUI_VIDEO_WORKFLOW_PATH")
 
-def _replace_placeholders(value, prompt, negative, width, height, seed, checkpoint=None):
+def _replace_placeholders(value, prompt, negative, width, height, seed, checkpoint=None, reference_image_name=None):
     if isinstance(value, dict):
-        return {key: _replace_placeholders(item, prompt, negative, width, height, seed, checkpoint) for key, item in value.items()}
+        return {key: _replace_placeholders(item, prompt, negative, width, height, seed, checkpoint, reference_image_name) for key, item in value.items()}
     if isinstance(value, list):
-        return [_replace_placeholders(item, prompt, negative, width, height, seed, checkpoint) for item in value]
+        return [_replace_placeholders(item, prompt, negative, width, height, seed, checkpoint, reference_image_name) for item in value]
     if value == "__SINTU_PROMPT__":
         return prompt
     if value == "__SINTU_NEGATIVE__":
@@ -223,6 +266,8 @@ def _replace_placeholders(value, prompt, negative, width, height, seed, checkpoi
         return seed
     if value == "__SINTU_CHECKPOINT__":
         return checkpoint or os.getenv("COMFYUI_IMAGE_CHECKPOINT", "")
+    if value == "__SINTU_REFERENCE_IMAGE__":
+        return reference_image_name or value
     return value
 
 def _request(url, data=None, timeout=30):
@@ -272,18 +317,66 @@ def _validate_generation_request(prompt, width, height, timeout_seconds, *, fram
             raise ComfyUIUnavailable("Video FPS must be an integer from 1 to 60.")
 
 
-def generate_image_bytes(prompt, width, height, timeout_seconds=240):
+def _upload_reference_image(base_url, image_bytes):
+    """Upload one validated reference image into ComfyUI's local input directory."""
+    if not isinstance(image_bytes, bytes) or not image_bytes or len(image_bytes) > _MAX_IMAGE_OUTPUT_BYTES:
+        raise ComfyUIUnavailable("Reference image is empty or exceeds the ComfyUI upload limit.")
+    boundary = "----SINTU" + secrets.token_hex(16)
+    filename = "sintu-reference-" + secrets.token_hex(12) + ".jpg"
+    body = (
+        b"--" + boundary.encode() + b"\r\n"
+        + b'Content-Disposition: form-data; name="image"; filename="' + filename.encode() + b'"\r\n'
+        + b"Content-Type: image/jpeg\r\n\r\n"
+        + image_bytes + b"\r\n"
+        + b"--" + boundary.encode() + b"\r\n"
+        + b'Content-Disposition: form-data; name="type"\r\n\r\ninput\r\n'
+        + b"--" + boundary.encode() + b"\r\n"
+        + b'Content-Disposition: form-data; name="overwrite"\r\n\r\nfalse\r\n'
+        + b"--" + boundary.encode() + b"--\r\n"
+    )
+    request = urllib.request.Request(
+        base_url + "/upload/image", data=body,
+        headers={"Content-Type": "multipart/form-data; boundary=" + boundary},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            result = json.loads(response.read(64 * 1024))
+    except Exception as exc:
+        raise ComfyUIUnavailable("ComfyUI reference-image upload failed (" + type(exc).__name__ + ").") from None
+    name = result.get("name") if isinstance(result, dict) else None
+    subfolder = result.get("subfolder", "") if isinstance(result, dict) else ""
+    if (not isinstance(name, str) or not name or len(name) > 255
+            or "/" in name or "\\" in name
+            or not isinstance(subfolder, str) or subfolder not in ("", ".")):
+        raise ComfyUIUnavailable("ComfyUI returned an invalid reference-image upload path.")
+    return name
+
+
+def generate_image_bytes(prompt, width, height, timeout_seconds=240, *, seed=None, return_metadata=False, reference_image=None):
+    """Generate an image; optionally return execution provenance with the bytes."""
     _validate_generation_request(prompt, width, height, timeout_seconds)
+    if seed is None:
+        seed = secrets.randbelow(2**31 - 1)
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**31:
+        raise ComfyUIUnavailable("Image seed must be an integer from 0 to 2147483647.")
     status = image_workflow_status()
     if not status["available"]:
         raise ComfyUIUnavailable("Free ComfyUI image workflow is not configured. Set COMFYUI_IMAGE_WORKFLOW_PATH to an API-format workflow JSON.")
-    workflow, valid, reason = _load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+    required = ("__SINTU_REFERENCE_IMAGE__",) if reference_image is not None else None
+    workflow, valid, reason = _load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH", required)
     if not valid:
+        if reference_image is not None:
+            raise ComfyUIUnavailable("Reference image requested, but the configured ComfyUI workflow must include a verified reference-conditioning graph and __SINTU_REFERENCE_IMAGE__ input placeholder.")
         raise ComfyUIUnavailable(reason or "ComfyUI image workflow is invalid.")
+    if reference_image is not None and not status.get("reference_image_supported", False):
+        raise ComfyUIUnavailable("The configured ComfyUI workflow does not connect its reference LoadImage node to a supported sampler. Reference conditioning is unavailable.")
+    checkpoint = status.get("selected_checkpoint")
+    base = status["base_url"]
+    reference_image_name = _upload_reference_image(base, reference_image) if reference_image is not None else None
     workflow = _replace_placeholders(workflow, prompt,
         "text, watermark, low quality, distorted, malformed, extra limbs",
-        width, height, secrets.randbelow(2**31 - 1), status.get("selected_checkpoint"))
-    base = status["base_url"]
+        width, height, seed, checkpoint, reference_image_name)
     try:
         submitted = json.loads(_request(base + "/prompt", json.dumps({"prompt": workflow, "client_id": secrets.token_hex(12)}).encode(), 30))
         prompt_id = submitted.get("prompt_id")
@@ -303,10 +396,22 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240):
                     "subfolder": image_info.get("subfolder", ""),
                     "type": image_info.get("type", "output")
                 })
-                return _request_media(
+                image_bytes = _request_media(
                     base + "/view?" + query, timeout=30,
                     max_bytes=_MAX_IMAGE_OUTPUT_BYTES, media_kind="image"
                 )
+                if return_metadata:
+                    return image_bytes, {
+                        "engine": "ComfyUI",
+                        "workflow": "config/comfyui/sdxl_image_api.json" if not os.getenv("COMFYUI_IMAGE_WORKFLOW_PATH", "").strip() else "custom",
+                        "checkpoint": checkpoint,
+                        "checkpoint_family_verification": "unknown",
+                        "seed": seed,
+                        "prompt_id": prompt_id,
+                        "negative_prompt": "text, watermark, low quality, distorted, malformed, extra limbs",
+                        "reference_image": bool(reference_image_name),
+                    }
+                return image_bytes
         raise ComfyUIUnavailable("ComfyUI image generation timed out.")
     except ComfyUIUnavailable:
         raise

@@ -433,7 +433,7 @@ def test_comfyui_checks_each_model_input_across_all_workflow_nodes():
     ]
 
 
-def test_bundled_sd15_image_workflow_loads_without_manual_path(monkeypatch):
+def test_bundled_sdxl_cinematic_workflow_loads_without_manual_path(monkeypatch):
     monkeypatch.delenv("COMFYUI_IMAGE_WORKFLOW_PATH", raising=False)
     workflow, configured, reason = comfyui_client._load_api_workflow(
         "COMFYUI_IMAGE_WORKFLOW_PATH",
@@ -443,11 +443,17 @@ def test_bundled_sd15_image_workflow_loads_without_manual_path(monkeypatch):
     assert configured is True
     assert reason is None
     assert workflow["1"]["class_type"] == "CheckpointLoaderSimple"
+    assert workflow["1"]["inputs"]["ckpt_name"] == "__SINTU_CHECKPOINT__"
+    assert workflow["2"]["class_type"] == "CLIPTextEncodeSDXL"
+    assert workflow["3"]["class_type"] == "CLIPTextEncodeSDXL"
+    assert workflow["2"]["inputs"]["text_g"] == "__SINTU_PROMPT__"
+    assert workflow["2"]["inputs"]["text_l"] == "__SINTU_PROMPT__"
+    assert workflow["2"]["inputs"]["target_width"] == "__SINTU_WIDTH__"
     assert workflow["5"]["class_type"] == "KSampler"
     assert workflow["7"]["class_type"] == "SaveImage"
 
 
-def test_bundled_workflow_auto_selects_first_installed_checkpoint(monkeypatch):
+def test_bundled_workflow_requires_explicit_checkpoint_even_when_models_are_installed(monkeypatch):
     monkeypatch.delenv("COMFYUI_IMAGE_WORKFLOW_PATH", raising=False)
     monkeypatch.delenv("COMFYUI_IMAGE_CHECKPOINT", raising=False)
     def request(url, data=None, timeout=30):
@@ -457,14 +463,35 @@ def test_bundled_workflow_auto_selects_first_installed_checkpoint(monkeypatch):
             "CheckpointLoaderSimple": {"input": {"required": {
                 "ckpt_name": ["COMBO", {"options": ["first.safetensors", "second.safetensors"]}]
             }}},
-            "CLIPTextEncode": {}, "EmptyLatentImage": {}, "KSampler": {},
+            "CLIPTextEncodeSDXL": {}, "EmptyLatentImage": {}, "KSampler": {},
+            "VAEDecode": {}, "SaveImage": {},
+        }).encode()
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
+    monkeypatch.setattr(comfyui_client, "_request", request)
+    status = comfyui_client.image_workflow_status()
+    assert status["available"] is False
+    assert status["selected_checkpoint"] is None
+    assert "COMFYUI_IMAGE_CHECKPOINT" in status["missing_models"][0]["configured"]
+
+
+def test_bundled_workflow_accepts_explicit_installed_checkpoint(monkeypatch):
+    monkeypatch.delenv("COMFYUI_IMAGE_WORKFLOW_PATH", raising=False)
+    monkeypatch.setenv("COMFYUI_IMAGE_CHECKPOINT", "second.safetensors")
+    def request(url, data=None, timeout=30):
+        if url.endswith("/system_stats"):
+            return b'{"system":{}}'
+        return json.dumps({
+            "CheckpointLoaderSimple": {"input": {"required": {
+                "ckpt_name": ["COMBO", {"options": ["first.safetensors", "second.safetensors"]}]
+            }}},
+            "CLIPTextEncodeSDXL": {}, "EmptyLatentImage": {}, "KSampler": {},
             "VAEDecode": {}, "SaveImage": {},
         }).encode()
     monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
     monkeypatch.setattr(comfyui_client, "_request", request)
     status = comfyui_client.image_workflow_status()
     assert status["available"] is True
-    assert status["selected_checkpoint"] == "first.safetensors"
+    assert status["selected_checkpoint"] == "second.safetensors"
 
 
 def test_bundled_workflow_reports_missing_checkpoint(monkeypatch):
@@ -477,14 +504,14 @@ def test_bundled_workflow_reports_missing_checkpoint(monkeypatch):
             "CheckpointLoaderSimple": {"input": {"required": {
                 "ckpt_name": ["COMBO", {"options": []}]
             }}},
-            "CLIPTextEncode": {}, "EmptyLatentImage": {}, "KSampler": {},
+            "CLIPTextEncodeSDXL": {}, "EmptyLatentImage": {}, "KSampler": {},
             "VAEDecode": {}, "SaveImage": {},
         }).encode()
     monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
     monkeypatch.setattr(comfyui_client, "_request", request)
     status = comfyui_client.image_workflow_status()
     assert status["available"] is False
-    assert status["missing_models"][0]["configured"] == "No installed checkpoint found"
+    assert "COMFYUI_IMAGE_CHECKPOINT" in status["missing_models"][0]["configured"]
 
 
 def test_bundled_workflow_injects_selected_checkpoint_into_generation(monkeypatch):
@@ -516,7 +543,10 @@ def test_bundled_workflow_injects_selected_checkpoint_into_generation(monkeypatc
     assert submitted[0]["1"]["inputs"]["ckpt_name"] == "verified.safetensors"
     assert submitted[0]["4"]["inputs"]["width"] == 768
     assert submitted[0]["4"]["inputs"]["height"] == 1360
-    assert submitted[0]["2"]["inputs"]["text"] == "A fort at sunrise"
+    assert submitted[0]["2"]["inputs"]["text_g"] == "A fort at sunrise"
+    assert submitted[0]["2"]["inputs"]["text_l"] == "A fort at sunrise"
+    assert submitted[0]["2"]["inputs"]["target_width"] == 768
+    assert submitted[0]["2"]["inputs"]["target_height"] == 1360
 
     
 def test_bundled_workflow_rejects_configured_checkpoint_not_installed(monkeypatch):
@@ -529,7 +559,7 @@ def test_bundled_workflow_rejects_configured_checkpoint_not_installed(monkeypatc
             "CheckpointLoaderSimple": {"input": {"required": {
                 "ckpt_name": ["COMBO", {"options": []}]
             }}},
-            "CLIPTextEncode": {}, "EmptyLatentImage": {}, "KSampler": {},
+            "CLIPTextEncodeSDXL": {}, "EmptyLatentImage": {}, "KSampler": {},
             "VAEDecode": {}, "SaveImage": {},
         }).encode()
     monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
@@ -700,3 +730,153 @@ def test_comfyui_media_output_rejects_empty_or_invalid_payloads():
             except comfyui_client.ComfyUIUnavailable as exc:
                 assert media_kind in str(exc)
     assert comfyui_client._require_output_bytes(b"valid-media", "image") == b"valid-media"
+
+
+def test_comfyui_generation_rejects_invalid_seed_before_server_probe(monkeypatch):
+    import pytest
+
+    def unexpected_probe():
+        raise AssertionError("invalid seed must be rejected before contacting ComfyUI")
+
+    monkeypatch.setattr(comfyui_client, "image_workflow_status", unexpected_probe)
+    for seed in (True, -1, 2**31, "123"):
+        with pytest.raises(comfyui_client.ComfyUIUnavailable, match="seed"):
+            comfyui_client.generate_image_bytes("A documentary scene", 768, 1360, seed=seed)
+
+
+def test_comfyui_reference_placeholder_is_replaced_with_uploaded_name():
+    workflow = {"1": {"inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}}}
+    result = comfyui_client._replace_placeholders(
+        workflow, "prompt", "negative", 768, 1360, 123, "model.safetensors",
+        "sintu-reference-abc.jpg",
+    )
+    assert result["1"]["inputs"]["image"] == "sintu-reference-abc.jpg"
+
+
+def test_comfyui_reference_upload_uses_private_input_multipart(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit=-1):
+            return b'{"name":"sintu-reference-test.jpg","subfolder":"","type":"input"}'
+
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["content_type"] = request.headers["Content-type"]
+        captured["body"] = request.data
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fake_urlopen)
+    uploaded = comfyui_client._upload_reference_image("http://127.0.0.1:8188", b"jpeg-data")
+    assert uploaded == "sintu-reference-test.jpg"
+    assert captured["url"].endswith("/upload/image")
+    assert captured["content_type"].startswith("multipart/form-data; boundary=")
+    assert b'name="image"' in captured["body"]
+    assert b'name="type"' in captured["body"] and b"input" in captured["body"]
+    assert b"jpeg-data" in captured["body"]
+    assert b"\r\n" in captured["body"]
+
+
+def test_reference_workflow_must_declare_reference_image_placeholder(tmp_path):
+    workflow = tmp_path / "reference.json"
+    data = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "not-a-reference"}},
+        "2": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}},
+    }
+    workflow.write_text(json.dumps(data), encoding="utf-8")
+    loaded, valid, reason = comfyui_client._load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH", ("__SINTU_REFERENCE_IMAGE__",)
+    )
+    assert loaded is None
+    assert valid is False
+    assert "__SINTU_REFERENCE_IMAGE__" in reason
+
+
+def test_reference_upload_rejects_comfyui_subfolder_paths(monkeypatch):
+    import pytest
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit=-1):
+            return b'{"name":"reference.jpg","subfolder":"../outside","type":"input"}'
+
+    monkeypatch.setattr(
+        comfyui_client.urllib.request, "urlopen",
+        lambda *args, **kwargs: FakeResponse(),
+    )
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="invalid reference-image upload path"):
+        comfyui_client._upload_reference_image("http://127.0.0.1:8188", b"jpeg-data")
+
+
+def test_reference_workflow_requires_loadimage_path_to_sampler():
+    connected = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "2": {"class_type": "IPAdapterApply", "inputs": {"image": ["1", 0], "model": ["3", 0]}},
+        "3": {"class_type": "CheckpointLoaderSimple", "inputs": {}},
+        "4": {"class_type": "KSampler", "inputs": {"model": ["2", 0]}},
+    }
+    disconnected = {
+        **connected,
+        "2": {"class_type": "IPAdapterApply", "inputs": {"image": "unused", "model": ["3", 0]}},
+        "4": {"class_type": "KSampler", "inputs": {"model": ["3", 0]}},
+    }
+    assert comfyui_client._workflow_has_reference_conditioning_path(connected) is True
+    assert comfyui_client._workflow_has_reference_conditioning_path(disconnected) is False
+
+
+def test_comfyui_reference_generation_uploads_and_executes_conditioning_workflow(monkeypatch):
+    workflow = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "2": {"class_type": "IPAdapterApply", "inputs": {"image": ["1", 0]}},
+        "3": {"class_type": "KSampler", "inputs": {
+            "model": ["2", 0], "positive": "__SINTU_PROMPT__",
+            "width": "__SINTU_WIDTH__", "height": "__SINTU_HEIGHT__",
+            "seed": "__SINTU_SEED__",
+        }},
+        "4": {"class_type": "SaveImage", "inputs": {"images": ["3", 0]}},
+    }
+    monkeypatch.setattr(comfyui_client, "image_workflow_status", lambda: {
+        "available": True, "reference_image_supported": True,
+        "base_url": "http://127.0.0.1:8188", "selected_checkpoint": "test.safetensors",
+    })
+    monkeypatch.setattr(
+        comfyui_client, "_load_api_workflow",
+        lambda *args, **kwargs: (workflow, True, None),
+    )
+    uploaded = []
+    monkeypatch.setattr(
+        comfyui_client, "_upload_reference_image",
+        lambda base, raw: uploaded.append((base, raw)) or "sintu-reference-test.jpg",
+    )
+    submitted = {}
+
+    def fake_request(url, data=None, timeout=30):
+        if url.endswith("/prompt"):
+            submitted.update(json.loads(data)["prompt"])
+            return b'{"prompt_id":"reference-job"}'
+        if url.endswith("/history/reference-job"):
+            return b'{"reference-job":{"outputs":{"4":{"images":[{"filename":"out.png","type":"output"}]}}}}'
+        raise AssertionError("Unexpected ComfyUI request: " + url)
+
+    monkeypatch.setattr(comfyui_client, "_request", fake_request)
+    monkeypatch.setattr(comfyui_client, "_request_media", lambda *args, **kwargs: b"generated-image")
+    monkeypatch.setattr(comfyui_client.time, "sleep", lambda seconds: None)
+
+    result, metadata = comfyui_client.generate_image_bytes(
+        "cinematic character scene", 768, 1360, seed=123,
+        return_metadata=True, reference_image=b"managed-reference-jpeg",
+    )
+    assert result == b"generated-image"
+    assert uploaded == [("http://127.0.0.1:8188", b"managed-reference-jpeg")]
+    assert submitted["1"]["inputs"]["image"] == "sintu-reference-test.jpg"
+    assert submitted["3"]["inputs"]["positive"] == "cinematic character scene"
+    assert metadata["reference_image"] is True
+    assert metadata["seed"] == 123

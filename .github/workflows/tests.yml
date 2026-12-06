@@ -199,6 +199,7 @@ jobs:
           PIPER_EXECUTABLE: piper
           PIPER_MODEL_PATH: ${{ github.workspace }}/models/voices/hi_IN-pratham-medium.onnx
           SINTU_RENDER_TIMEOUT_SECONDS: "600"
+          SINTU_IMAGE_GENERATION_MODE: procedural
         run: |
           set -euo pipefail
           python scripts/live_e2e.py --offline-video --topic "भारत के 10 रहस्यमयी किलों पर 60 सेकंड का हिंदी वीडियो" | tee offline-video-report.json

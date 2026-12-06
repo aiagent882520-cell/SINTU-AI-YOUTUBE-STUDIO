@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import math
 import shutil
 import struct
@@ -14,7 +15,7 @@ from PIL import Image
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main, video_renderer
+from app import main, video_renderer, voice_generator
 
 
 def _write_test_tone(path: Path, seconds: float, frequency: float) -> None:
@@ -53,6 +54,10 @@ def test_documentary_factory_api_renders_real_animated_mp4_with_audio_and_subtit
     audio_dir.mkdir(parents=True)
     music_dir.mkdir(parents=True)
     image_dir.mkdir(parents=True)
+    monkeypatch.setattr(voice_generator, "AUDIO_DIR", audio_dir)
+    voice_model = data_dir / "models" / "voices" / "hi_IN-pratham-medium.onnx"
+    voice_model.parent.mkdir(parents=True)
+    voice_model.write_bytes(b"test-model-metadata-only")
 
     prompts = [
         "Map animation: an illustrated map traces the ancient trade route across India.",
@@ -138,8 +143,32 @@ def test_documentary_factory_api_renders_real_animated_mp4_with_audio_and_subtit
     })
     monkeypatch.setattr(main, "_approve_owner_review_for_media", lambda *_args: None)
     monkeypatch.setattr(main, "voice_status", lambda: {"local_available": True, "local_engine": "Piper TTS"})
-    monkeypatch.setattr(main, "generate_voiceover", lambda _text: {
-        "audio_id": voice_id, "filename": "voice.wav", "provider": "Local TTS", "voice": "Piper TTS",
+    voice_counter = {"value": 0}
+
+    def fake_generate_voiceover(text, voice="alloy"):
+        if voice == "alloy":
+            return {
+                "audio_id": voice_id, "filename": "voice.wav", "provider": "Local TTS",
+                "voice": "Piper TTS", "model": voice_model.name,
+            }
+        voice_counter["value"] += 1
+        filename = f"dialogue-{voice_counter['value']}.wav"
+        _write_test_tone(audio_dir / filename, 0.35, 330)
+        return {
+            "audio_id": f"{voice_counter['value']:032x}", "filename": filename,
+            "provider": "Local TTS", "voice": "Piper TTS", "model": voice_model.name,
+        }
+
+    monkeypatch.setattr(main, "generate_voiceover", fake_generate_voiceover)
+    monkeypatch.setattr(main, "assign_character_voices", lambda characters, overrides=None: {
+        "assignments": {
+            "guide": {
+                "character_id": "guide", "gender": "male", "profile_id": "pratham",
+                "model_path": str(voice_model), "supports_emotions": [], "engine": "Piper TTS", "quality": "neural",
+                "assignment_provenance": "profile_metadata_compatibility",
+                "identity_verification": "assignment_consistency_only_not_biometric",
+            }
+        }
     })
     monkeypatch.setattr(main, "generate_music", lambda *_args: {
         "music_id": music_id, "provider": "Local procedural test music",
@@ -186,6 +215,13 @@ def test_documentary_factory_api_renders_real_animated_mp4_with_audio_and_subtit
             json={
                 "scene_prompts": prompts,
                 "narration": narration,
+                "characters": [
+                    {"character_id": "guide", "age_group": "adult", "gender": "male", "role": "Narrator"}
+                ],
+                "dialogue_segments": [
+                    {"character_id": "guide", "scene_index": 0, "text": "यह पात्र का संवाद है।",
+                     "start_seconds": 0.4, "volume": 0.7, "emotion": "hopeful"}
+                ],
                 "subtitles": captions,
                 "burn_subtitles": True,
                 "sound_effects_enabled": True,
@@ -200,6 +236,9 @@ def test_documentary_factory_api_renders_real_animated_mp4_with_audio_and_subtit
     result = response.json()
     assert result["video_rendered"] is True
     assert result["published"] is False
+    assert result["dialogue"]["segment_count"] == 1
+    assert result["dialogue"]["character_profiles"] == {"guide": "pratham"}
+    assert result["dialogue"]["identity_verification"] == "assignment_consistency_only_not_biometric"
     assert result["captions_burned_in"] is True
     assert len(result["subtitles"]) == 15
     assert result["render"]["animation_mode"] == "scene-aware 2D documentary animation"
@@ -276,3 +315,38 @@ def test_documentary_voice_gate_rejects_espeak_and_accepts_piper():
     assert main._documentary_voice_requirement_error(
         "2d-cartoon", {"local_available": True, "local_engine": "eSpeak NG Hindi"}
     ) is None
+
+
+def test_real_piper_dialogue_segment_is_synthesized_and_mixed_when_installed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The offline CI job installs a pinned Piper model; generic jobs skip honestly."""
+    from app import voice_director, voice_generator
+
+    piper = shutil.which(os.getenv("PIPER_EXECUTABLE", "piper"))
+    model = os.getenv("PIPER_MODEL_PATH", "").strip()
+    if not piper or not model or not Path(model).is_file():
+        pytest.skip("A verified local Hindi Piper executable and model are not installed.")
+    monkeypatch.setattr(voice_generator, "AUDIO_DIR", tmp_path / "generated_audio")
+    assignment = voice_director.assign_character_voices([{
+        "character_id": "test-narrator", "age_group": "adult",
+        "gender": "male", "role": "Narrator", "emotion": "neutral",
+    }])["assignments"]["test-narrator"]
+    generated = voice_generator.generate_voiceover("यह पात्र अपना संवाद बोल रहा है।", "male")
+    assert generated["voice"] == "Piper TTS"
+    assert generated["model"] == Path(model).name
+    segment = {
+        **assignment,
+        "scene_index": 0,
+        "start_seconds": 0.25,
+        "volume": 0.8,
+        "audio_path": str(voice_generator.AUDIO_DIR / generated["filename"]),
+        "requested_emotion": "neutral",
+        "achieved_emotion": "neutral",
+        "emotion_supported": False,
+    }
+    mixed = voice_generator.mix_dialogue_segments(None, [segment], [6.0])
+    assert mixed["segment_count"] == 1
+    assert mixed["character_profiles"] == {"test-narrator": assignment["profile_id"]}
+    assert mixed["path"].is_file()
+    assert voice_generator._validate_audio_file(mixed["path"], "mp3")["size_bytes"] > 44

@@ -282,3 +282,192 @@ def generate_voiceover(text: str, voice: str = "alloy") -> dict:
         if "output" in locals():
             output.unlink(missing_ok=True)
         raise VoiceGenerationFailed(f"Voice generation failed ({type(exc).__name__}). Check API quota and model access.") from None
+
+
+def mix_dialogue_segments(
+    narration_path: Path | None,
+    segments: list[dict],
+    scene_durations: list[float],
+) -> dict:
+    """Mix validated character dialogue into one scene-aligned narration track.
+
+    Segment offsets are relative to their scene. Files must be generated audio
+    inside AUDIO_DIR; character/profile identity is checked before FFmpeg runs.
+    """
+    if not isinstance(segments, list) or not segments or len(segments) > 100:
+        raise ValueError("Between 1 and 100 dialogue segments are required.")
+    if not isinstance(scene_durations, list) or not scene_durations:
+        raise ValueError("Scene durations are required for dialogue timing.")
+    durations = []
+    for value in scene_durations:
+        try:
+            duration = float(value)
+        except (TypeError, ValueError):
+            raise ValueError("Scene durations must be finite positive numbers.") from None
+        if not 0 < duration <= 600:
+            raise ValueError("Scene durations must be between 0 and 600 seconds.")
+        durations.append(duration)
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        raise VoiceUnavailable("FFmpeg and FFprobe are required to mix timed character dialogue.")
+    if narration_path is not None:
+        narration_path = Path(narration_path)
+        if narration_path.is_symlink() or not narration_path.is_file():
+            raise VoiceGenerationFailed("Narration audio is missing or unsafe.")
+        _validate_audio_file(narration_path, narration_path.suffix.lstrip(".").lower())
+    profile_by_character = {}
+    model_by_character = {}
+    prepared = []
+    total_segment_bytes = 0
+    scene_offsets = [0.0]
+    for duration in durations:
+        scene_offsets.append(scene_offsets[-1] + duration)
+    for index, item in enumerate(segments):
+        if not isinstance(item, dict):
+            raise ValueError("Dialogue segment metadata must be an object.")
+        try:
+            scene_index = int(item["scene_index"])
+            start = float(item["start_seconds"])
+            volume = float(item.get("volume", 1.0))
+            character_id = str(item["character_id"]).strip()
+            profile_id = str(item["profile_id"]).strip()
+            path = Path(item["audio_path"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"Dialogue segment {index} has incomplete metadata.") from None
+        if (scene_index < 0 or scene_index >= len(durations)
+                or not character_id or not profile_id
+                or not 0 <= start < durations[scene_index]
+                or not 0 < volume <= 1
+                or not path.is_file() or path.is_symlink()):
+            raise ValueError(f"Dialogue segment {index} has invalid scene, timing, volume, or audio file.")
+        try:
+            path.resolve().relative_to(AUDIO_DIR.resolve())
+        except ValueError:
+            raise ValueError(f"Dialogue segment {index} audio must remain inside generated_audio.") from None
+        if (item.get("assignment_provenance") != "profile_metadata_compatibility"
+                or str(item.get("engine", "")).casefold() != "piper tts"
+                or str(item.get("quality", "")).casefold() != "neural"):
+            raise ValueError(f"Dialogue segment {index} is missing verified Piper neural profile provenance.")
+        if item.get("identity_verification") != "assignment_consistency_only_not_biometric":
+            raise ValueError(f"Dialogue segment {index} has an invalid identity-verification claim.")
+        model_path = Path(str(item.get("model_path") or ""))
+        if model_path.is_symlink() or not model_path.is_file() or model_path.stat().st_size <= 0:
+            raise ValueError(f"Dialogue segment {index} assigned model file is missing or unsafe.")
+        previous = profile_by_character.setdefault(character_id, profile_id)
+        previous_model = model_by_character.setdefault(character_id, str(model_path.resolve()))
+        if previous != profile_id or previous_model != str(model_path.resolve()):
+            raise ValueError(f"Character {character_id!r} was assigned conflicting voice profiles or models.")
+        requested_emotion = str(item.get("requested_emotion", "neutral")).casefold()
+        achieved_emotion = str(item.get("achieved_emotion", "neutral")).casefold()
+        supported_emotions = [str(value).casefold() for value in item.get("supports_emotions", [])]
+        if requested_emotion not in {
+            "happy", "sad", "angry", "fearful", "curious", "surprised",
+            "calm", "hopeful", "serious", "whispering", "neutral",
+        }:
+            raise ValueError(f"Dialogue segment {index} has an invalid requested emotion.")
+        if item.get("emotion_supported") is True:
+            if requested_emotion not in supported_emotions or achieved_emotion != requested_emotion:
+                raise ValueError(f"Dialogue segment {index} claims an unverified emotion capability.")
+        elif achieved_emotion != "neutral":
+            raise ValueError(f"Dialogue segment {index} claims unsupported emotional delivery.")
+        segment_info = _validate_audio_file(path, path.suffix.lstrip(".").lower())
+        total_segment_bytes += int(segment_info["size_bytes"])
+        if total_segment_bytes > 250 * 1024 * 1024:
+            raise ValueError("Dialogue source audio exceeds the 250 MB aggregate safety limit.")
+        try:
+            probe = subprocess.run(
+                [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type",
+                 "-of", "json", str(path)],
+                capture_output=True, text=True, timeout=20, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise VoiceGenerationFailed(f"Dialogue segment {index} FFprobe validation failed or timed out.") from None
+        try:
+            metadata = json.loads(probe.stdout) if probe.returncode == 0 else {}
+            segment_duration = float(metadata.get("format", {}).get("duration", 0))
+            has_audio = any(stream.get("codec_type") == "audio" for stream in metadata.get("streams", []))
+        except (ValueError, TypeError, json.JSONDecodeError):
+            raise VoiceGenerationFailed(f"Dialogue segment {index} could not be decoded by FFprobe.") from None
+        if not has_audio or not 0.1 <= segment_duration <= MAX_AUDIO_SECONDS:
+            raise VoiceGenerationFailed(f"Dialogue segment {index} has invalid decoded audio duration.")
+        if start + segment_duration > durations[scene_index] + 0.02:
+            raise ValueError(f"Dialogue segment {index} crosses its scene boundary.")
+        prepared.append({
+            "path": path,
+            "offset": scene_offsets[scene_index] + start,
+            "volume": volume,
+            "duration": segment_duration,
+            "scene_index": scene_index,
+            "character_id": character_id,
+            "profile_id": profile_id,
+            "model_path": model_path.name,
+            "engine": item.get("engine"),
+            "quality": item.get("quality"),
+            "requested_emotion": item.get("requested_emotion", "neutral"),
+            "achieved_emotion": item.get("achieved_emotion", "neutral"),
+        })
+    total_duration = scene_offsets[-1]
+    if total_duration > 1800:
+        raise ValueError("Dialogue timeline cannot exceed 30 minutes.")
+    output_id = uuid.uuid4().hex
+    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    output = AUDIO_DIR / f"{output_id}.mp3"
+    command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-filter_complex_threads", "1"]
+    input_count = 0
+    if narration_path is not None:
+        command += ["-i", str(narration_path)]
+        input_count += 1
+    for item in prepared:
+        command += ["-i", str(item["path"])]
+    filters = []
+    labels = []
+    next_input = 0
+    if narration_path is not None:
+        filters.append(f"[{next_input}:a]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,volume=1[narration]")
+        labels.append("[narration]")
+        next_input += 1
+    for index, item in enumerate(prepared):
+        delay_ms = round(item["offset"] * 1000)
+        label = f"dialogue{index}"
+        filters.append(
+            f"[{next_input}:a]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,"
+            f"volume={item['volume']:.4f},adelay={delay_ms}|{delay_ms},"
+            f"apad,atrim=duration={total_duration:.3f}[{label}]"
+        )
+        labels.append(f"[{label}]")
+        next_input += 1
+    filters.append(
+        "".join(labels) +
+        f"amix=inputs={len(labels)}:duration=longest:dropout_transition=0:normalize=0,"
+        f"alimiter=limit=0.95,atrim=duration={total_duration:.3f}[mixed]"
+    )
+    command += [
+        "-filter_complex", ";".join(filters), "-map", "[mixed]",
+        "-c:a", "libmp3lame", "-b:a", "160k", "-ar", "48000", "-ac", "2",
+        "-t", f"{total_duration:.3f}", str(output),
+    ]
+    try:
+        completed = subprocess.run(command, capture_output=True, text=True, timeout=180, check=False)
+        if completed.returncode != 0 or not output.is_file():
+            raise VoiceGenerationFailed("FFmpeg could not mix the scene-aligned dialogue track.")
+        audio_info = _validate_audio_file(output, "mp3")
+    except (OSError, subprocess.TimeoutExpired):
+        output.unlink(missing_ok=True)
+        raise VoiceGenerationFailed("Timed dialogue mixing failed or timed out.") from None
+    except Exception:
+        output.unlink(missing_ok=True)
+        raise
+    return {
+        "audio_id": output_id,
+        "path": output,
+        "filename": output.name,
+        "duration_seconds": total_duration,
+        "size_bytes": audio_info["size_bytes"],
+        "segment_count": len(prepared),
+        "segments": prepared,
+        "character_profiles": profile_by_character,
+        "character_models": {character_id: Path(model_path).name
+                             for character_id, model_path in model_by_character.items()},
+        "mixing": "FFmpeg MP3 160kbps, 48kHz stereo, scene-relative offsets, bounded limiter",
+    }

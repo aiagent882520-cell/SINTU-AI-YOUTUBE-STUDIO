@@ -259,3 +259,84 @@ def test_youtube_oauth_invalid_grant_is_sanitized(tmp_path, monkeypatch):
         assert "sensitive refresh token detail" not in exc.detail
     else:
         raise AssertionError("invalid_grant must require channel reconnection")
+
+def test_production_run_analytics_sync_uses_only_its_verified_upload(tmp_path, monkeypatch):
+    configure_youtube_test(tmp_path, monkeypatch)
+    run_id = "a" * 32
+    video_id = "abcdefghijk"
+    with main.db() as conn:
+        conn.execute(
+            """INSERT INTO youtube_uploads(
+                calendar_id,video_id,channel_id,title,description_sha256,privacy_status,
+                file_size,file_sha256,encrypted_session_uri,acknowledged_offset,status,
+                youtube_video_id,processing_status,created_at,updated_at,production_run_id
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (7, "b" * 32, "channel-123", "Verified render", "desc", "private",
+             1000, "hash", None, 1000, "COMPLETED", video_id, "processed",
+             "now", "now", run_id),
+        )
+
+    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-a")
+    monkeypatch.setattr(main, "get_production_run", lambda rid, owner: (
+        {"id": rid, "owner_username": owner, "status": "completed"} if rid == run_id and owner == "owner-a" else None
+    ))
+    monkeypatch.setattr(main, "_youtube_connection", lambda: {"channel_id": "channel-123"})
+    monkeypatch.setattr(main, "validate_publishable_render_binding", lambda run, video_id: True)
+    monkeypatch.setattr(main, "_youtube_access_token", lambda: "access-token")
+    calls = []
+
+    def fake_youtube_request(url, data=None, headers=None, method=None):
+        calls.append((url, headers))
+        return 200, {}, json.dumps({
+            "columnHeaders": [
+                {"name": "views"}, {"name": "estimatedMinutesWatched"},
+                {"name": "averageViewDuration"}, {"name": "subscribersGained"}, {"name": "subscribersLost"},
+            ],
+            "rows": [[42, 13.5, 19.2, 1, 0]],
+        }).encode()
+
+    saved = {}
+    def fake_record(rid, owner, vid, start, end, metrics):
+        saved.update({"run_id": rid, "owner": owner, "video_id": vid,
+                      "start": start, "end": end, "metrics": metrics})
+        return {"run_id": rid, "youtube_video_id": vid, "metrics": metrics}
+
+    monkeypatch.setattr(main, "_youtube_request", fake_youtube_request)
+    monkeypatch.setattr(main, "record_youtube_analytics_snapshot", fake_record)
+    result = main.sync_production_run_youtube_analytics(
+        run_id, object(), start_date="2026-11-01", end_date="2026-11-30"
+    )
+
+    assert result["source"] == "YouTube Analytics API"
+    assert result["youtube_video_id"] == video_id
+    assert saved == {
+        "run_id": run_id, "owner": "owner-a", "video_id": video_id,
+        "start": "2026-11-01", "end": "2026-11-30",
+        "metrics": {
+            "views": 42, "estimatedMinutesWatched": 13.5,
+            "averageViewDuration": 19.2, "subscribersGained": 1, "subscribersLost": 0,
+        },
+    }
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(calls[0][0]).query)
+    assert query["filters"] == ["video==" + video_id]
+    assert calls[0][1]["Authorization"] == "Bearer access-token"
+
+
+def test_production_run_analytics_sync_rejects_missing_verified_upload(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+
+    configure_youtube_test(tmp_path, monkeypatch)
+    run_id = "c" * 32
+    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-a")
+    monkeypatch.setattr(main, "get_production_run", lambda rid, owner: {
+        "id": rid, "owner_username": owner, "status": "completed"
+    })
+    try:
+        main.sync_production_run_youtube_analytics(
+            run_id, object(), start_date="2026-11-01", end_date="2026-11-30"
+        )
+    except HTTPException as exc:
+        assert exc.status_code == 409
+        assert "completed, verified YouTube upload" in exc.detail
+    else:
+        raise AssertionError("Analytics sync must require a verified upload linked to this run.")

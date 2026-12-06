@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import pytest
 
-from app import main, video_renderer
+from app import image_generator, main, video_renderer
 
 def client_for_test(tmp_path, monkeypatch):
     monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
@@ -502,19 +502,22 @@ def test_voiceover_requires_media_access_token(tmp_path, monkeypatch):
     assert allowed.json()["format"] == "MP3"
 
 
-def test_offline_procedural_image_generation_is_available_by_default(tmp_path, monkeypatch):
+def test_offline_procedural_image_generation_requires_explicit_opt_in(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     client = client_for_test(tmp_path, monkeypatch)
     monkeypatch.delenv("ENABLE_PAID_MEDIA_GENERATION", raising=False)
     capabilities = client.get("/api/images/capabilities").json()
-    assert capabilities["available"] is True
-    assert capabilities["procedural_fallback_available"] is True
+    assert capabilities["available"] is False
+    assert capabilities["production_image_ready"] is False
+    assert capabilities["procedural_available"] is True
     assert capabilities["comfyui_available"] is False
     response = client.post("/api/images", json={"prompt": "A cinematic mountain", "kind": "scene", "aspect": "portrait"})
     assert response.status_code == 200
     assert response.json()["provider"] == "SINTU Procedural Art (offline)"
 
 
-def test_offline_image_fallback_does_not_require_paid_access_token(tmp_path, monkeypatch):
+def test_explicit_offline_procedural_mode_does_not_require_paid_access_token(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     client = client_for_test(tmp_path, monkeypatch)
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
@@ -531,7 +534,7 @@ def test_image_generation_endpoint_contract(tmp_path, monkeypatch):
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("MEDIA_GENERATION_TOKEN", "expected-token")
-    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect: {
+    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect, seed=None: {
         "image_id": "b" * 32, "url": "/api/images/" + "b" * 32,
         "kind": kind, "aspect": aspect, "width": 1536, "height": 1024,
         "format": "JPEG", "size_bytes": 1234, "model": "test-image-model"
@@ -3232,9 +3235,12 @@ def test_scene_image_prompts_are_text_free(tmp_path, monkeypatch):
     captured = {}
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path / "images")
     monkeypatch.setattr(image_generator, "image_workflow_status", lambda: {"available": True, "workflow_configured": True})
-    def fake_generate(prompt, width, height):
+    def fake_generate(prompt, width, height, *, seed=None, return_metadata=False, reference_image=None):
         captured["prompt"] = prompt
-        return output.getvalue()
+        raw = output.getvalue()
+        if return_metadata:
+            return raw, {"engine": "test", "seed": seed, "reference_image": bool(reference_image)}
+        return raw
     monkeypatch.setattr(image_generator, "generate_image_bytes", fake_generate)
     image_generator.generate_image("A mysterious ancient stepwell", kind="scene", aspect="portrait")
     assert "no text" in captured["prompt"].lower()
@@ -4739,3 +4745,21 @@ def test_production_run_youtube_analytics_sync_enforces_lifecycle_and_date_range
     )
     assert oversized_range.status_code == 422
     assert "365 days" in oversized_range.json()["detail"]
+
+
+
+def test_image_api_fails_closed_instead_of_using_procedural_art_by_default(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.delenv("SINTU_IMAGE_GENERATION_MODE", raising=False)
+    monkeypatch.delenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", raising=False)
+    monkeypatch.setattr(image_generator, "image_workflow_status", lambda: {
+        "available": False, "workflow_configured": False,
+        "server_reachable": False, "workflow_valid": False,
+        "nodes_verified": False, "missing_nodes": [],
+        "missing_models": [], "reason": "ComfyUI is not configured",
+    })
+
+    response = client.post("/api/images", json={"prompt": "Photorealistic cinematic scene"})
+
+    assert response.status_code == 503
+    assert "AI image generation is required" in response.json()["detail"]
