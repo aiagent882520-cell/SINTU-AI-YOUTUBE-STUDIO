@@ -19,7 +19,7 @@ def test_production_dialogue_helper_synthesizes_assigned_piper_and_mixes(tmp_pat
         "assignments": {
             "hero": {
                 "character_id": "hero", "gender": "male", "profile_id": "pratham",
-                "model_path": str(model), "supports_emotions": [],
+                "model_path": str(model), "supports_emotions": [], "engine": "Piper TTS", "quality": "neural",
                 "assignment_provenance": "profile_metadata_compatibility",
                 "identity_verification": "assignment_consistency_only_not_biometric",
             }
@@ -64,7 +64,7 @@ def test_production_dialogue_helper_rejects_synthetic_substitution(tmp_path, mon
     monkeypatch.setattr(main, "AUDIO_DIR", audio_dir)
     monkeypatch.setattr(main, "assign_character_voices", lambda *a, **k: {
         "assignments": {"hero": {"gender": "male", "profile_id": "pratham",
-                                  "model_path": str(model), "supports_emotions": []}}
+                                  "model_path": str(model), "supports_emotions": [], "engine": "Piper TTS", "quality": "neural"}}
     })
     monkeypatch.setattr(main, "generate_voiceover", lambda *a, **k: {
         "voice": "eSpeak NG Hindi", "model": "Hindi", "filename": generated.name

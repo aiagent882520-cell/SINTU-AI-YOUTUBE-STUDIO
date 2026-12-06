@@ -135,6 +135,8 @@ def assign_character_voices(
             profile for profile in profiles
             if profile.get("enabled") is True
             and _normal(profile.get("gender")) == gender
+            and _normal(profile.get("engine")) == "piper tts"
+            and _normal(profile.get("quality")) == "neural"
             and age in [_normal(value) for value in profile.get("age_groups", [])]
             and ("*" in [_normal(value) for value in profile.get("roles", [])]
                  or _normal(role) in [_normal(value) for value in profile.get("roles", [])])

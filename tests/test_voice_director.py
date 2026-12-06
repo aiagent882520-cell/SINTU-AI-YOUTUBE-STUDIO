@@ -115,7 +115,7 @@ def test_timed_dialogue_mixer_applies_scene_relative_offsets(tmp_path, monkeypat
         None,
         [{
             "scene_index": 1, "start_seconds": 0.5, "volume": 0.8,
-            "character_id": "hero", "profile_id": "pratham",
+            "character_id": "hero", "profile_id": "pratham", "engine": "Piper TTS", "quality": "neural",
             "audio_path": str(segment_path),
             "assignment_provenance": "profile_metadata_compatibility",
             "identity_verification": "assignment_consistency_only_not_biometric",
@@ -149,7 +149,7 @@ def test_timed_dialogue_mixer_rejects_scene_boundary_crossing(tmp_path, monkeypa
             None,
             [{
                 "scene_index": 0, "start_seconds": 0.5, "volume": 1,
-                "character_id": "hero", "profile_id": "pratham",
+                "character_id": "hero", "profile_id": "pratham", "engine": "Piper TTS", "quality": "neural",
                 "audio_path": str(segment_path),
                 "assignment_provenance": "profile_metadata_compatibility",
                 "identity_verification": "assignment_consistency_only_not_biometric",
@@ -178,6 +178,7 @@ def test_timed_dialogue_mixer_rejects_conflicting_character_profiles(tmp_path, m
     common = {
         "scene_index": 0, "start_seconds": 0, "volume": 1,
         "character_id": "hero",
+        "engine": "Piper TTS", "quality": "neural",
         "assignment_provenance": "profile_metadata_compatibility",
         "identity_verification": "assignment_consistency_only_not_biometric",
         "emotion_supported": False, "achieved_emotion": "neutral",

@@ -294,8 +294,8 @@ def mix_dialogue_segments(
     Segment offsets are relative to their scene. Files must be generated audio
     inside AUDIO_DIR; character/profile identity is checked before FFmpeg runs.
     """
-    if not isinstance(segments, list) or not segments:
-        raise ValueError("At least one dialogue segment is required.")
+    if not isinstance(segments, list) or not segments or len(segments) > 200:
+        raise ValueError("Between 1 and 200 dialogue segments are required.")
     if not isinstance(scene_durations, list) or not scene_durations:
         raise ValueError("Scene durations are required for dialogue timing.")
     durations = []
@@ -343,14 +343,27 @@ def mix_dialogue_segments(
             path.resolve().relative_to(AUDIO_DIR.resolve())
         except ValueError:
             raise ValueError(f"Dialogue segment {index} audio must remain inside generated_audio.") from None
-        if item.get("assignment_provenance") != "profile_metadata_compatibility":
-            raise ValueError(f"Dialogue segment {index} is missing valid voice-assignment provenance.")
+        if (item.get("assignment_provenance") != "profile_metadata_compatibility"
+                or str(item.get("engine", "")).casefold() != "piper tts"
+                or str(item.get("quality", "")).casefold() != "neural"):
+            raise ValueError(f"Dialogue segment {index} is missing verified Piper neural profile provenance.")
         if item.get("identity_verification") != "assignment_consistency_only_not_biometric":
             raise ValueError(f"Dialogue segment {index} has an invalid identity-verification claim.")
         previous = profile_by_character.setdefault(character_id, profile_id)
         if previous != profile_id:
             raise ValueError(f"Character {character_id!r} was assigned conflicting voice profiles.")
-        if item.get("emotion_supported") is not True and item.get("achieved_emotion") != "neutral":
+        requested_emotion = str(item.get("requested_emotion", "neutral")).casefold()
+        achieved_emotion = str(item.get("achieved_emotion", "neutral")).casefold()
+        supported_emotions = [str(value).casefold() for value in item.get("supports_emotions", [])]
+        if requested_emotion not in {
+            "happy", "sad", "angry", "fearful", "curious", "surprised",
+            "calm", "hopeful", "serious", "whispering", "neutral",
+        }:
+            raise ValueError(f"Dialogue segment {index} has an invalid requested emotion.")
+        if item.get("emotion_supported") is True:
+            if requested_emotion not in supported_emotions or achieved_emotion != requested_emotion:
+                raise ValueError(f"Dialogue segment {index} claims an unverified emotion capability.")
+        elif achieved_emotion != "neutral":
             raise ValueError(f"Dialogue segment {index} claims unsupported emotional delivery.")
         _validate_audio_file(path, path.suffix.lstrip(".").lower())
         probe = subprocess.run(
@@ -380,10 +393,12 @@ def mix_dialogue_segments(
             "achieved_emotion": item.get("achieved_emotion", "neutral"),
         })
     total_duration = scene_offsets[-1]
+    if total_duration > 1800:
+        raise ValueError("Dialogue timeline cannot exceed 30 minutes.")
     output_id = uuid.uuid4().hex
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     output = AUDIO_DIR / f"{output_id}.wav"
-    command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
+    command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-filter_complex_threads", "1"]
     input_count = 0
     if narration_path is not None:
         command += ["-i", str(narration_path)]
