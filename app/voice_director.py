@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import shutil
 import subprocess
 import uuid
@@ -75,7 +74,6 @@ def assign_dialogue_profiles(
     if not isinstance(segments, list) or not segments or len(segments) > 200:
         raise VoiceDirectorError("Provide 1 to 200 dialogue segments.")
 
-    character_map: dict[str, dict[str, Any]] = {}
     assignments: dict[str, dict[str, Any]] = {}
     for raw in characters:
         if not isinstance(raw, dict):
@@ -121,8 +119,6 @@ def assign_dialogue_profiles(
             "identity_level": "stable_profile_assignment_only",
             "biometric_voice_verification": False,
         }
-        character_map[character_id] = raw
-
     planned: list[dict[str, Any]] = []
     seen_segment_ids: set[str] = set()
     for raw in segments:
@@ -256,9 +252,12 @@ def synthesize_dialogue_track(
             model_path = Path(model)
             if model_path.is_symlink() or not model_path.is_file():
                 raise VoiceSynthesisUnavailable("The configured Piper model is not a safe regular file.")
-            result = voice_generator.generate_voiceover(
-                segment["text"], segment["assignment"]["gender"]
-            )
+            try:
+                result = voice_generator.generate_voiceover(
+                    segment["text"], segment["assignment"]["gender"]
+                )
+            except (voice_generator.VoiceUnavailable, voice_generator.VoiceGenerationFailed, ValueError) as exc:
+                raise VoiceSynthesisUnavailable(f"Local Piper dialogue synthesis failed: {exc}") from None
             audio_id = str(result.get("audio_id") or "")
             filename = str(result.get("filename") or "")
             if not (len(audio_id) == 32 and all(ch in "0123456789abcdef" for ch in audio_id)
@@ -333,7 +332,10 @@ def synthesize_dialogue_track(
             "-t", f"{total_duration:.6f}", str(mixed_path),
         ]
         timeout = max(30, min(300, int(total_duration * 5) + 30))
-        completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        try:
+            completed = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            raise VoiceSynthesisUnavailable("FFmpeg dialogue mixing failed or exceeded its bounded timeout.") from None
         if completed.returncode != 0 or not mixed_path.is_file() or mixed_path.stat().st_size <= 44:
             raise VoiceSynthesisUnavailable("FFmpeg could not create the final dialogue mix.")
         mixed_info = _probe_audio(mixed_path)
