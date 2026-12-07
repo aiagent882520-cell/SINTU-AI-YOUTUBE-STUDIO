@@ -101,7 +101,7 @@ def image_status():
         "comfyui_available": comfy["available"],
         "procedural_fallback_available": True,
         "local_workflow_configured": comfy["workflow_configured"],
-        "local_diagnostics": {key: comfy.get(key) for key in ("server_reachable", "workflow_valid", "nodes_verified", "missing_nodes", "missing_models", "selected_checkpoint", "reason")},
+        "local_diagnostics": {key: comfy.get(key) for key in ("server_reachable", "workflow_valid", "nodes_verified", "missing_nodes", "missing_models", "selected_checkpoint", "system_info", "reason")},
         "enabled_by_admin": enabled,
         "provider_configured": configured,
         "access_token_configured": token_configured,
