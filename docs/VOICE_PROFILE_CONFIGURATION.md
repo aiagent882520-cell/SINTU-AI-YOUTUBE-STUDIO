@@ -52,3 +52,39 @@ The current Piper adapter supports male/female model selection but does not expo
 A configured age group is an Owner's explicit listening/acceptance assertion backed by a pinned model file; software cannot infer a speaker's perceived age or verify a character identity biometrically. Stable profile assignment means the same configured profile is reused for that character across scenes, not voice-cloning identity verification.
 
 Production dialogue requires local Piper and FFmpeg/FFprobe. eSpeak and paid/cloud providers are not used as dialogue fallbacks.
+
+
+## Render API dialogue input
+
+The existing \`POST /api/render\` route accepts optional \`characters\` and \`dialogue_segments\`. Both must be supplied together. Scene indexes are 1-based; \`offset_seconds\` is relative to the beginning of that scene.
+
+\`\`\`json
+{
+  "title": "Hindi documentary",
+  "scenes": ["पहला दृश्य", "दूसरा दृश्य"],
+  "seconds_per_scene": 5,
+  "characters": [
+    {
+      "character_id": "narrator",
+      "name": "Narrator",
+      "age_group": "adult",
+      "gender": "male",
+      "role": "documentary narrator"
+    }
+  ],
+  "dialogue_segments": [
+    {
+      "segment_id": "narration-001",
+      "character_id": "narrator",
+      "scene_index": 1,
+      "text": "यह कहानी एक ऐतिहासिक घटना से शुरू होती है।",
+      "emotion": "serious",
+      "offset_seconds": 0.25
+    }
+  ]
+}
+\`\`\`
+
+The same fields work with the existing storyboard, 2D animation, AI video clip, and mixed image/video timeline render paths. The Voice Director probes actual scene durations, rejects dialogue that crosses a scene boundary, mixes the generated dialogue with any existing narration, then hands that audio track to the existing renderer. The renderer continues to handle source clip audio, music, SFX, subtitles, watermark and final MP4 verification.
+
+Use \`GET /api/voice/profiles\` to inspect which configured profiles are actually installed and which age groups are currently available. A configured profile is not considered installed unless its local Piper executable and model are present.
