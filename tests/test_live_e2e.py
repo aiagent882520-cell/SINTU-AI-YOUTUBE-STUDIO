@@ -432,3 +432,54 @@ def test_preflight_missing_comfyui_flag_fails_closed_but_reports_local_fallback(
     assert report["available"] is False
     assert report["local_fallback_available"] is True
     assert report["local_engine"] == "SINTU Procedural Art (offline fallback)"
+
+
+def test_live_image_requires_ready_comfyui_before_generation(monkeypatch):
+    monkeypatch.setattr(live_e2e, "image_status", lambda: {
+        "comfyui_available": False,
+        "local_diagnostics": {"reason": "No local checkpoint is installed."},
+    })
+    monkeypatch.setattr(live_e2e, "generate_image", lambda *args, **kwargs: pytest.fail(
+        "image generation must not run when ComfyUI is unavailable"
+    ))
+    with pytest.raises(RuntimeError, match="No local checkpoint"):
+        live_e2e._live_image("cinematic fort at dawn")
+
+
+def test_live_image_verifies_real_comfyui_jpeg_and_provenance(monkeypatch, tmp_path):
+    from PIL import Image
+
+    image_id = "verified-live-image"
+    image_path = tmp_path / (image_id + ".jpg")
+    sidecar_path = image_path.with_suffix(".source.json")
+    Image.new("RGB", (1360, 768)).save(image_path, format="JPEG")
+    sidecar_path.write_text(json.dumps({
+        "image_id": image_id,
+        "provider": "ComfyUI (local AI)",
+        "prompt": "cinematic fort at dawn",
+    }), encoding="utf-8")
+
+    monkeypatch.setattr(live_e2e, "IMAGE_DIR", tmp_path)
+    monkeypatch.setattr(live_e2e, "image_status", lambda: {"comfyui_available": True})
+    monkeypatch.setattr(live_e2e, "generate_image", lambda *args, **kwargs: {
+        "image_id": image_id,
+        "provider": "ComfyUI (local AI)",
+    })
+
+    result = live_e2e._live_image("cinematic fort at dawn")
+    assert result["provider"] == "ComfyUI (local AI)"
+    assert result["dimensions"] == [1360, 768]
+    assert result["format"] == "JPEG"
+    assert result["image_bytes"] == image_path.stat().st_size
+    assert result["provenance_verified"] is True
+    assert result["verified_by_decoder"] is True
+
+
+def test_live_image_rejects_procedural_output_even_when_comfyui_is_reported_ready(monkeypatch):
+    monkeypatch.setattr(live_e2e, "image_status", lambda: {"comfyui_available": True})
+    monkeypatch.setattr(live_e2e, "generate_image", lambda *args, **kwargs: {
+        "image_id": "procedural-image",
+        "provider": "SINTU Procedural Art (offline)",
+    })
+    with pytest.raises(RuntimeError, match="requires ComfyUI"):
+        live_e2e._live_image("cinematic fort at dawn")
