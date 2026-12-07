@@ -66,7 +66,7 @@ def test_voice_director_keeps_one_profile_per_character_and_reports_emotion_trut
 
 @pytest.mark.parametrize("age_group", ["child", "adolescent", "elderly"])
 def test_unverified_non_adult_voice_profiles_fail_closed(age_group):
-    with pytest.raises(voice_director.VoiceDirectorError, match="incompatible"):
+    with pytest.raises(voice_director.VoiceDirectorError, match="No verified local Piper profile is compatible"):
         voice_director.assign_dialogue_profiles(
             [_character(age_group=age_group)], [_segment()]
         )
