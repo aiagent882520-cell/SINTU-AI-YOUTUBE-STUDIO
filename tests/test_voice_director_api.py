@@ -138,3 +138,43 @@ def test_render_api_requires_characters_and_dialogue_segments_together(tmp_path,
         "characters": _voice_payload()["characters"],
     })
     assert response.status_code == 422
+
+
+def test_voice_profile_capability_api_reports_real_installed_state(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "list_voice_profile_capabilities", lambda: {
+        "profiles": [{
+            "profile_id": "pratham-adult-male",
+            "display_name": "Pratham",
+            "gender": "male",
+            "age_groups": ["adult"],
+            "roles": None,
+            "engine": "Piper TTS",
+            "installed": False,
+            "capability_source": "built_in_profile",
+            "supported_emotions": [],
+        }],
+        "profile_count": 1,
+        "available_age_groups": [],
+        "unsupported_age_groups": ["adult", "adolescent", "child", "elderly"],
+        "emotion_controls_available": False,
+        "identity_level": "stable_profile_assignment_only",
+        "biometric_voice_verification": False,
+        "dialogue_provider_policy": "local Piper only; no eSpeak or paid/cloud fallback",
+    })
+    response = client.get("/api/voice/profiles")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["profiles"][0]["installed"] is False
+    assert body["emotion_controls_available"] is False
+    assert "child" in body["unsupported_age_groups"]
+
+
+def test_voice_profile_capability_api_fails_closed_on_bad_config(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        main, "list_voice_profile_capabilities",
+        lambda: (_ for _ in ()).throw(ValueError("voice profile configuration invalid")),
+    )
+    response = client.get("/api/voice/profiles")
+    assert response.status_code == 503
