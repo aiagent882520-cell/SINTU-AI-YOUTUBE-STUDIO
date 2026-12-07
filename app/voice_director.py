@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import uuid
@@ -339,6 +340,7 @@ def synthesize_dialogue_track(
         raise VoiceDirectorError("Dialogue timeline exceeds the 600-second production limit.")
 
     planned = assign_dialogue_profiles(characters, segments, owner_is_verified=owner_is_verified)
+    profiles = _load_voice_profiles()
     audio_dir = voice_generator.AUDIO_DIR
     audio_dir.mkdir(parents=True, exist_ok=True)
     generated_paths: list[Path] = []
@@ -350,7 +352,7 @@ def synthesize_dialogue_track(
             if scene_index > len(durations):
                 raise VoiceDirectorError(f"Dialogue segment {segment['segment_id']} references a missing scene.")
             scene_duration = durations[scene_index - 1]
-            profile = _load_voice_profiles()[segment["assignment"]["profile_id"]]
+            profile = profiles[segment["assignment"]["profile_id"]]
             model = profile.get("model_path")
             if model:
                 model_path = Path(model)
