@@ -110,6 +110,11 @@ def test_factory_health_reports_host_capabilities_without_secrets(monkeypatch):
     monkeypatch.setattr(main, "image_status", lambda: {
         "available": True, "local_available": True, "local_engine": "Procedural",
         "comfyui_available": False, "local_workflow_configured": False,
+        "local_diagnostics": {"system_info": {
+            "host_ram_total_bytes": 16_000_000_000,
+            "host_ram_free_bytes": 8_000_000_000,
+            "devices": [{"name": "GPU", "type": "cuda", "vram_free_bytes": 4_000_000_000}],
+        }},
     })
     monkeypatch.setattr(main, "voice_status", lambda: {
         "available": False, "local_available": False, "local_engine": "Not installed",
@@ -127,6 +132,7 @@ def test_factory_health_reports_host_capabilities_without_secrets(monkeypatch):
     assert result["engines"]["image"]["local_available"] is True
     assert result["engines"]["image"]["comfyui_available"] is False
     assert result["engines"]["image"]["engine"] == "Procedural"
+    assert result["engines"]["image"]["local_diagnostics"]["system_info"]["host_ram_free_bytes"] == 8_000_000_000
     assert result["engines"]["voice"]["available"] is False
     assert result["policy"]["paid_auto_activation"] is False
     assert result["policy"]["publishing_enabled"] is False
@@ -396,3 +402,17 @@ def test_local_media_route_builds_package_before_completing_package_stage():
     assert "captions=caption_lines" in source
     assert "delivery_package['sha256']" in source
     assert '"/api/production/runs/{run_id}/package"' in source
+
+
+
+def test_factory_health_dashboard_displays_comfyui_ram_and_vram_without_html_injection():
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[1] / "app" / "static" / "factory.js"
+    source = script.read_text(encoding="utf-8")
+    assert "item.local_diagnostics?.system_info" in source
+    assert "ComfyUI host resources:" in source
+    assert "host_ram_free_bytes" in source
+    assert "vram_free_bytes" in source
+    assert "document.createElement(\"p\")" in source
+    assert "innerHTML" not in source

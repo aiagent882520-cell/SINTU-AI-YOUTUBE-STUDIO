@@ -5372,6 +5372,7 @@ def production_factory_health(request: Request):
             "engine": image.get("local_engine"),
             "comfyui_available": bool(image.get("comfyui_available")),
             "workflow_configured": bool(image.get("local_workflow_configured")),
+            "local_diagnostics": image.get("local_diagnostics") or {},
         },
         "voice": {
             "available": bool(voice.get("available")),
