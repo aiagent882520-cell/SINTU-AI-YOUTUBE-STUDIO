@@ -712,7 +712,7 @@ class RenderInput(BaseModel):
     fps: int = Field(default=30, ge=24, le=60)
     quality: str = Field(default="high", max_length=12)
     characters: list[DialogueCharacterInput] = Field(default_factory=list, max_length=50)
-    dialogue_segments: list[DialogueSegmentInput] = Field(default_factory=list, max_length=200)
+    dialogue_segments: list[DialogueSegmentInput] = Field(default_factory=list, max_length=50)
 
 class MusicUploadInput(BaseModel):
     filename: str = Field(min_length=1, max_length=120)
