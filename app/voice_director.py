@@ -318,8 +318,26 @@ def _probe_audio(path: Path) -> dict[str, Any]:
             or audio.get("sample_rate") not in {"48000", "44100", "24000", "22050"}
             or int(audio.get("channels") or 0) not in {1, 2}):
         raise VoiceSynthesisUnavailable("Generated Hindi audio failed duration/stream validation.")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise VoiceSynthesisUnavailable("FFmpeg is required for dialogue silence validation.")
+    try:
+        levels = subprocess.run(
+            [ffmpeg, "-hide_banner", "-nostats", "-i", str(path),
+             "-af", "volumedetect", "-f", "null", "-"],
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise VoiceSynthesisUnavailable("FFmpeg could not inspect dialogue audio levels.") from None
+    level_text = (levels.stderr or "") + (levels.stdout or "")
+    match = re.search(r"max_volume:\s*(-?inf|[-+]?\d+(?:\.\d+)?)\s*dB", level_text)
+    if levels.returncode != 0 or not match:
+        raise VoiceSynthesisUnavailable("FFmpeg could not verify dialogue audio is non-silent.")
+    maximum = match.group(1)
+    if maximum in {"-inf", "inf"} or float(maximum) <= -60.0:
+        raise VoiceSynthesisUnavailable("Generated dialogue audio is silent or below the minimum audible threshold.")
     return {"duration_seconds": duration, "sample_rate": int(audio["sample_rate"]),
-            "channels": int(audio["channels"])}
+            "channels": int(audio["channels"]), "max_volume_db": float(maximum)}
 
 
 def synthesize_dialogue_track(
