@@ -247,6 +247,15 @@ def synthesize_dialogue_track(
             if scene_index > len(durations):
                 raise VoiceDirectorError(f"Dialogue segment {segment['segment_id']} references a missing scene.")
             scene_duration = durations[scene_index - 1]
+            profile = VOICE_PROFILES[segment["assignment"]["profile_id"]]
+            engine, executable, model = voice_generator._local_tts_engines(profile["speaker"])
+            if engine != "Piper TTS" or not executable or not model:
+                raise VoiceSynthesisUnavailable(
+                    f"Verified local Piper profile {profile['profile_id']} is not installed; paid/cloud and synthetic fallbacks are not used."
+                )
+            model_path = Path(model)
+            if model_path.is_symlink() or not model_path.is_file():
+                raise VoiceSynthesisUnavailable("The configured Piper model is not a safe regular file.")
             result = voice_generator.generate_voiceover(
                 segment["text"], segment["assignment"]["gender"]
             )
