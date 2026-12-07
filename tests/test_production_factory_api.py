@@ -416,3 +416,49 @@ def test_factory_health_dashboard_displays_comfyui_ram_and_vram_without_html_inj
     assert "vram_free_bytes" in source
     assert "document.createElement(\"p\")" in source
     assert "innerHTML" not in source
+
+
+def test_character_bible_is_applied_identically_to_every_scene_prompt():
+    bible = "आरव: 30 वर्षीय पुरुष, अंडाकार चेहरा, छोटे काले बाल, नीली जैकेट।"
+    scenes = ["आरव किले के द्वार से भीतर जाता है।", "आरव प्राचीर पर खड़ा है।"]
+    guided, used = main._apply_character_bible_to_scene_prompts(scenes, bible)
+    assert used == bible
+    assert len(guided) == 2
+    assert all("APPROVED CHARACTER BIBLE:" in prompt for prompt in guided)
+    assert all(bible in prompt for prompt in guided)
+    assert all("PROMPT GUIDANCE ONLY" in prompt for prompt in guided)
+    assert guided[0].endswith(scenes[0])
+    assert guided[1].endswith(scenes[1])
+    assert scenes == ["आरव किले के द्वार से भीतर जाता है।", "आरव प्राचीर पर खड़ा है।"]
+
+
+def test_character_bible_is_extracted_from_approved_deliverable():
+    bible = "मीरा: 28 वर्षीय महिला, लंबे काले बाल, लाल दुपट्टा।"
+    guided, used = main._apply_character_bible_to_scene_prompts(
+        ["मीरा पुराने शहर में चलती है।"],
+        deliverables={"Character Bible": bible, "Script Writer": "Narration"},
+    )
+    assert used == bible
+    assert bible in guided[0]
+
+
+def test_character_bible_is_optional_and_does_not_change_scene_prompts():
+    scenes = ["A wide cinematic shot of an ancient fort at sunrise."]
+    guided, used = main._apply_character_bible_to_scene_prompts(scenes)
+    assert guided == scenes
+    assert used is None
+
+
+def test_character_bible_prompt_length_is_bounded():
+    import pytest
+    bible = "A" * 1500
+    with pytest.raises(ValueError, match="exceeds the 3000-character"):
+        main._apply_character_bible_to_scene_prompts(["B" * 2000], bible)
+
+
+def test_production_media_input_bounds_character_bible():
+    import pytest
+    from pydantic import ValidationError
+    assert main.ProductionMediaInput(character_bible="Approved identity").character_bible == "Approved identity"
+    with pytest.raises(ValidationError):
+        main.ProductionMediaInput(character_bible="x" * 1501)
