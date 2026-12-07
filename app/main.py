@@ -54,6 +54,7 @@ from . import access_control
 from .video_renderer import render_storyboard, render_ai_clips, render_mixed_timeline, verify_publishable_mp4, create_video_frame_thumbnail, RendererUnavailable, RenderFailed, OUTPUT_DIR
 from .format_rendering import all_format_render_profiles, format_render_profile
 from .voice_generator import generate_voiceover, voice_status, VoiceUnavailable, VoiceGenerationFailed, AUDIO_DIR
+from .voice_director import synthesize_dialogue_track, probe_media_duration, VoiceSynthesisUnavailable
 from .image_generator import generate_image, image_status, ImageUnavailable, ImageGenerationFailed, IMAGE_DIR
 from .music_generator import generate_music, music_status, MusicUnavailable, MusicGenerationFailed
 from .video_generator import generate_video, video_status, VideoUnavailable, VideoGenerationFailed, AI_VIDEO_DIR
@@ -671,6 +672,24 @@ class TimelineItemInput(BaseModel):
     transition: str = Field(default="cut", pattern=r"^(cut|fade)$")
 
 
+class DialogueCharacterInput(BaseModel):
+    character_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")
+    name: str = Field(default="", max_length=120)
+    age_group: str = Field(pattern=r"^(child|adolescent|adult|elderly)$")
+    gender: str = Field(pattern=r"^(male|female)$")
+    role: str = Field(min_length=1, max_length=120)
+    voice_profile_override: str | None = Field(default=None, max_length=80)
+
+
+class DialogueSegmentInput(BaseModel):
+    segment_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")
+    character_id: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9_.:-]+$")
+    scene_index: int = Field(ge=1, le=25)
+    text: str = Field(min_length=1, max_length=1000)
+    emotion: str = Field(default="neutral", pattern=r"^(happy|sad|angry|fearful|curious|surprised|calm|hopeful|serious|whispering|neutral)$")
+    offset_seconds: float = Field(default=0, ge=0, le=600)
+
+
 class RenderInput(BaseModel):
     title: str = Field(min_length=1, max_length=100)
     scenes: list[str] = Field(min_length=1, max_length=25)
@@ -692,6 +711,8 @@ class RenderInput(BaseModel):
     resolution: str | None = Field(default=None, max_length=12)
     fps: int = Field(default=30, ge=24, le=60)
     quality: str = Field(default="high", max_length=12)
+    characters: list[DialogueCharacterInput] = Field(default_factory=list, max_length=50)
+    dialogue_segments: list[DialogueSegmentInput] = Field(default_factory=list, max_length=200)
 
 class MusicUploadInput(BaseModel):
     filename: str = Field(min_length=1, max_length=120)
@@ -4897,7 +4918,7 @@ def upload_music(payload: MusicUploadInput, media_token: str = Header(default=""
 
 
 @app.post("/api/render")
-def render_video(payload: RenderInput):
+def render_video(payload: RenderInput, request: Request):
     title = payload.title.strip()
     scenes = [scene.strip() for scene in payload.scenes]
     if payload.timeline and payload.timeline_items:
@@ -4999,6 +5020,30 @@ def render_video(payload: RenderInput):
             audio_path = AUDIO_DIR / f"{payload.audio_id}.wav"
         if not audio_path.is_file():
             raise HTTPException(status_code=404, detail="Voiceover audio not found.")
+    dialogue_cleanup_paths: list[Path] = []
+    dialogue_metadata = None
+
+    def prepare_dialogue(scene_durations: list[float]) -> None:
+        nonlocal audio_path, dialogue_metadata
+        if not payload.dialogue_segments and not payload.characters:
+            return
+        if not payload.dialogue_segments or not payload.characters:
+            raise HTTPException(status_code=422, detail="Characters aur dialogue_segments dono provide karna zaroori hai.")
+        try:
+            result = synthesize_dialogue_track(
+                [item.model_dump() for item in payload.characters],
+                [item.model_dump() for item in payload.dialogue_segments],
+                scene_durations,
+                narration_path=audio_path,
+                owner_is_verified=bool((getattr(request.state, "user", None) or {}).get("is_owner")),
+            )
+        except VoiceSynthesisUnavailable:
+            raise
+        dialogue_cleanup_paths.extend(result["temporary_paths"])
+        audio_path = result["audio_path"]
+        dialogue_metadata = {key: value for key, value in result.items()
+                             if key not in {"audio_path", "temporary_paths"}}
+
     try:
         if timeline_entries:
             timeline_items = []
@@ -5050,7 +5095,19 @@ def render_video(payload: RenderInput):
                     raise HTTPException(status_code=404, detail=f"Timeline {kind} asset not found.")
                 timeline_items.append(item)
                 scene_transitions.append(transition_mode or payload.transition)
-            return render_mixed_timeline(timeline_items, title, scenes,
+            if payload.dialogue_segments:
+                scene_durations = []
+                for item in timeline_items:
+                    if item["kind"] == "image":
+                        scene_durations.append(float(item["duration"]))
+                    else:
+                        source_duration = probe_media_duration(item["path"])
+                        trim_end = item["trim_end"] if item["trim_end"] is not None else source_duration
+                        if item["trim_start"] >= source_duration or trim_end > source_duration + 0.05 or trim_end <= item["trim_start"]:
+                            raise ValueError("Dialogue scene timing does not match the source video trim range.")
+                        scene_durations.append(float(trim_end - item["trim_start"]))
+                prepare_dialogue(scene_durations)
+            rendered = render_mixed_timeline(timeline_items, title, scenes,
                                          seconds_per_scene=payload.seconds_per_scene,
                                          audio_path=audio_path, music_path=music_path,
                                          music_volume=payload.music_volume,
@@ -5058,9 +5115,13 @@ def render_video(payload: RenderInput):
                                          sound_effects_enabled=payload.sound_effects_enabled,
                                          sound_effects_volume=payload.sound_effects_volume,
                                          resolution=resolution, fps=payload.fps, quality=payload.quality)
+            if dialogue_metadata:
+                rendered["dialogue_voice_director"] = dialogue_metadata
+            return rendered
         if payload.format_id in {"2d-cartoon", "story-animation"} and not image_paths and not video_paths and not timeline_entries and not payload.auto_generate_images:
             from .animation_2d import render_2d_animation_clips
             try:
+                prepare_dialogue([float(payload.seconds_per_scene)] * len(scenes))
                 with tempfile.TemporaryDirectory(prefix="sintu-2d-animation-") as animation_temp:
                     animation_clips = render_2d_animation_clips(
                         scenes, payload.seconds_per_scene, Path(animation_temp),
@@ -5077,17 +5138,26 @@ def render_video(payload: RenderInput):
                 rendered["animation_mode"] = "2D character animation"
                 rendered["animation_provider"] = "SINTU Procedural 2D Animation (local)"
                 rendered["camera_movement"] = "animated cinematic pan and zoom"
+                if dialogue_metadata:
+                    rendered["dialogue_voice_director"] = dialogue_metadata
                 return {"status": "completed", "render": rendered, "published": False}
             except (RuntimeError, ValueError) as exc:
                 raise HTTPException(status_code=503, detail=str(exc)) from None
 
         if video_paths:
-            return render_ai_clips(video_paths, audio_path=audio_path, music_path=music_path,
+            if payload.dialogue_segments:
+                prepare_dialogue([probe_media_duration(path) for path in video_paths])
+            rendered = render_ai_clips(video_paths, audio_path=audio_path, music_path=music_path,
                                    music_volume=payload.music_volume, subtitles=payload.subtitles,
                                    scene_descriptions=scenes, sound_effects_enabled=payload.sound_effects_enabled,
                                    sound_effects_volume=payload.sound_effects_volume,
                                    transition=payload.transition, resolution=resolution,
                                    fps=payload.fps, quality=payload.quality)
+            if dialogue_metadata:
+                rendered["dialogue_voice_director"] = dialogue_metadata
+            return rendered
+        if payload.dialogue_segments:
+            prepare_dialogue([float(payload.seconds_per_scene)] * len(scenes))
         rendered = render_storyboard(title, scenes, payload.seconds_per_scene,
                                       image_paths=image_paths, audio_path=audio_path,
                                       subtitles=payload.subtitles, music_path=music_path,
@@ -5095,6 +5165,8 @@ def render_video(payload: RenderInput):
                                       sound_effects_enabled=payload.sound_effects_enabled,
                                       sound_effects_volume=payload.sound_effects_volume,
                                       resolution=resolution, fps=payload.fps, quality=payload.quality)
+        if dialogue_metadata:
+            rendered["dialogue_voice_director"] = dialogue_metadata
         if generated_scene_images:
             rendered["scene_images"] = [
                 {"image_id": item["image_id"], "provider": item["provider"], "url": item["url"]}
@@ -5106,8 +5178,16 @@ def render_video(payload: RenderInput):
         raise HTTPException(status_code=503, detail=str(exc))
     except RenderFailed as exc:
         raise HTTPException(status_code=502, detail=f"Video render failed: {exc}")
+    except VoiceSynthesisUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        for temporary_audio in dialogue_cleanup_paths:
+            try:
+                Path(temporary_audio).unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 @app.get("/api/rendering/formats")
