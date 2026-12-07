@@ -158,8 +158,8 @@ def assign_dialogue_profiles(
     """Assign one compatible, stable profile per character without fake capabilities."""
     if not isinstance(characters, list) or not characters or len(characters) > 50:
         raise VoiceDirectorError("Provide 1 to 50 character records for dialogue.")
-    if not isinstance(segments, list) or not segments or len(segments) > 200:
-        raise VoiceDirectorError("Provide 1 to 200 dialogue segments.")
+    if not isinstance(segments, list) or not segments or len(segments) > 50:
+        raise VoiceDirectorError("Provide 1 to 50 dialogue segments.")
 
     profiles = _load_voice_profiles()
     assignments: dict[str, dict[str, Any]] = {}
@@ -416,6 +416,9 @@ def synthesize_dialogue_track(
     generated_paths: list[Path] = []
     mixed_path: Path | None = None
     try:
+        total_text_chars = sum(len(item["text"]) for item in planned)
+        if total_text_chars > 20000:
+            raise VoiceDirectorError("Dialogue text exceeds the 20,000-character Termux production limit.")
         prepared = []
         for segment in planned:
             scene_index = segment["scene_index"]
@@ -521,8 +524,9 @@ def synthesize_dialogue_track(
         )
         mixed_path = audio_dir / f"{uuid.uuid4().hex}.wav"
         command += [
+            "-filter_complex_threads", "1",
             "-filter_complex", ";".join(filters), "-map", "[mixed]",
-            "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2",
+            "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-threads", "1",
             "-t", f"{total_duration:.6f}", str(mixed_path),
         ]
         timeout = max(30, min(300, int(total_duration * 5) + 30))
