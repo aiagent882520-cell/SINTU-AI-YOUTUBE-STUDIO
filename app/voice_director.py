@@ -193,7 +193,14 @@ def assign_dialogue_profiles(
                 and (item.get("roles") is None or role in item["roles"])
             ]
             preferred = "pratham-adult-male" if gender == "male" else "priyamvada-adult-female"
-            if preferred in {item["profile_id"] for item in candidates}:
+            role_specific = [item for item in candidates if item.get("roles") is not None]
+            if len(role_specific) == 1:
+                profile = role_specific[0]
+            elif len(role_specific) > 1:
+                raise VoiceDirectorError(
+                    f"Multiple role-specific voice profiles match character {character_id}; an Owner must select one."
+                )
+            elif preferred in {item["profile_id"] for item in candidates}:
                 profile = profiles[preferred]
             elif len(candidates) == 1:
                 profile = candidates[0]
