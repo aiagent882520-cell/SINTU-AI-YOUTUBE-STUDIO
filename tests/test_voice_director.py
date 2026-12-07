@@ -193,3 +193,80 @@ def test_dialogue_track_is_mixed_to_verified_48khz_stereo_timeline(tmp_path, mon
     finally:
         for path in result["temporary_paths"]:
             Path(path).unlink(missing_ok=True)
+
+
+def test_owner_verified_hash_pinned_profile_enables_child_voice(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    model_path = tmp_path / "child-hi.onnx"
+    model_path.write_bytes(b"owner-verified-child-piper-model")
+    config_path = tmp_path / "voice-profiles.json"
+    config_path.write_text(json.dumps({
+        "profiles": [{
+            "profile_id": "hindi-child-male",
+            "display_name": "Child Hindi Male",
+            "speaker": "male",
+            "gender": "male",
+            "age_groups": ["child"],
+            "roles": ["child protagonist"],
+            "model_path_env": "SINTU_CHILD_PIPER_MODEL",
+            "model_sha256": hashlib.sha256(model_path.read_bytes()).hexdigest(),
+            "capabilities_verified": True,
+            "enabled": True,
+            "supported_emotions": [],
+        }],
+    }), encoding="utf-8")
+    monkeypatch.setenv("SINTU_VOICE_PROFILES_FILE", str(config_path))
+    monkeypatch.setenv("SINTU_CHILD_PIPER_MODEL", str(model_path))
+
+    assigned = voice_director.assign_dialogue_profiles(
+        [_character(age_group="child", role="child protagonist")],
+        [_segment()],
+    )
+    assert assigned[0]["assignment"]["profile_id"] == "hindi-child-male"
+    assert assigned[0]["assignment"]["capability_source"] == "owner_verified_hash_pinned_profile_config"
+
+
+def test_custom_voice_profile_model_hash_mismatch_fails_closed(tmp_path, monkeypatch):
+    import json
+
+    model_path = tmp_path / "child-hi.onnx"
+    model_path.write_bytes(b"not-the-configured-model")
+    config_path = tmp_path / "voice-profiles.json"
+    config_path.write_text(json.dumps({
+        "profiles": [{
+            "profile_id": "hindi-child-male",
+            "display_name": "Child Hindi Male",
+            "speaker": "male",
+            "gender": "male",
+            "age_groups": ["child"],
+            "roles": None,
+            "model_path_env": "SINTU_CHILD_PIPER_MODEL",
+            "model_sha256": "0" * 64,
+            "capabilities_verified": True,
+            "enabled": True,
+            "supported_emotions": [],
+        }],
+    }), encoding="utf-8")
+    monkeypatch.setenv("SINTU_VOICE_PROFILES_FILE", str(config_path))
+    monkeypatch.setenv("SINTU_CHILD_PIPER_MODEL", str(model_path))
+
+    with pytest.raises(voice_director.VoiceDirectorError, match="SHA-256"):
+        voice_director.assign_dialogue_profiles(
+            [_character(age_group="child")], [_segment()]
+        )
+
+
+def test_owner_can_disable_a_builtin_profile_without_fallback(tmp_path, monkeypatch):
+    import json
+
+    config_path = tmp_path / "voice-profiles.json"
+    config_path.write_text(json.dumps({
+        "disabled_profile_ids": ["pratham-adult-male"],
+        "profiles": [],
+    }), encoding="utf-8")
+    monkeypatch.setenv("SINTU_VOICE_PROFILES_FILE", str(config_path))
+
+    with pytest.raises(voice_director.VoiceDirectorError, match="No verified local Piper profile"):
+        voice_director.assign_dialogue_profiles([_character()], [_segment()])
