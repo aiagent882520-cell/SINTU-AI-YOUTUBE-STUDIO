@@ -5022,6 +5022,8 @@ def render_video(payload: RenderInput, request: Request):
             raise HTTPException(status_code=404, detail="Voiceover audio not found.")
     dialogue_cleanup_paths: list[Path] = []
     dialogue_metadata = None
+    if bool(payload.characters) != bool(payload.dialogue_segments):
+        raise HTTPException(status_code=422, detail="Characters aur dialogue_segments dono provide karna zaroori hai.")
 
     def prepare_dialogue(scene_durations: list[float]) -> None:
         nonlocal audio_path, dialogue_metadata
