@@ -24,6 +24,7 @@ from .ai_brain import generate_text, ProviderNotConfigured, ProviderRequestError
 from .documentary_research import DOCUMENTARY_FORMAT_IDS, validate_documentary_evidence_for_production, build_research_prompt_context
 from .research_evidence_store import get_research_evidence
 from .production_factory_orchestrator import route_specialist_roles
+from .voice_director import extract_structured_dialogue, VoiceDirectorError, list_voice_profile_capabilities
 
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(Path(__file__).resolve().parent.parent))).expanduser().resolve()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -1319,6 +1320,28 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     if role in SENIOR_MANAGER_NAMES else ""
                 )
                 + (
+                    "For script/storytelling/character/dialogue/voice roles, include a section headed exactly "
+                    "SINTU_DIALOGUE_JSON followed by one valid JSON object with exactly two arrays: "
+                    "characters and segments. Every character MUST explicitly provide character_id, name, "
+                    "age_group (child/adolescent/adult/elderly), gender (male/female), and actual narrative role. "
+                    "Every segment MUST provide segment_id, character_id, scene_index (1-based), "
+                    "offset_seconds (scene-relative, >=0), text (spoken Hindi), and emotion from "
+                    "neutral/happy/sad/angry/fearful/curious/surprised/calm/hopeful/serious/whispering. "
+                    "Never infer age, gender, role or timing; if unknown, report the missing dependency. "
+                    "Keep each character identity stable across scenes. Example: "
+                    "{\\"characters\\":[{\\"character_id\\":\\"c1\\",\\"name\\":\\"नाम\\","
+                    "\\"age_group\\":\\"adult\\",\\"gender\\":\\"male\\","
+                    "\\"role\\":\\"lead protagonist\\"}],"
+                    "\\"segments\\":[{\\"segment_id\\":\\"s1\\",\\"character_id\\":\\"c1\\","
+                    "\\"scene_index\\":1,\\"offset_seconds\\":0,\\"text\\":\\"संवाद\\","
+                    "\\"emotion\\":\\"neutral\\"}]}. "
+                    "Do not add comments or extra keys inside the JSON object.\\n"
+                    if any(term in role.lower() for term in (
+                        "script writer", "storytelling", "character bible", "character designer",
+                        "dialogue writer", "voice director", "narration director"
+                    )) else ""
+                )
+                + (
                     "Include a section headed exactly SCENE PROMPTS, then provide 6 to 12 numbered lines "
                     "(1. prompt, 2. prompt...). Each line must be a standalone, richly detailed, text-free "
                     "visual shot prompt with subject, setting, lighting and camera composition. Do not include "
@@ -1394,6 +1417,19 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 "research",
                 "Persisted documentary research ledger structurally validated; source contents still require human fact-check.",
             )
+        # Persist a structured dialogue handoff from checker-approved specialist deliverables.
+        # Missing character facts fail closed; this stage does not claim synthesis or a rendered MP4.
+        try:
+            dialogue_manifest = extract_structured_dialogue(deliverables)
+        except VoiceDirectorError as exc:
+            dialogue_manifest = {
+                "status": "blocked_invalid_or_unverified_dialogue_metadata",
+                "error": str(exc), "source_roles": [], "characters": [],
+                "segments": [], "assignments": [], "synthesis_performed": False,
+                "identity_level": "stable_profile_assignment_only",
+                "biometric_voice_verification": False,
+            }
+        dialogue_manifest["voice_capabilities"] = list_voice_profile_capabilities()
         if REVIEWERS:
             start_pipeline_stage("quality")
         review_results = {}
@@ -1542,6 +1578,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             "role_stage_map": role_stage_map,
             "pipeline_stage_execution_implemented": False,
             "deliverables": deliverables,
+            "dialogue_production": dialogue_manifest,
             "research_evidence": ({
                 "sha256": research_record["sha256"],
                 "source_count": research_record["validation"]["source_count"],

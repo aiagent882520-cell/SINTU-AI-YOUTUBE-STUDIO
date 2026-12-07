@@ -389,3 +389,49 @@ def test_custom_profile_synthesis_uses_its_hash_pinned_model(tmp_path, monkeypat
     finally:
         for path in result["temporary_paths"]:
             Path(path).unlink(missing_ok=True)
+
+
+def test_structured_dialogue_is_extracted_from_approved_specialist_deliverables():
+    output = """SINTU_DIALOGUE_JSON
+{"characters":[{"character_id":"hero","name":"नायक","age_group":"adult","gender":"male","role":"lead protagonist"}],
+ "segments":[{"segment_id":"line-1","character_id":"hero","scene_index":1,"offset_seconds":0.2,"text":"मैं सच बताऊँगा।","emotion":"serious"}]}"""
+    result = voice_director.extract_structured_dialogue({"Script Writer": output})
+    assert result["status"] == "ready_for_media_timeline_synthesis"
+    assert result["source_roles"] == ["Script Writer"]
+    assert result["segments"][0]["assignment"]["profile_id"] == "pratham-adult-male"
+    assert result["synthesis_performed"] is False
+    assert result["biometric_voice_verification"] is False
+
+
+def test_structured_dialogue_merges_character_bible_and_script_outputs():
+    bible = """SINTU_DIALOGUE_JSON
+{"characters":[{"character_id":"hero","name":"नायक","age_group":"adult","gender":"male","role":"lead protagonist"}],"segments":[]}"""
+    script = """SINTU_DIALOGUE_JSON
+{"characters":[],"segments":[{"segment_id":"line-1","character_id":"hero","scene_index":1,"offset_seconds":0,"text":"नमस्ते।","emotion":"neutral"}]}"""
+    result = voice_director.extract_structured_dialogue({"Character Bible": bible, "Script Writer": script})
+    assert result["status"] == "ready_for_media_timeline_synthesis"
+    assert result["source_roles"] == ["Character Bible", "Script Writer"]
+    assert result["assignments"][0]["character_id"] == "hero"
+
+
+def test_structured_dialogue_never_infers_missing_age_or_gender():
+    output = """SINTU_DIALOGUE_JSON
+{"characters":[{"character_id":"hero","name":"नायक","role":"lead protagonist"}],
+ "segments":[{"segment_id":"line-1","character_id":"hero","scene_index":1,"offset_seconds":0,"text":"नमस्ते।"}]}"""
+    with pytest.raises(voice_director.VoiceDirectorError):
+        voice_director.extract_structured_dialogue({"Script Writer": output})
+
+
+def test_structured_dialogue_conflicting_character_bible_and_script_fails_closed():
+    bible = """SINTU_DIALOGUE_JSON
+{"characters":[{"character_id":"hero","name":"नायक","age_group":"adult","gender":"male","role":"lead"}],"segments":[]}"""
+    script = """SINTU_DIALOGUE_JSON
+{"characters":[{"character_id":"hero","name":"नायक","age_group":"child","gender":"male","role":"lead"}],"segments":[]}"""
+    with pytest.raises(voice_director.VoiceDirectorError, match="Conflicting character metadata"):
+        voice_director.extract_structured_dialogue({"Character Bible": bible, "Script Writer": script})
+
+
+def test_no_structured_dialogue_contract_is_reported_without_guessing():
+    result = voice_director.extract_structured_dialogue({"Script Writer": "साधारण स्क्रिप्ट।"})
+    assert result["status"] == "not_provided_by_specialists"
+    assert result["segments"] == []

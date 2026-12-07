@@ -206,7 +206,8 @@ def assign_dialogue_profiles(
                 profile = candidates[0]
             elif not candidates:
                 raise VoiceDirectorError(
-                    f"No verified local Piper profile supports character {character_id} ({age_group}/{gender})."
+                    f"No verified local Piper profile is compatible with character {character_id} "
+                    f"({age_group}/{gender}); install and verify a matching Hindi Piper model."
                 )
             else:
                 raise VoiceDirectorError(
@@ -273,6 +274,87 @@ def assign_dialogue_profiles(
             "assignment": assignments[character_id],
         })
     return planned
+
+
+
+DIALOGUE_CONTRACT_MARKER = "SINTU_DIALOGUE_JSON"
+
+
+def extract_structured_dialogue(
+    deliverables: dict[str, str],
+    *,
+    owner_is_verified: bool = False,
+) -> dict[str, Any]:
+    """Extract explicitly marked dialogue JSON; never infer character metadata from prose."""
+    if not isinstance(deliverables, dict):
+        raise VoiceDirectorError("Approved specialist deliverables must be an object.")
+    decoder = json.JSONDecoder()
+    character_by_id: dict[str, dict[str, Any]] = {}
+    segments_by_id: dict[str, dict[str, Any]] = {}
+    source_roles: list[str] = []
+    block_count = 0
+    for role, output in deliverables.items():
+        if not isinstance(role, str) or not isinstance(output, str):
+            continue
+        cursor = 0
+        while True:
+            marker_at = output.find(DIALOGUE_CONTRACT_MARKER, cursor)
+            if marker_at < 0:
+                break
+            object_at = output.find("{", marker_at + len(DIALOGUE_CONTRACT_MARKER))
+            if object_at < 0:
+                raise VoiceDirectorError(f"{role} dialogue contract marker has no JSON object.")
+            try:
+                payload, consumed = decoder.raw_decode(output[object_at:])
+            except json.JSONDecodeError as exc:
+                raise VoiceDirectorError(f"{role} dialogue JSON is invalid at character {exc.pos}.") from None
+            cursor = object_at + consumed
+            if not isinstance(payload, dict) or set(payload) != {"characters", "segments"}:
+                raise VoiceDirectorError(f"{role} dialogue JSON must contain only characters and segments.")
+            characters, segments = payload["characters"], payload["segments"]
+            if (not isinstance(characters, list) or not isinstance(segments, list)
+                    or len(characters) > 50 or len(segments) > 50):
+                raise VoiceDirectorError(f"{role} dialogue characters/segments must be bounded arrays.")
+            for character in characters:
+                if not isinstance(character, dict):
+                    raise VoiceDirectorError(f"{role} contains a non-object character record.")
+                character_id = _clean_id(character.get("character_id"), "character_id")
+                previous = character_by_id.get(character_id)
+                if previous is not None and previous != character:
+                    raise VoiceDirectorError(f"Conflicting character metadata for {character_id}.")
+                character_by_id[character_id] = character
+            for segment in segments:
+                if not isinstance(segment, dict):
+                    raise VoiceDirectorError(f"{role} contains a non-object dialogue segment.")
+                segment_id = _clean_id(segment.get("segment_id"), "segment_id")
+                previous = segments_by_id.get(segment_id)
+                if previous is not None and previous != segment:
+                    raise VoiceDirectorError(f"Conflicting dialogue metadata for {segment_id}.")
+                segments_by_id[segment_id] = segment
+            source_roles.append(role)
+            block_count += 1
+    if not block_count:
+        return {
+            "status": "not_provided_by_specialists",
+            "contract_marker": DIALOGUE_CONTRACT_MARKER,
+            "source_roles": [], "characters": [], "segments": [],
+            "assignments": [], "synthesis_performed": False,
+        }
+    characters, segments = list(character_by_id.values()), list(segments_by_id.values())
+    planned = assign_dialogue_profiles(characters, segments, owner_is_verified=owner_is_verified)
+    assignments = {item["assignment"]["character_id"]: item["assignment"] for item in planned}
+    return {
+        "status": "ready_for_media_timeline_synthesis",
+        "contract_marker": DIALOGUE_CONTRACT_MARKER,
+        "source_roles": list(dict.fromkeys(source_roles)),
+        "characters": characters, "segments": planned,
+        "assignments": list(assignments.values()),
+        "synthesis_performed": False,
+        "synthesis_note": "Dialogue extracted and voice profiles assigned. Actual Piper synthesis requires approved scene media and verified scene durations.",
+        "identity_level": "stable_profile_assignment_only",
+        "biometric_voice_verification": False,
+        "emotion_controls_available": False,
+    }
 
 
 def list_voice_profile_capabilities() -> dict[str, Any]:
