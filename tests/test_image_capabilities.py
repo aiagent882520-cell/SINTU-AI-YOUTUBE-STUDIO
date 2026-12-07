@@ -128,3 +128,21 @@ def test_image_generation_removes_asset_when_provenance_write_fails(tmp_path, mo
     assert list(tmp_path.glob("*.jpg")) == []
     assert list(tmp_path.glob("*.source.json")) == []
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+
+def test_image_status_exposes_only_comfyui_hardware_summary(monkeypatch):
+    hardware = {
+        "host_ram_total_bytes": 16_000_000_000,
+        "host_ram_free_bytes": 8_000_000_000,
+        "devices": [{"name": "GPU", "type": "cuda", "vram_free_bytes": 4_000_000_000}],
+    }
+    monkeypatch.setattr(image_generator, "image_workflow_status", lambda: {
+        "available": True, "workflow_configured": True, "server_reachable": True,
+        "workflow_valid": True, "nodes_verified": True, "missing_nodes": [],
+        "missing_models": [], "selected_checkpoint": "local.safetensors",
+        "system_info": hardware, "reason": None,
+    })
+    status = image_generator.image_status()
+    assert status["comfyui_available"] is True
+    assert status["local_diagnostics"]["system_info"] == hardware

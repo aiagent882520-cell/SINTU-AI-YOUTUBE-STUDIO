@@ -84,6 +84,50 @@ def _load_api_workflow(env_name, required_placeholders=None):
 
 
 
+def _system_hardware_summary(payload):
+    """Return a bounded, allowlisted hardware summary from ComfyUI /system_stats."""
+    if not isinstance(payload, dict):
+        return {}
+    system = payload.get("system", {})
+    if not isinstance(system, dict):
+        system = {}
+
+    def number(source, key):
+        value = source.get(key) if isinstance(source, dict) else None
+        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+    summary = {
+        "host_ram_total_bytes": number(system, "ram_total"),
+        "host_ram_free_bytes": number(system, "ram_free"),
+        "devices": [],
+    }
+    devices = payload.get("devices", [])
+    if isinstance(devices, list):
+        for item in devices[:8]:
+            if not isinstance(item, dict):
+                continue
+            device = {}
+            for key, limit in (("name", 120), ("type", 32)):
+                value = item.get(key)
+                if isinstance(value, str) and value.strip():
+                    device[key] = value.strip()[:limit]
+            for source_key, target_key in (
+                ("index", "index"),
+                ("vram_total", "vram_total_bytes"),
+                ("vram_free", "vram_free_bytes"),
+                ("torch_vram_total", "torch_vram_total_bytes"),
+                ("torch_vram_free", "torch_vram_free_bytes"),
+            ):
+                value = number(item, source_key)
+                if value is not None:
+                    device[target_key] = value
+            if device:
+                summary["devices"].append(device)
+    if summary["host_ram_total_bytes"] is None and summary["host_ram_free_bytes"] is None and not summary["devices"]:
+        return {}
+    return summary
+
+
 def _missing_model_files(workflow, object_info):
     """Check configured model-name inputs against ComfyUI's advertised choices."""
     model_input_tokens = ("model", "checkpoint", "ckpt", "vae", "lora", "control_net", "upscale")
@@ -122,14 +166,17 @@ def _engine_status(env_name):
     except ComfyUIUnavailable:
         return {"available": False, "server_reachable": False, "workflow_configured": configured,
                 "workflow_valid": valid, "nodes_verified": False, "missing_nodes": [],
-                "workflow_node_types": [], "reason": "ComfyUI URL must use localhost or the Docker host bridge."}
+                "workflow_node_types": [], "system_info": {}, "reason": "ComfyUI URL must use localhost or the Docker host bridge."}
     if not configured:
         return {"available": False, "server_reachable": False, "workflow_configured": False,
                 "workflow_valid": valid, "nodes_verified": False, "missing_nodes": [],
-                "workflow_node_types": [], "base_url": base, "reason": reason}
+                "workflow_node_types": [], "system_info": {}, "base_url": base, "reason": reason}
+    hardware_info = {}
     try:
         response = json.loads(_request(base + "/system_stats", timeout=2))
         reachable = isinstance(response, dict)
+        if reachable:
+            hardware_info = _system_hardware_summary(response)
     except Exception:
         reachable = False
     node_types = sorted({node["class_type"] for node in workflow.values()})
@@ -168,7 +215,7 @@ def _engine_status(env_name):
             "nodes_verified": nodes_verified, "missing_nodes": missing_nodes,
             "missing_models": missing_models,
             "workflow_node_types": node_types, "base_url": base, "reason": reason,
-            "selected_checkpoint": selected_checkpoint}
+            "selected_checkpoint": selected_checkpoint, "system_info": hardware_info}
 
 def _select_image_checkpoint(workflow, object_info, missing_models):
     """Resolve the bundled checkpoint placeholder to an installed ComfyUI model."""
