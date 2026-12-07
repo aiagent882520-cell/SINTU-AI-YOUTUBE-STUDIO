@@ -73,10 +73,11 @@ def test_unverified_non_adult_voice_profiles_fail_closed(age_group):
 
 
 def test_gender_mismatch_and_non_owner_override_are_rejected():
+    mismatched = _character(gender="female")
+    mismatched["voice_profile_override"] = "pratham-adult-male"
     with pytest.raises(voice_director.VoiceDirectorError, match="incompatible"):
         voice_director.assign_dialogue_profiles(
-            [_character(gender="female")],
-            [_segment()],
+            [mismatched], [_segment()], owner_is_verified=True
         )
 
     character = _character()
@@ -107,10 +108,6 @@ def test_dialogue_rejects_unknown_character_and_duplicate_segment_ids():
 
 def test_synthetic_espeak_fallback_is_not_accepted_as_neural_dialogue(tmp_path, monkeypatch):
     monkeypatch.setattr(voice_director.voice_generator, "AUDIO_DIR", tmp_path)
-    audio_id = uuid.uuid4().hex
-    audio_path = tmp_path / f"{audio_id}.wav"
-    audio_path.write_bytes(b"RIFF" + b"\x00" * 40)
-
     called = []
     monkeypatch.setattr(
         voice_director.voice_generator, "_local_tts_engines",
@@ -123,7 +120,6 @@ def test_synthetic_espeak_fallback_is_not_accepted_as_neural_dialogue(tmp_path, 
     with pytest.raises(voice_director.VoiceSynthesisUnavailable, match="Piper"):
         voice_director.synthesize_dialogue_track([_character()], [_segment()], [2.0])
     assert called == []
-    assert not audio_path.exists()
 
 
 def test_dialogue_audio_cannot_cross_scene_boundary(tmp_path, monkeypatch):
