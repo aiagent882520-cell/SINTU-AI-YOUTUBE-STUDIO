@@ -275,6 +275,47 @@ def assign_dialogue_profiles(
     return planned
 
 
+def list_voice_profile_capabilities() -> dict[str, Any]:
+    """Expose installed, verified profile capability without leaking model paths."""
+    profiles = _load_voice_profiles()
+    entries = []
+    available_age_groups: set[str] = set()
+    for profile in profiles.values():
+        model = profile.get("model_path")
+        if model:
+            model_path = Path(model)
+            executable = voice_generator._find_executable(os.getenv("PIPER_EXECUTABLE") or "piper")
+            installed = bool(executable and model_path.is_file() and not model_path.is_symlink())
+        else:
+            engine, executable, model = voice_generator._local_tts_engines(profile["speaker"])
+            installed = bool(engine == "Piper TTS" and executable and model
+                             and Path(model).is_file() and not Path(model).is_symlink())
+        if installed:
+            available_age_groups.update(profile["age_groups"])
+        entries.append({
+            "profile_id": profile["profile_id"],
+            "display_name": profile["display_name"],
+            "gender": profile["gender"],
+            "age_groups": sorted(profile["age_groups"]),
+            "roles": sorted(profile["roles"]) if profile.get("roles") is not None else None,
+            "engine": profile["engine"],
+            "installed": installed,
+            "capability_source": profile.get("capability_source", "built_in_profile"),
+            "supported_emotions": [],
+        })
+    all_age_groups = {"child", "adolescent", "adult", "elderly"}
+    return {
+        "profiles": entries,
+        "profile_count": len(entries),
+        "available_age_groups": sorted(available_age_groups),
+        "unsupported_age_groups": sorted(all_age_groups - available_age_groups),
+        "emotion_controls_available": False,
+        "identity_level": "stable_profile_assignment_only",
+        "biometric_voice_verification": False,
+        "dialogue_provider_policy": "local Piper only; no eSpeak or paid/cloud fallback",
+    }
+
+
 def probe_media_duration(path: Path) -> float:
     """Read a bounded, positive media duration without following symlinks."""
     source = Path(path)
