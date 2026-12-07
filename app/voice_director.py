@@ -355,9 +355,13 @@ def _probe_audio(path: Path) -> dict[str, Any]:
                       if item.get("codec_type") == "audio"), None)
     except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, json.JSONDecodeError):
         raise VoiceSynthesisUnavailable("FFprobe could not decode/verify generated Hindi audio.") from None
+    try:
+        sample_rate = int(audio.get("sample_rate") or 0) if audio else 0
+        channels = int(audio.get("channels") or 0) if audio else 0
+    except (TypeError, ValueError):
+        sample_rate, channels = 0, 0
     if (not audio or not math.isfinite(duration) or duration < 0.1
-            or audio.get("sample_rate") not in {"48000", "44100", "24000", "22050"}
-            or int(audio.get("channels") or 0) not in {1, 2}):
+            or not 8000 <= sample_rate <= 192000 or channels not in {1, 2}):
         raise VoiceSynthesisUnavailable("Generated Hindi audio failed duration/stream validation.")
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -377,8 +381,8 @@ def _probe_audio(path: Path) -> dict[str, Any]:
     maximum = match.group(1)
     if maximum in {"-inf", "inf"} or float(maximum) <= -60.0:
         raise VoiceSynthesisUnavailable("Generated dialogue audio is silent or below the minimum audible threshold.")
-    return {"duration_seconds": duration, "sample_rate": int(audio["sample_rate"]),
-            "channels": int(audio["channels"]), "max_volume_db": float(maximum)}
+    return {"duration_seconds": duration, "sample_rate": sample_rate,
+            "channels": channels, "max_volume_db": float(maximum)}
 
 
 def synthesize_dialogue_track(
