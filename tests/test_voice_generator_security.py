@@ -48,3 +48,34 @@ def test_audio_validator_rejects_oversized_file(tmp_path, monkeypatch):
     output.write_bytes(b"RIFF" + b"\x00" * (voice_generator.MAX_AUDIO_BYTES))
     with pytest.raises(voice_generator.VoiceGenerationFailed, match="safe limits"):
         voice_generator._validate_audio_file(output, "wav")
+
+
+def test_owner_configured_local_piper_model_bypasses_paid_provider_and_uses_profile_name(tmp_path, monkeypatch):
+    model = tmp_path / "child-hi.onnx"
+    model.write_bytes(b"verified-model")
+    monkeypatch.setattr(voice_generator, "AUDIO_DIR", tmp_path)
+    monkeypatch.setattr(voice_generator, "voice_status", lambda: {
+        "local_available": False,
+        "enabled_by_admin": False,
+        "provider_configured": False,
+        "model": "disabled",
+    })
+    monkeypatch.setattr(voice_generator, "_find_executable", lambda configured: "/usr/bin/piper")
+    monkeypatch.setattr(voice_generator.shutil, "which", lambda _: None)
+
+    def fake_piper(command, **kwargs):
+        output = Path(command[command.index("--output_file") + 1])
+        output.write_bytes(b"RIFF" + (36).to_bytes(4, "little") + b"WAVE" + b"\x00" * 36)
+        return type("Result", (), {"returncode": 0, "stderr": ""})()
+
+    monkeypatch.setattr(voice_generator.subprocess, "run", fake_piper)
+    result = voice_generator.generate_voiceover(
+        "यह एक परीक्षण वाक्य है।",
+        "male",
+        model_path_override=str(model),
+        voice_name_override="Child Hindi Male",
+    )
+    assert result["voice"] == "Piper TTS"
+    assert result["voice_name"] == "Child Hindi Male"
+    assert result["model"] == "child-hi.onnx"
+    assert result["provider"] == "Local TTS"
