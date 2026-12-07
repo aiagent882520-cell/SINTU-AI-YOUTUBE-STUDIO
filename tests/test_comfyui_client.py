@@ -700,3 +700,51 @@ def test_comfyui_media_output_rejects_empty_or_invalid_payloads():
             except comfyui_client.ComfyUIUnavailable as exc:
                 assert media_kind in str(exc)
     assert comfyui_client._require_output_bytes(b"valid-media", "image") == b"valid-media"
+
+
+
+def test_comfyui_system_hardware_summary_is_allowlisted_and_bounded():
+    summary = comfyui_client._system_hardware_summary({
+        "system": {"ram_total": 16_000_000_000, "ram_free": 8_000_000_000,
+                   "secret": "must not leak"},
+        "devices": [
+            {"name": "NVIDIA Example", "type": "cuda", "index": 0,
+             "vram_total": 12_000_000_000, "vram_free": 9_000_000_000,
+             "torch_vram_total": 11_000_000_000, "torch_vram_free": 8_000_000_000,
+             "private": "must not leak"},
+            None,
+        ],
+        "private": "must not leak",
+    })
+    assert summary["host_ram_total_bytes"] == 16_000_000_000
+    assert summary["host_ram_free_bytes"] == 8_000_000_000
+    assert summary["devices"] == [{
+        "name": "NVIDIA Example", "type": "cuda", "index": 0,
+        "vram_total_bytes": 12_000_000_000,
+        "vram_free_bytes": 9_000_000_000,
+        "torch_vram_total_bytes": 11_000_000_000,
+        "torch_vram_free_bytes": 8_000_000_000,
+    }]
+    assert "secret" not in str(summary)
+    assert "private" not in str(summary)
+
+
+def test_comfyui_system_hardware_summary_rejects_invalid_numbers_and_limits_devices():
+    summary = comfyui_client._system_hardware_summary({
+        "system": {"ram_total": True, "ram_free": -1},
+        "devices": [
+            {"name": "X" * 200, "index": False, "vram_total": "large"}
+            for _ in range(12)
+        ],
+    })
+    assert summary["host_ram_total_bytes"] is None
+    assert summary["host_ram_free_bytes"] is None
+    assert len(summary["devices"]) == 8
+    assert len(summary["devices"][0]["name"]) == 120
+    assert "index" not in summary["devices"][0]
+    assert "vram_total_bytes" not in summary["devices"][0]
+
+
+def test_comfyui_system_hardware_summary_handles_missing_or_malformed_payloads():
+    assert comfyui_client._system_hardware_summary(None) == {}
+    assert comfyui_client._system_hardware_summary({"system": [], "devices": "invalid"}) == {}
