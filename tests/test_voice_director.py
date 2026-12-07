@@ -314,3 +314,78 @@ def test_silent_dialogue_audio_is_rejected(tmp_path):
         output.writeframes(b"\x00\x00" * 22050)
     with pytest.raises(voice_director.VoiceSynthesisUnavailable, match="silent"):
         voice_director._probe_audio(silent_path)
+
+
+def test_custom_profile_synthesis_uses_its_hash_pinned_model(tmp_path, monkeypatch):
+    import hashlib
+    import json
+    from types import SimpleNamespace
+
+    model_path = tmp_path / "child-hi.onnx"
+    model_path.write_bytes(b"owner-verified-child-piper-model")
+    config_path = tmp_path / "voice-profiles.json"
+    config_path.write_text(json.dumps({
+        "profiles": [{
+            "profile_id": "hindi-child-male",
+            "display_name": "Child Hindi Male",
+            "speaker": "male",
+            "gender": "male",
+            "age_groups": ["child"],
+            "roles": None,
+            "model_path_env": "SINTU_CHILD_PIPER_MODEL",
+            "model_sha256": hashlib.sha256(model_path.read_bytes()).hexdigest(),
+            "capabilities_verified": True,
+            "enabled": True,
+            "supported_emotions": [],
+        }],
+    }), encoding="utf-8")
+    monkeypatch.setenv("SINTU_VOICE_PROFILES_FILE", str(config_path))
+    monkeypatch.setenv("SINTU_CHILD_PIPER_MODEL", str(model_path))
+    monkeypatch.setattr(voice_director.voice_generator, "AUDIO_DIR", tmp_path)
+    monkeypatch.setattr(voice_director.voice_generator, "_find_executable", lambda value: "/usr/bin/piper")
+    monkeypatch.setattr(voice_director.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    generated_names = set()
+    called = {}
+
+    def fake_generate(text, voice, model_path_override=None, voice_name_override=None):
+        audio_id = uuid.uuid4().hex
+        path = tmp_path / f"{audio_id}.wav"
+        path.write_bytes(b"RIFF" + b"\x00" * 80)
+        generated_names.add(path.name)
+        called.update({
+            "model_path_override": model_path_override,
+            "voice_name_override": voice_name_override,
+            "voice": voice,
+        })
+        return {
+            "audio_id": audio_id, "filename": path.name,
+            "voice": "Piper TTS", "provider": "Local TTS",
+            "voice_name": voice_name_override, "speaker": voice,
+            "model": Path(model_path_override).name,
+        }
+
+    def fake_probe(path):
+        if path.name in generated_names:
+            return {"duration_seconds": 0.25, "sample_rate": 22050, "channels": 1}
+        return {"duration_seconds": 2.0, "sample_rate": 48000, "channels": 2}
+
+    def fake_ffmpeg(command, **kwargs):
+        Path(command[-1]).write_bytes(b"RIFF" + b"\x00" * 80)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(voice_director.voice_generator, "generate_voiceover", fake_generate)
+    monkeypatch.setattr(voice_director, "_probe_audio", fake_probe)
+    monkeypatch.setattr(voice_director.subprocess, "run", fake_ffmpeg)
+
+    result = voice_director.synthesize_dialogue_track(
+        [_character(age_group="child")], [_segment()], [2.0]
+    )
+    try:
+        assert called["model_path_override"] == str(model_path)
+        assert called["voice_name_override"] == "Child Hindi Male"
+        assert called["voice"] == "male"
+        assert result["assignments"][0]["profile_id"] == "hindi-child-male"
+    finally:
+        for path in result["temporary_paths"]:
+            Path(path).unlink(missing_ok=True)
