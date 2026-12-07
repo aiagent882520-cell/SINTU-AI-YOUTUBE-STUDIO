@@ -111,19 +111,18 @@ def test_synthetic_espeak_fallback_is_not_accepted_as_neural_dialogue(tmp_path, 
     audio_path = tmp_path / f"{audio_id}.wav"
     audio_path.write_bytes(b"RIFF" + b"\x00" * 40)
 
+    called = []
     monkeypatch.setattr(
-        voice_director.voice_generator,
-        "generate_voiceover",
-        lambda text, voice: {
-            "audio_id": audio_id, "filename": audio_path.name,
-            "voice": "eSpeak NG Hindi", "provider": "Local TTS",
-            "voice_name": "eSpeak NG Hindi (synthetic)",
-        },
+        voice_director.voice_generator, "_local_tts_engines",
+        lambda speaker="male": ("eSpeak NG Hindi", "/usr/bin/espeak", None),
     )
-    with pytest.raises(voice_director.VoiceSynthesisUnavailable, match="eSpeak"):
-        voice_director.synthesize_dialogue_track(
-            [_character()], [_segment()], [2.0]
-        )
+    monkeypatch.setattr(
+        voice_director.voice_generator, "generate_voiceover",
+        lambda *args, **kwargs: called.append(True),
+    )
+    with pytest.raises(voice_director.VoiceSynthesisUnavailable, match="Piper"):
+        voice_director.synthesize_dialogue_track([_character()], [_segment()], [2.0])
+    assert called == []
     assert not audio_path.exists()
 
 
@@ -132,6 +131,12 @@ def test_dialogue_audio_cannot_cross_scene_boundary(tmp_path, monkeypatch):
     audio_id = uuid.uuid4().hex
     audio_path = tmp_path / f"{audio_id}.wav"
     _write_sine_wav(audio_path, duration=0.35)
+    model_path = tmp_path / "pratham.onnx"
+    model_path.write_bytes(b"verified-model-fixture")
+    monkeypatch.setattr(
+        voice_director.voice_generator, "_local_tts_engines",
+        lambda speaker="male": ("Piper TTS", "/usr/bin/piper", str(model_path)),
+    )
     monkeypatch.setattr(
         voice_director.voice_generator,
         "generate_voiceover",
@@ -167,6 +172,12 @@ def test_dialogue_track_is_mixed_to_verified_48khz_stereo_timeline(tmp_path, mon
             "voice_name": "Pratham", "speaker": "male",
         }
 
+    model_path = tmp_path / "pratham.onnx"
+    model_path.write_bytes(b"verified-model-fixture")
+    monkeypatch.setattr(
+        voice_director.voice_generator, "_local_tts_engines",
+        lambda speaker="male": ("Piper TTS", "/usr/bin/piper", str(model_path)),
+    )
     monkeypatch.setattr(voice_director.voice_generator, "generate_voiceover", fake_piper)
     result = voice_director.synthesize_dialogue_track(
         [_character()],
