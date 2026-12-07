@@ -68,6 +68,22 @@
         row.textContent=name+": "+readiness+" · "+(item.engine||"No local engine")+
           (item.available && !localReady?" · optional remote provider configured, not used for free local rendering":"");
         row.dataset.localReady=String(localReady);root.append(row);
+        const hardware=item.local_diagnostics?.system_info;
+        if(name==="image" && hardware){
+          const gib=value=>Number.isSafeInteger(value)&&value>=0?(value/1024**3).toFixed(1)+" GiB":null;
+          const parts=[];
+          const total=gib(hardware.host_ram_total_bytes),free=gib(hardware.host_ram_free_bytes);
+          if(total!==null)parts.push("Host RAM "+(free!==null?free+" free / ":"")+total+" total");
+          for(const device of (Array.isArray(hardware.devices)?hardware.devices:[])){
+            const vram=gib(device.vram_total_bytes),available=gib(device.vram_free_bytes);
+            const label=[device.name,device.type].filter(Boolean).join(" ");
+            if(label||vram!==null)parts.push((label||"Accelerator")+(vram!==null?" VRAM "+(available!==null?available+" free / ":"")+vram+" total":""));
+          }
+          if(parts.length){
+            const hardwareRow=document.createElement("p");hardwareRow.className="factory-meta";
+            hardwareRow.textContent="ComfyUI host resources: "+parts.join(" · ");root.append(hardwareRow);
+          }
+        }
       }
       const renderNote=document.createElement("p");renderNote.className="factory-meta";
       renderNote.textContent="Final MP4 generation uses local engines only. Remote provider configuration does not count as local readiness; paid fallback is disabled.";
