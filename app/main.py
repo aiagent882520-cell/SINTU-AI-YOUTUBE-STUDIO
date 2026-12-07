@@ -54,7 +54,7 @@ from . import access_control
 from .video_renderer import render_storyboard, render_ai_clips, render_mixed_timeline, verify_publishable_mp4, create_video_frame_thumbnail, RendererUnavailable, RenderFailed, OUTPUT_DIR
 from .format_rendering import all_format_render_profiles, format_render_profile
 from .voice_generator import generate_voiceover, voice_status, VoiceUnavailable, VoiceGenerationFailed, AUDIO_DIR
-from .voice_director import synthesize_dialogue_track, probe_media_duration, VoiceSynthesisUnavailable
+from .voice_director import synthesize_dialogue_track, probe_media_duration, list_voice_profile_capabilities, VoiceSynthesisUnavailable
 from .image_generator import generate_image, image_status, ImageUnavailable, ImageGenerationFailed, IMAGE_DIR
 from .music_generator import generate_music, music_status, MusicUnavailable, MusicGenerationFailed
 from .video_generator import generate_video, video_status, VideoUnavailable, VideoGenerationFailed, AI_VIDEO_DIR
@@ -5364,6 +5364,14 @@ def get_image(image_id: str):
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Image not found")
     return FileResponse(path, media_type="image/jpeg", filename=f"sintu-image-{image_id}.jpg")
+
+
+@app.get("/api/voice/profiles")
+def voice_profile_capabilities_endpoint():
+    try:
+        return list_voice_profile_capabilities()
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
 
 
 @app.get("/api/voice/capabilities")
