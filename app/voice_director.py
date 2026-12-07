@@ -6,8 +6,10 @@ local model is installed and explicitly added to the verified profile registry.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
 import shutil
 import subprocess
 import uuid
@@ -47,6 +49,90 @@ VOICE_PROFILES: dict[str, dict[str, Any]] = {
 }
 
 
+def _load_voice_profiles() -> dict[str, dict[str, Any]]:
+    """Load only Owner-verified, hash-pinned local Piper profile extensions."""
+    profiles = {key: dict(value) for key, value in VOICE_PROFILES.items()}
+    config_value = os.getenv("SINTU_VOICE_PROFILES_FILE", "").strip()
+    if not config_value:
+        return profiles
+    config_path = Path(config_value).expanduser()
+    if config_path.is_symlink() or not config_path.is_file() or config_path.stat().st_size > 65536:
+        raise VoiceDirectorError("Voice profile configuration must be a regular file no larger than 64 KiB.")
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        raise VoiceDirectorError("Voice profile configuration is not valid readable JSON.") from None
+    if not isinstance(config, dict) or set(config) - {"profiles", "disabled_profile_ids"}:
+        raise VoiceDirectorError("Voice profile configuration has unsupported top-level fields.")
+    disabled = config.get("disabled_profile_ids", [])
+    if not isinstance(disabled, list) or any(not isinstance(item, str) for item in disabled):
+        raise VoiceDirectorError("disabled_profile_ids must be a list of profile IDs.")
+    for profile_id in disabled:
+        profiles.pop(profile_id, None)
+    entries = config.get("profiles", [])
+    if not isinstance(entries, list) or len(entries) > 50:
+        raise VoiceDirectorError("Voice profile configuration may contain at most 50 profiles.")
+    for raw in entries:
+        if not isinstance(raw, dict):
+            raise VoiceDirectorError("Each configured voice profile must be an object.")
+        profile_id = str(raw.get("profile_id") or "").strip()
+        if not profile_id or len(profile_id) > 80 or any(ch.isspace() for ch in profile_id):
+            raise VoiceDirectorError("Configured profile_id is invalid.")
+        if raw.get("enabled") is False:
+            profiles.pop(profile_id, None)
+            continue
+        if raw.get("enabled") is not True or raw.get("capabilities_verified") is not True:
+            raise VoiceDirectorError(f"Profile {profile_id} must be enabled and explicitly capability-verified.")
+        display_name = str(raw.get("display_name") or "").strip()
+        speaker = str(raw.get("speaker") or "").strip().lower()
+        gender = str(raw.get("gender") or "").strip().lower()
+        age_groups = raw.get("age_groups")
+        roles = raw.get("roles")
+        model_env = str(raw.get("model_path_env") or "").strip()
+        expected_sha = str(raw.get("model_sha256") or "").strip().lower()
+        if (not display_name or len(display_name) > 80 or speaker not in {"male", "female"}
+                or gender != speaker or not isinstance(age_groups, list) or not age_groups
+                or any(item not in {"child", "adolescent", "adult", "elderly"} for item in age_groups)
+                or not model_env or not re.fullmatch(r"[A-Z_][A-Z0-9_]{1,79}", model_env)
+                or not re.fullmatch(r"[0-9a-f]{64}", expected_sha)):
+            raise VoiceDirectorError(f"Profile {profile_id} has invalid capability or model metadata.")
+        if roles is not None and (
+            not isinstance(roles, list) or not roles
+            or any(not isinstance(role, str) or not role.strip() or len(role) > 120 for role in roles)
+        ):
+            raise VoiceDirectorError(f"Profile {profile_id} has invalid role compatibility metadata.")
+        if raw.get("supported_emotions", []) != []:
+            raise VoiceDirectorError("Configured Piper profiles cannot claim unsupported emotion controls.")
+        model_value = os.getenv(model_env, "").strip()
+        model_path = Path(model_value).expanduser() if model_value else None
+        if (model_path is None or model_path.is_symlink() or not model_path.is_file()
+                or model_path.stat().st_size <= 0 or model_path.stat().st_size > 2_000_000_000):
+            raise VoiceDirectorError(f"Profile {profile_id} model path is missing or unsafe.")
+        digest = hashlib.sha256()
+        try:
+            with model_path.open("rb") as model_file:
+                for chunk in iter(lambda: model_file.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        except OSError:
+            raise VoiceDirectorError(f"Profile {profile_id} model could not be hashed.") from None
+        if digest.hexdigest() != expected_sha:
+            raise VoiceDirectorError(f"Profile {profile_id} model SHA-256 does not match its verified configuration.")
+        profiles[profile_id] = {
+            "profile_id": profile_id,
+            "display_name": display_name,
+            "speaker": speaker,
+            "gender": gender,
+            "age_groups": frozenset(age_groups),
+            "roles": frozenset(roles) if roles is not None else None,
+            "supported_emotions": frozenset(),
+            "engine": "Piper TTS",
+            "model_path": str(model_path),
+            "model_sha256": expected_sha,
+            "capability_source": "owner_verified_hash_pinned_profile_config",
+        }
+    return profiles
+
+
 class VoiceDirectorError(ValueError):
     """Invalid dialogue, character metadata, or incompatible voice assignment."""
 
@@ -74,12 +160,13 @@ def assign_dialogue_profiles(
     if not isinstance(segments, list) or not segments or len(segments) > 200:
         raise VoiceDirectorError("Provide 1 to 200 dialogue segments.")
 
+    profiles = _load_voice_profiles()
     assignments: dict[str, dict[str, Any]] = {}
     for raw in characters:
         if not isinstance(raw, dict):
             raise VoiceDirectorError("Each character must be an object.")
         character_id = _clean_id(raw.get("character_id"), "character_id")
-        if character_id in character_map:
+        if character_id in assignments:
             raise VoiceDirectorError(f"Duplicate character_id: {character_id}.")
         age_group = str(raw.get("age_group") or "").strip().lower()
         gender = str(raw.get("gender") or "").strip().lower()
@@ -93,12 +180,31 @@ def assign_dialogue_profiles(
         override = raw.get("voice_profile_override")
         if override and not owner_is_verified:
             raise VoiceDirectorError("Voice profile overrides are restricted to an authenticated Owner.")
-        profile_id = str(override).strip() if override else (
-            "pratham-adult-male" if gender == "male" else "priyamvada-adult-female"
-        )
-        profile = VOICE_PROFILES.get(profile_id)
-        if not profile:
-            raise VoiceDirectorError(f"Voice profile {profile_id!r} is not installed in the verified profile registry.")
+        if override:
+            profile_id = str(override).strip()
+            profile = profiles.get(profile_id)
+            if not profile:
+                raise VoiceDirectorError(f"Voice profile {profile_id!r} is not installed in the verified profile registry.")
+        else:
+            candidates = [
+                item for item in profiles.values()
+                if item["gender"] == gender and age_group in item["age_groups"]
+                and (item.get("roles") is None or role in item["roles"])
+            ]
+            preferred = "pratham-adult-male" if gender == "male" else "priyamvada-adult-female"
+            if preferred in {item["profile_id"] for item in candidates}:
+                profile = profiles[preferred]
+            elif len(candidates) == 1:
+                profile = candidates[0]
+            elif not candidates:
+                raise VoiceDirectorError(
+                    f"No verified local Piper profile supports character {character_id} ({age_group}/{gender})."
+                )
+            else:
+                raise VoiceDirectorError(
+                    f"Multiple verified voice profiles match character {character_id}; an Owner must select one."
+                )
+            profile_id = profile["profile_id"]
         if profile["gender"] != gender or age_group not in profile["age_groups"]:
             raise VoiceDirectorError(
                 f"Voice profile {profile_id} is incompatible with character {character_id} "
@@ -116,6 +222,7 @@ def assign_dialogue_profiles(
             "profile_id": profile_id,
             "profile_name": profile["display_name"],
             "engine": profile["engine"],
+            "capability_source": profile.get("capability_source", "built_in_profile"),
             "identity_level": "stable_profile_assignment_only",
             "biometric_voice_verification": False,
         }
@@ -144,7 +251,7 @@ def assign_dialogue_profiles(
         emotion = str(raw.get("emotion") or "neutral").strip().lower()
         if emotion not in EMOTIONS:
             raise VoiceDirectorError(f"Dialogue segment {segment_id} has an unsupported requested emotion.")
-        profile = VOICE_PROFILES[assignments[character_id]["profile_id"]]
+        profile = profiles[assignments[character_id]["profile_id"]]
         emotion_supported = emotion in profile["supported_emotions"]
         planned.append({
             "segment_id": segment_id,
@@ -243,19 +350,34 @@ def synthesize_dialogue_track(
             if scene_index > len(durations):
                 raise VoiceDirectorError(f"Dialogue segment {segment['segment_id']} references a missing scene.")
             scene_duration = durations[scene_index - 1]
-            profile = VOICE_PROFILES[segment["assignment"]["profile_id"]]
-            engine, executable, model = voice_generator._local_tts_engines(profile["speaker"])
-            if engine != "Piper TTS" or not executable or not model:
-                raise VoiceSynthesisUnavailable(
-                    f"Verified local Piper profile {profile['profile_id']} is not installed; paid/cloud and synthetic fallbacks are not used."
-                )
-            model_path = Path(model)
-            if model_path.is_symlink() or not model_path.is_file():
-                raise VoiceSynthesisUnavailable("The configured Piper model is not a safe regular file.")
+            profile = _load_voice_profiles()[segment["assignment"]["profile_id"]]
+            model = profile.get("model_path")
+            if model:
+                model_path = Path(model)
+                if model_path.is_symlink() or not model_path.is_file():
+                    raise VoiceSynthesisUnavailable("The configured Piper model is not a safe regular file.")
+                executable = voice_generator._find_executable(os.getenv("PIPER_EXECUTABLE") or "piper")
+                if not executable:
+                    raise VoiceSynthesisUnavailable("The Piper executable is not installed.")
+            else:
+                engine, executable, model = voice_generator._local_tts_engines(profile["speaker"])
+                if engine != "Piper TTS" or not executable or not model:
+                    raise VoiceSynthesisUnavailable(
+                        f"Verified local Piper profile {profile['profile_id']} is not installed; paid/cloud and synthetic fallbacks are not used."
+                    )
+                model_path = Path(model)
+                if model_path.is_symlink() or not model_path.is_file():
+                    raise VoiceSynthesisUnavailable("The configured Piper model is not a safe regular file.")
             try:
-                result = voice_generator.generate_voiceover(
-                    segment["text"], segment["assignment"]["gender"]
-                )
+                if profile.get("model_path"):
+                    result = voice_generator.generate_voiceover(
+                        segment["text"], segment["assignment"]["gender"],
+                        model_path_override=model, voice_name_override=profile["display_name"],
+                    )
+                else:
+                    result = voice_generator.generate_voiceover(
+                        segment["text"], segment["assignment"]["gender"]
+                    )
             except (voice_generator.VoiceUnavailable, voice_generator.VoiceGenerationFailed, ValueError) as exc:
                 raise VoiceSynthesisUnavailable(f"Local Piper dialogue synthesis failed: {exc}") from None
             audio_id = str(result.get("audio_id") or "")
