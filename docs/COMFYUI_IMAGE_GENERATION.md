@@ -111,3 +111,20 @@ image file, and a matching provenance sidecar. Procedural art and Wikimedia
 photographs are rejected. The report includes the local file path and byte
 count. No upload, publication, paid provider, or remote ComfyUI endpoint is
 used.
+
+
+## Character Bible continuity (current capability boundary)
+
+The approved Production Factory media request accepts an optional
+character_bible text field. If omitted, it looks for an approved deliverable
+whose title contains "Character Bible". The same bounded identity description
+is added to every scene image prompt, and the selected description plus the
+final scene prompts are retained in the local media-generation delivery metadata.
+
+This is **prompt-level continuity guidance only**. It can help keep recurring
+character descriptions consistent, but it does not guarantee matching faces or
+pixel-level identity across independently generated images. Reference-image
+conditioning (for example, a validated IP-Adapter/FaceID workflow with uploaded
+reference assets) is not yet integrated or accepted. Do not mark character visual
+consistency as complete until that workflow is implemented and real multi-scene
+inference is reviewed by the Owner.

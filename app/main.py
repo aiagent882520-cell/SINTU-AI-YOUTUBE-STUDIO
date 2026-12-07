@@ -5693,6 +5693,8 @@ class ProductionRenderInput(RenderInput):
 class ProductionMediaInput(BaseModel):
     # Empty means use the approved AI Video Generator / storyboard deliverable.
     scene_prompts: list[str] = Field(default_factory=list, max_length=25)
+    # Optional visual identity description; this guides prompts but is not reference-image conditioning.
+    character_bible: str | None = Field(default=None, max_length=1500)
     narration: str | None = Field(default=None, max_length=4000)
     subtitles: list[str] = Field(default_factory=list, max_length=25)
     burn_subtitles: bool = True
@@ -5702,6 +5704,56 @@ class ProductionMediaInput(BaseModel):
     resolution: str | None = Field(default=None, max_length=12)
     fps: int = Field(default=30, ge=24, le=60)
     quality: str = Field(default="high", max_length=12)
+
+
+
+def _apply_character_bible_to_scene_prompts(
+    scene_prompts: list[str],
+    character_bible: str | None = None,
+    deliverables: dict | None = None,
+) -> tuple[list[str], str | None]:
+    """Apply one approved character identity guide to every scene prompt.
+
+    This is text-prompt continuity only. It does not provide IP-Adapter,
+    FaceID, reference-image or other pixel-level identity conditioning.
+    """
+    bible = (character_bible or "").strip()
+    if not bible and isinstance(deliverables, dict):
+        candidates = [
+            value.strip()
+            for key, value in deliverables.items()
+            if "character bible" in str(key).lower()
+            and isinstance(value, str) and value.strip()
+        ]
+        if candidates:
+            bible = candidates[0]
+    bible = re.sub(r"^\s*```[a-zA-Z0-9_-]*\s*|\s*```\s*$", "", bible).strip()
+    if not bible:
+        return list(scene_prompts), None
+    if len(bible) > 1500:
+        raise ValueError("Character Bible must not exceed 1500 characters.")
+    prefix = (
+        "RECURRING CHARACTER VISUAL CONTINUITY — PROMPT GUIDANCE ONLY. "
+        "Keep every recurring character's name, age range, face shape, hair, "
+        "skin tone, clothing, accessories and distinctive marks consistent "
+        "with this approved Character Bible. Do not redesign or silently "
+        "change these traits between scenes. Only vary pose, expression, "
+        "camera, lighting and environment when the scene requires it. "
+        "This text guidance is not reference-image identity conditioning.\n"
+        "APPROVED CHARACTER BIBLE:\n" + bible + "\n"
+        "SCENE SHOT:\n"
+    )
+    combined = []
+    for index, prompt in enumerate(scene_prompts, start=1):
+        scene = str(prompt).strip()
+        guided = prefix + scene
+        if len(guided) > 3000:
+            raise ValueError(
+                f"Scene {index} plus Character Bible exceeds the 3000-character image prompt limit. "
+                "Shorten the Character Bible or scene prompt."
+            )
+        combined.append(guided)
+    return combined, bible
 
 
 def _subtitle_lines_from_narration(narration: str, scene_count: int) -> list[str]:
@@ -5883,6 +5935,12 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         raise HTTPException(status_code=400, detail=scene_count_error)
     if any(not item or len(item) > 3000 for item in scene_prompts):
         raise HTTPException(status_code=400, detail="Each scene prompt must contain 1 to 3000 characters.")
+    try:
+        scene_prompts, applied_character_bible = _apply_character_bible_to_scene_prompts(
+            scene_prompts, payload.character_bible, deliverables,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     narration = (payload.narration or "").strip()
     if not narration:
         narration = next((value for key, value in deliverables.items()
@@ -6078,6 +6136,11 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                 **deliverables,
                 "_local_media_generation": {
                     "scene_prompts": scene_prompts,
+                    "character_bible": applied_character_bible,
+                    "visual_consistency_mode": (
+                        "character_bible_prompt_guidance_only"
+                        if applied_character_bible else "scene_prompts_only"
+                    ),
                     "hindi_narration": narration,
                     "caption_lines": caption_lines,
                     "seconds_per_scene": payload.seconds_per_scene,
