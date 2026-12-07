@@ -270,3 +270,34 @@ def test_owner_can_disable_a_builtin_profile_without_fallback(tmp_path, monkeypa
 
     with pytest.raises(voice_director.VoiceDirectorError, match="No verified local Piper profile"):
         voice_director.assign_dialogue_profiles([_character()], [_segment()])
+
+
+def test_role_verified_profile_takes_precedence_over_generic_adult_voice(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    model_path = tmp_path / "narrator-hi.onnx"
+    model_path.write_bytes(b"owner-verified-narrator-piper-model")
+    config_path = tmp_path / "voice-profiles.json"
+    config_path.write_text(json.dumps({
+        "profiles": [{
+            "profile_id": "adult-male-documentary-narrator",
+            "display_name": "Documentary Narrator",
+            "speaker": "male",
+            "gender": "male",
+            "age_groups": ["adult"],
+            "roles": ["documentary narrator"],
+            "model_path_env": "SINTU_NARRATOR_PIPER_MODEL",
+            "model_sha256": hashlib.sha256(model_path.read_bytes()).hexdigest(),
+            "capabilities_verified": True,
+            "enabled": True,
+            "supported_emotions": [],
+        }],
+    }), encoding="utf-8")
+    monkeypatch.setenv("SINTU_VOICE_PROFILES_FILE", str(config_path))
+    monkeypatch.setenv("SINTU_NARRATOR_PIPER_MODEL", str(model_path))
+
+    assigned = voice_director.assign_dialogue_profiles(
+        [_character(role="documentary narrator")], [_segment()]
+    )
+    assert assigned[0]["assignment"]["profile_id"] == "adult-male-documentary-narrator"
