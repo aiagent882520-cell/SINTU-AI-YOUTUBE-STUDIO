@@ -1329,12 +1329,9 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     "neutral/happy/sad/angry/fearful/curious/surprised/calm/hopeful/serious/whispering. "
                     "Never infer age, gender, role or timing; if unknown, report the missing dependency. "
                     "Keep each character identity stable across scenes. Example: "
-                    "{\\"characters\\":[{\\"character_id\\":\\"c1\\",\\"name\\":\\"नाम\\","
-                    "\\"age_group\\":\\"adult\\",\\"gender\\":\\"male\\","
-                    "\\"role\\":\\"lead protagonist\\"}],"
-                    "\\"segments\\":[{\\"segment_id\\":\\"s1\\",\\"character_id\\":\\"c1\\","
-                    "\\"scene_index\\":1,\\"offset_seconds\\":0,\\"text\\":\\"संवाद\\","
-                    "\\"emotion\\":\\"neutral\\"}]}. "
+                    '{"characters":[{"character_id":"c1","name":"नाम","age_group":"adult","gender":"male","role":"lead protagonist"}],'
+                    '"segments":[{"segment_id":"s1","character_id":"c1","scene_index":1,"offset_seconds":0,'
+                    '"text":"संवाद","emotion":"neutral"}]}. '
                     "Do not add comments or extra keys inside the JSON object.\\n"
                     if any(term in role.lower() for term in (
                         "script writer", "storytelling", "character bible", "character designer",
