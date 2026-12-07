@@ -612,6 +612,8 @@ def main() -> int:
                 args.topic, require_ai_images=args.require_ai_images,
                 require_piper_voice=args.require_piper_voice,
             )
+        if args.generate_image:
+            report["live_tests"]["comfyui_image_inference"] = _live_image(args.topic)
         if args.generate_video:
             report["live_tests"]["comfyui_video_and_branded_render"] = _live_video(args.topic)
         if args.deployment_url:
