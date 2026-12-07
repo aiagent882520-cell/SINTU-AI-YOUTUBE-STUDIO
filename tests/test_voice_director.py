@@ -301,3 +301,16 @@ def test_role_verified_profile_takes_precedence_over_generic_adult_voice(tmp_pat
         [_character(role="documentary narrator")], [_segment()]
     )
     assert assigned[0]["assignment"]["profile_id"] == "adult-male-documentary-narrator"
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
+                    reason="FFmpeg and FFprobe are required for audio silence validation")
+def test_silent_dialogue_audio_is_rejected(tmp_path):
+    silent_path = tmp_path / "silent.wav"
+    with wave.open(str(silent_path), "wb") as output:
+        output.setnchannels(1)
+        output.setsampwidth(2)
+        output.setframerate(22050)
+        output.writeframes(b"\x00\x00" * 22050)
+    with pytest.raises(voice_director.VoiceSynthesisUnavailable, match="silent"):
+        voice_director._probe_audio(silent_path)
