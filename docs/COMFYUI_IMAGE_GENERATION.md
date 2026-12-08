@@ -152,3 +152,6 @@ the product must continue to report character consistency as PARTIAL.
 ## Safe local reference image upload
 
 `upload_reference_image()` now provides a bounded backend primitive for PNG, JPEG and WebP reference assets. It rejects empty, oversized, mismatched-signature and unsupported files before network access, posts multipart data only to the configured loopback ComfyUI endpoint, and validates the returned filename/subfolder/type metadata. The upload helper is not yet exposed as an authenticated Owner API or wired into a generation workflow; reference conditioning and identity consistency remain unaccepted until those steps and real multi-scene inference are tested.
+
+
+When a caller supplies reference-image bytes to `generate_image_bytes(..., reference_image_bytes=...)`, the client now requires a passing installed-node reference-conditioning preflight, uploads the asset through the bounded local upload helper, and replaces exactly one `LoadImage.inputs.image` sentinel with the returned safe input filename/subfolder. It rejects absent/duplicate sentinels and unsafe metadata. This is a backend integration seam only: no public Owner upload endpoint, UI workflow, installed IPAdapter/FaceID model, or real reference-conditioned multi-scene inference is claimed.
