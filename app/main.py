@@ -4963,6 +4963,7 @@ def render_video(payload: RenderInput):
                 generated = generate_image(
                     "Cinematic, detailed, text-free visual for scene " + str(index) + ": " + scene,
                     kind="scene", aspect=aspect,
+                    generation_mode_override="ai",
                 )
                 generated_scene_images.append(generated)
                 image_paths.append(IMAGE_DIR / (generated["image_id"] + ".jpg"))
@@ -6109,7 +6110,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             for scene_number, prompt in enumerate(scene_prompts, start=1):
                 width, height = (int(value) for value in resolution.split("x"))
                 aspect = "portrait" if height > width else ("square" if height == width else "landscape")
-                image_result = generate_image(prompt, "scene", aspect)
+                image_result = generate_image(prompt, "scene", aspect, generation_mode_override="ai" if is_documentary else None)
                 provider = str(image_result.get("provider", "")).strip()
                 if is_documentary and provider != "ComfyUI (local AI)":
                     raise RenderFailed(
