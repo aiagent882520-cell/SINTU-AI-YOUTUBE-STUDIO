@@ -5277,7 +5277,7 @@ def create_image(payload: ImageInput, request: Request, media_token: str = Heade
         if not expected or not hmac.compare_digest(media_token, expected):
             raise HTTPException(status_code=403, detail="Valid media access token required for the optional paid image provider.")
     try:
-        return generate_image(payload.prompt, payload.kind, payload.aspect, reference_image_bytes=reference_image_bytes)
+        return (generate_image(payload.prompt, payload.kind, payload.aspect) if reference_image_bytes is None else generate_image(payload.prompt, payload.kind, payload.aspect, reference_image_bytes=reference_image_bytes))
     except ImageUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except ImageGenerationFailed as exc:
