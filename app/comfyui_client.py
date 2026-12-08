@@ -151,6 +151,68 @@ def _missing_model_files(workflow, object_info):
     return missing
 
 
+def _reference_conditioning_status(workflow, object_info=None):
+    """Report whether an API workflow has a wired, installed reference-image path.
+
+    This is a structural preflight only; it does not claim face consistency or
+    perform reference-image upload/inference.
+    """
+    object_info = object_info if isinstance(object_info, dict) else {}
+    loader_ids = []
+    conditioning_ids = []
+    for node_id, node in workflow.items():
+        if not isinstance(node, dict):
+            continue
+        class_type = node.get("class_type", "")
+        inputs = node.get("inputs", {})
+        if class_type == "LoadImage" and isinstance(inputs, dict) and inputs.get("image") == "__SINTU_REFERENCE_IMAGE__":
+            loader_ids.append(str(node_id))
+        lowered = class_type.lower() if isinstance(class_type, str) else ""
+        if "ipadapter" in lowered or "faceid" in lowered:
+            conditioning_ids.append(str(node_id))
+    connected_ids = []
+    for node_id in conditioning_ids:
+        node = workflow.get(node_id, {})
+        inputs = node.get("inputs", {}) if isinstance(node, dict) else {}
+        if not isinstance(inputs, dict):
+            continue
+        for input_name, value in inputs.items():
+            if (input_name.lower() in {"image", "reference_image"}
+                    and isinstance(value, list) and len(value) == 2
+                    and str(value[0]) in loader_ids):
+                connected_ids.append(node_id)
+                break
+    required_types = {
+        workflow[node_id].get("class_type")
+        for node_id in loader_ids + conditioning_ids
+        if node_id in workflow and isinstance(workflow[node_id], dict)
+    }
+    missing_nodes = sorted(node_type for node_type in required_types if node_type not in object_info)
+    connected = bool(loader_ids and connected_ids)
+    installed = bool(object_info) and not missing_nodes
+    supported = bool(connected and installed and len(connected_ids) == len(conditioning_ids))
+    reason = None
+    if not loader_ids:
+        reason = "Workflow has no LoadImage node using __SINTU_REFERENCE_IMAGE__."
+    elif not conditioning_ids:
+        reason = "Workflow has no IPAdapter or FaceID conditioning node."
+    elif not connected:
+        reason = "Reference LoadImage output is not wired to an IPAdapter/FaceID image input."
+    elif not object_info:
+        reason = "Installed ComfyUI nodes have not been verified."
+    elif missing_nodes:
+        reason = "Required reference-conditioning nodes are missing: " + ", ".join(missing_nodes)
+    return {
+        "configured": bool(loader_ids and conditioning_ids),
+        "supported": supported,
+        "reference_loader_nodes": loader_ids,
+        "conditioning_nodes": conditioning_ids,
+        "connected_conditioning_nodes": sorted(set(connected_ids)),
+        "missing_nodes": missing_nodes,
+        "reason": reason,
+    }
+
+
 def _engine_status(env_name):
     required = ("__SINTU_PROMPT__", "__SINTU_WIDTH__", "__SINTU_HEIGHT__")
     if env_name == "COMFYUI_VIDEO_WORKFLOW_PATH":
@@ -184,6 +246,7 @@ def _engine_status(env_name):
     missing_nodes = []
     missing_models = []
     selected_checkpoint = None
+    reference_conditioning = _reference_conditioning_status(workflow)
     if reachable:
         try:
             object_info = json.loads(_request(base + "/object_info", timeout=10))
@@ -194,6 +257,7 @@ def _engine_status(env_name):
                 # must not hide a separate missing checkpoint/LoRA on another node.
                 if env_name == "COMFYUI_IMAGE_WORKFLOW_PATH":
                     selected_checkpoint = _select_image_checkpoint(workflow, object_info, missing_models)
+                    reference_conditioning = _reference_conditioning_status(workflow, object_info)
                 missing_models.extend(_missing_model_files(workflow, object_info))
         except Exception:
             nodes_verified = False
@@ -215,7 +279,8 @@ def _engine_status(env_name):
             "nodes_verified": nodes_verified, "missing_nodes": missing_nodes,
             "missing_models": missing_models,
             "workflow_node_types": node_types, "base_url": base, "reason": reason,
-            "selected_checkpoint": selected_checkpoint, "system_info": hardware_info}
+            "selected_checkpoint": selected_checkpoint, "system_info": hardware_info,
+            "reference_conditioning": reference_conditioning}
 
 def _select_image_checkpoint(workflow, object_info, missing_models):
     """Resolve the bundled checkpoint placeholder to an installed ComfyUI model."""
