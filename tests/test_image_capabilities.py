@@ -56,7 +56,7 @@ def test_android_image_api_returns_validated_procedural_jpeg(tmp_path, monkeypat
     client = TestClient(main.app)
     response = client.post(
         "/api/images",
-        json={"prompt": "A sunrise over an Indian fort", "kind": "scene", "aspect": "portrait"},
+        json={"prompt": "A sunrise over an Indian fort", "kind": "scene", "aspect": "portrait", "engine": "illustration"},
     )
     assert response.status_code == 200
     data = response.json()
