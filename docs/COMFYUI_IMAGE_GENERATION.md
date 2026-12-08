@@ -128,3 +128,20 @@ conditioning (for example, a validated IP-Adapter/FaceID workflow with uploaded
 reference assets) is not yet integrated or accepted. Do not mark character visual
 consistency as complete until that workflow is implemented and real multi-scene
 inference is reviewed by the Owner.
+
+
+
+## Reference-image conditioning preflight
+
+The ComfyUI health response now includes a fail-closed
+`reference_conditioning` diagnostic. It reports support only when the selected
+API workflow contains a `LoadImage` node using the
+`__SINTU_REFERENCE_IMAGE__` placeholder, an IPAdapter/FaceID node wired to
+that loader's image output, and both node types are present in ComfyUI's live
+`/object_info` inventory.
+
+This is a structural preflight, **not yet reference-image upload or inference**.
+It does not guarantee character identity consistency and does not change the
+image generation request. Until a reference asset is safely uploaded, injected
+into the validated workflow, generated across multiple scenes, and reviewed,
+the product must continue to report character consistency as PARTIAL.
