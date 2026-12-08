@@ -790,3 +790,17 @@ def test_reference_conditioning_preflight_does_not_claim_support_without_node_in
     status = comfyui_client._reference_conditioning_status(workflow)
     assert status["supported"] is False
     assert "not been verified" in status["reason"].lower()
+
+
+def test_reference_conditioning_preflight_rejects_nodes_without_image_sockets():
+    workflow = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "11": {"class_type": "IPAdapterAdvanced", "inputs": {"image": ["10", 0]}},
+    }
+    object_info = {
+        "LoadImage": {"input": {"required": {"image": ["STRING", {}]}}},
+        "IPAdapterAdvanced": {"input": {"required": {"model": ["MODEL", {}]}}},
+    }
+    status = comfyui_client._reference_conditioning_status(workflow, object_info)
+    assert status["supported"] is False
+    assert "do not advertise" in status["reason"].lower()
