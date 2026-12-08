@@ -804,3 +804,54 @@ def test_reference_conditioning_preflight_rejects_nodes_without_image_sockets():
     status = comfyui_client._reference_conditioning_status(workflow, object_info)
     assert status["supported"] is False
     assert "do not advertise" in status["reason"].lower()
+
+
+def test_reference_image_upload_posts_bounded_multipart_to_local_comfyui(monkeypatch):
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return b'{"name":"uploaded.png","subfolder":"","type":"input"}'
+
+    captured = {}
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["body"] = request.data
+        captured["content_type"] = request.headers["Content-type"]
+        captured["timeout"] = timeout
+        return Response()
+
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(comfyui_client, "_base_url", lambda: "http://127.0.0.1:8188")
+    result = comfyui_client.upload_reference_image(b"\\x89PNG\\r\\n\\x1a\\n" + b"image-data")
+    assert result == {"filename": "uploaded.png", "subfolder": "", "type": "input"}
+    assert captured["url"] == "http://127.0.0.1:8188/upload/image"
+    assert "multipart/form-data" in captured["content_type"]
+    assert b"image-data" in captured["body"]
+    assert b"overwrite" not in captured["body"]
+
+
+def test_reference_image_upload_rejects_invalid_type_and_oversize_before_network(monkeypatch):
+    def fail_network(*args, **kwargs):
+        raise AssertionError("network must not be called")
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fail_network)
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="content does not match"):
+        comfyui_client.upload_reference_image(b"not-an-image", "reference.png")
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="10 MB"):
+        comfyui_client.upload_reference_image(b"\\x89PNG\\r\\n\\x1a\\n" + b"x" * (10 * 1024 * 1024), "reference.png")
+
+
+def test_reference_image_upload_rejects_unsafe_comfyui_response(monkeypatch):
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return b'{"name":"../escape.png","subfolder":"","type":"input"}'
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", lambda *a, **k: Response())
+    monkeypatch.setattr(comfyui_client, "_base_url", lambda: "http://127.0.0.1:8188")
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="unsafe"):
+        comfyui_client.upload_reference_image(b"\\x89PNG\\r\\n\\x1a\\n" + b"image-data")
