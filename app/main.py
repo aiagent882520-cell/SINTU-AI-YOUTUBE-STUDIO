@@ -5328,6 +5328,16 @@ async def upload_character_reference(request: Request):
                 output.write(chunk)
         if total < 4 or prefix != b"\\xff\\xd8\\xff" or suffix != b"\\xff\\xd9":
             raise HTTPException(status_code=400, detail="Uploaded file is not a complete JPEG image.")
+        try:
+            from PIL import Image
+            with Image.open(temporary) as decoded:
+                if decoded.format != "JPEG" or decoded.width * decoded.height > 40_000_000:
+                    raise HTTPException(status_code=400, detail="Reference JPEG dimensions or format are not supported.")
+                decoded.verify()
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=400, detail="Reference upload is not a decodable JPEG image.") from None
         temporary.replace(final_path)
         return {"image_id": image_id, "content_type": "image/jpeg", "size_bytes": total}
     except HTTPException:
