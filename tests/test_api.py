@@ -4801,3 +4801,59 @@ def test_saved_character_reference_is_passed_only_to_local_image_generation(tmp_
     })
     assert response.status_code == 200
     assert captured["reference"].startswith(b"\\xff\\xd8\\xff")
+
+
+def test_character_scene_batch_reuses_one_owner_reference_sequentially(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path / "generated_images")
+    main.IMAGE_DIR.mkdir(parents=True)
+    reference_id = "c" * 32
+    from PIL import Image
+    Image.new("RGB", (24, 24), (80, 40, 20)).save(main.IMAGE_DIR / (reference_id + ".jpg"), format="JPEG")
+    monkeypatch.setattr(main, "image_status", lambda: {"comfyui_available": True})
+    calls = []
+    def fake_generate(prompt, kind, aspect, reference_image_bytes=None):
+        calls.append((prompt, kind, aspect, reference_image_bytes))
+        return {"image_id": f"{len(calls):032x}", "provider": "ComfyUI (local AI)"}
+    monkeypatch.setattr(main, "generate_image", fake_generate)
+    response = client.post("/api/images/character-scenes", json={
+        "reference_image_id": reference_id,
+        "scenes": ["Character enters the old fort", "Character walks through the courtyard"],
+        "aspect": "landscape",
+    })
+    assert response.status_code == 201
+    result = response.json()
+    assert result["scene_count"] == 2
+    assert [item["scene_index"] for item in result["results"]] == [1, 2]
+    assert [item[0] for item in calls] == [
+        "Character enters the old fort", "Character walks through the courtyard"
+    ]
+    assert calls[0][3] == calls[1][3]
+    assert calls[0][3].startswith(b"\\xff\\xd8\\xff")
+    assert result["identity_consistency"] == "reference_conditioning_requested_not_visually_verified"
+
+
+def test_character_scene_batch_requires_local_comfyui_and_never_falls_back(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path / "generated_images")
+    main.IMAGE_DIR.mkdir(parents=True)
+    reference_id = "d" * 32
+    from PIL import Image
+    Image.new("RGB", (16, 16), (10, 20, 30)).save(main.IMAGE_DIR / (reference_id + ".jpg"), format="JPEG")
+    monkeypatch.setattr(main, "image_status", lambda: {"comfyui_available": False})
+    def must_not_generate(*args, **kwargs):
+        raise AssertionError("generation must not fall back")
+    monkeypatch.setattr(main, "generate_image", must_not_generate)
+    response = client.post("/api/images/character-scenes", json={
+        "reference_image_id": reference_id, "scenes": ["A test scene"]
+    })
+    assert response.status_code == 503
+    assert "no fallback" in response.json()["detail"]
+
+
+def test_character_scene_batch_rejects_more_than_six_scenes(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    response = client.post("/api/images/character-scenes", json={
+        "reference_image_id": "e" * 32, "scenes": ["scene"] * 7
+    })
+    assert response.status_code == 422
