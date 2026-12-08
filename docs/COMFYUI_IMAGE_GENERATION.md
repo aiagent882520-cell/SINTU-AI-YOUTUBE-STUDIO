@@ -11,6 +11,20 @@ for the configured portrait, landscape and square dimensions. The separate
 documented SDXL checkpoint. The bundled workflow accepts SINTU prompt, width,
 height and seed placeholders and saves generated images through ComfyUI's API.
 
+## AI-first generation policy
+
+SINTU defaults `SINTU_IMAGE_GENERATION_MODE` to `ai`. The Studio's **Generate AI Image**
+action is enabled only when the local ComfyUI workflow and required checkpoint are
+verified. If ComfyUI is unavailable, the API returns an explicit unavailable error;
+it does not silently substitute procedural illustrations or Wikimedia photographs.
+Set `SINTU_IMAGE_GENERATION_MODE=procedural` only when the Owner deliberately
+wants an offline illustration for a non-AI test. Procedural output remains labelled
+as illustration and never counts toward AI image acceptance.
+
+The Owner can inspect `GET /api/images/capabilities`: `ai_available` is the
+generation readiness signal; `local_available` only means the offline illustration
+fallback exists and must not be interpreted as AI readiness.
+
 ## Configure
 
 1. Install and run ComfyUI on the same computer/device as SINTU at
