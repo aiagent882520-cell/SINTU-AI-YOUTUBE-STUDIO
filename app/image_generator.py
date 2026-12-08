@@ -136,7 +136,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", r
     if reference_image_bytes is not None and not status.get("comfyui_available", False):
         raise ImageUnavailable("Reference-conditioned generation requires a ready local ComfyUI workflow; no fallback is permitted.")
     if generation_mode == "ai" and not status.get("comfyui_available", False):
-        reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure and start the local ComfyUI SDXL workflow."
+        reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure and start ComfyUI with a compatible checkpoint for the selected workflow."
         raise ImageUnavailable("AI-only mode is enabled but ComfyUI is not ready: " + reason)
     if generation_mode == "ai" and status.get("comfyui_available", False):
         try:
@@ -170,7 +170,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", r
             raise ImageGenerationFailed(str(exc)) from None
     else:
         if generation_mode == "ai":
-            raise ImageUnavailable("Local generative AI is not ready. Start ComfyUI and configure its SDXL checkpoint; procedural fallback is disabled in AI-only mode.")
+            raise ImageUnavailable("Local generative AI is not ready. Start ComfyUI and install a compatible checkpoint for the configured workflow; procedural fallback is disabled in AI-only mode.")
         if not status["enabled_by_admin"]:
             raise ImageUnavailable("Free image generation is unavailable and paid generation remains locked.")
         if not status["provider_configured"] or not status["access_token_configured"]:
