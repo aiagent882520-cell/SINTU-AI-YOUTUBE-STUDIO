@@ -147,3 +147,8 @@ It does not guarantee character identity consistency and does not change the
 image generation request. Until a reference asset is safely uploaded, injected
 into the validated workflow, generated across multiple scenes, and reviewed,
 the product must continue to report character consistency as PARTIAL.
+
+
+## Safe local reference image upload
+
+`upload_reference_image()` now provides a bounded backend primitive for PNG, JPEG and WebP reference assets. It rejects empty, oversized, mismatched-signature and unsupported files before network access, posts multipart data only to the configured loopback ComfyUI endpoint, and validates the returned filename/subfolder/type metadata. The upload helper is not yet exposed as an authenticated Owner API or wired into a generation workflow; reference conditioning and identity consistency remain unaccepted until those steps and real multi-scene inference are tested.
