@@ -514,7 +514,7 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240, reference_i
                 "Reference conditioning is not available: " +
                 str(reference_status.get("reason") or "workflow preflight failed.")
             )
-        uploaded_reference = upload_reference_image(reference_image_bytes)
+        uploaded_reference = upload_reference_image(reference_image_bytes, filename="sintu-reference.jpg")
         workflow = _inject_reference_image(workflow, uploaded_reference)
     base = status["base_url"]
     try:
