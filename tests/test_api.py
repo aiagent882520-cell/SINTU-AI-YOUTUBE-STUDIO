@@ -4739,3 +4739,65 @@ def test_production_run_youtube_analytics_sync_enforces_lifecycle_and_date_range
     )
     assert oversized_range.status_code == 422
     assert "365 days" in oversized_range.json()["detail"]
+
+
+def test_owner_can_upload_bounded_jpeg_character_reference(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path / "generated_images")
+    from PIL import Image
+    from io import BytesIO
+    buffer = BytesIO()
+    Image.new("RGB", (32, 24), (20, 40, 60)).save(buffer, format="JPEG")
+    response = client.post(
+        "/api/images/reference",
+        content=buffer.getvalue(),
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert response.status_code == 201
+    result = response.json()
+    assert len(result["image_id"]) == 32
+    assert result["content_type"] == "image/jpeg"
+    saved = main.IMAGE_DIR / (result["image_id"] + ".jpg")
+    assert saved.is_file()
+    with Image.open(saved) as image:
+        assert image.size == (32, 24)
+
+
+def test_character_reference_upload_rejects_non_jpeg_and_corrupt_jpeg(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path / "generated_images")
+    wrong_type = client.post(
+        "/api/images/reference", content=b"not-jpeg",
+        headers={"Content-Type": "image/png"},
+    )
+    assert wrong_type.status_code == 415
+    corrupt = client.post(
+        "/api/images/reference", content=b"\\xff\\xd8\\xffbad\\xff\\xd9",
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert corrupt.status_code == 400
+
+
+def test_saved_character_reference_is_passed_only_to_local_image_generation(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path / "generated_images")
+    main.IMAGE_DIR.mkdir(parents=True)
+    reference_id = "a" * 32
+    reference_path = main.IMAGE_DIR / (reference_id + ".jpg")
+    from PIL import Image
+    Image.new("RGB", (16, 16), (30, 60, 90)).save(reference_path, format="JPEG")
+    monkeypatch.setattr(main, "image_status", lambda: {
+        "local_available": True, "comfyui_available": True,
+        "enabled_by_admin": False, "provider_configured": False,
+    })
+    captured = {}
+    def fake_generate(prompt, kind, aspect, reference_image_bytes=None):
+        captured["reference"] = reference_image_bytes
+        return {"image_id": "b" * 32, "provider": "ComfyUI (local AI)"}
+    monkeypatch.setattr(main, "generate_image", fake_generate)
+    response = client.post("/api/images", json={
+        "prompt": "A consistent character in a cinematic scene",
+        "reference_image_id": reference_id,
+    })
+    assert response.status_code == 200
+    assert captured["reference"].startswith(b"\\xff\\xd8\\xff")
