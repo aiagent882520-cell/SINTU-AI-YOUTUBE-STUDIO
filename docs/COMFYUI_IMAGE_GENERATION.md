@@ -155,3 +155,8 @@ the product must continue to report character consistency as PARTIAL.
 
 
 When a caller supplies reference-image bytes to `generate_image_bytes(..., reference_image_bytes=...)`, the client now requires a passing installed-node reference-conditioning preflight, uploads the asset through the bounded local upload helper, and replaces exactly one `LoadImage.inputs.image` sentinel with the returned safe input filename/subfolder. It rejects absent/duplicate sentinels and unsafe metadata. This is a backend integration seam only: no public Owner upload endpoint, UI workflow, installed IPAdapter/FaceID model, or real reference-conditioned multi-scene inference is claimed.
+
+
+### Owner reference-image API
+
+The backend now exposes `POST /api/images/reference` for an authenticated Owner to upload one JPEG as a reusable reference. The streaming endpoint caps uploads at 10 MB, checks the JPEG signature and decoded format, limits decoded dimensions to 40 megapixels, and writes atomically into the managed image directory. It returns an opaque `image_id`; pass that ID as `reference_image_id` to `POST /api/images`. Non-Owners are rejected. This API path is covered by mocked/local endpoint tests; a live Android upload and ComfyUI IPAdapter/FaceID inference remain unverified.
