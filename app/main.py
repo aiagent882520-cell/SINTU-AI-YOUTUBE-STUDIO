@@ -713,6 +713,7 @@ class ImageInput(BaseModel):
     prompt: str = Field(min_length=1, max_length=3000)
     kind: str = Field(default="scene", max_length=20)
     aspect: str = Field(default="portrait", max_length=20)
+    engine: str = Field(default="ai", pattern=r"^(ai|illustration)$")
     reference_image_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 class CharacterSceneBatchInput(BaseModel):
@@ -5282,7 +5283,11 @@ def create_image(payload: ImageInput, request: Request, media_token: str = Heade
         if not expected or not hmac.compare_digest(media_token, expected):
             raise HTTPException(status_code=403, detail="Valid media access token required for the optional paid image provider.")
     try:
-        return (generate_image(payload.prompt, payload.kind, payload.aspect) if reference_image_bytes is None else generate_image(payload.prompt, payload.kind, payload.aspect, reference_image_bytes=reference_image_bytes))
+        return generate_image(
+            payload.prompt, payload.kind, payload.aspect,
+            reference_image_bytes=reference_image_bytes,
+            generation_mode_override="ai" if reference_image_bytes is not None else ("ai" if payload.engine == "ai" else "procedural"),
+        )
     except ImageUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except ImageGenerationFailed as exc:
@@ -5379,6 +5384,7 @@ def generate_character_scene_batch(payload: CharacterSceneBatchInput, request: R
             image = generate_image(
                 scene_prompt, "scene", payload.aspect,
                 reference_image_bytes=reference_image_bytes,
+                generation_mode_override="ai",
             )
             results.append({"scene_index": index, **image})
     except ImageUnavailable as exc:
