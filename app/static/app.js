@@ -1236,11 +1236,10 @@ async function checkImageService() {
       ...(diagnostic.missing_models || []).map(item => "Missing model (" + item.node_type + "." + item.input + "): " + item.configured)
     ];
     const detail = issues.length ? issues.join(" · ") : (diagnostic.reason || "");
-    $("imageNotice").textContent = info.local_available
-      ? "Ready: free local ComfyUI image workflow · no API key or media token."
-      : info.available ? "Ready: optional paid image provider. Local ComfyUI: " + (detail || "not ready.")
-      : "Free local image engine not ready. " + (detail || "Configure COMFYUI_IMAGE_WORKFLOW_PATH and start ComfyUI.");
-    $("imageButton").disabled = !info.available;
+    $("imageNotice").textContent = info.ai_available
+      ? "Ready: local generative AI · " + (diagnostic.selected_checkpoint || "ComfyUI checkpoint verified") + " · no paid API."
+      : "Local AI image generation is not ready. " + (detail || "Start ComfyUI and install a compatible checkpoint. Procedural artwork is not AI and will not be substituted.");
+    $("imageButton").disabled = !info.ai_available;
   } catch (error) {
     $("imageNotice").textContent = "Image service status unavailable.";
     $("imageButton").disabled = true;
