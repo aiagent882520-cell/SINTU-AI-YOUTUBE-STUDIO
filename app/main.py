@@ -715,6 +715,11 @@ class ImageInput(BaseModel):
     aspect: str = Field(default="portrait", max_length=20)
     reference_image_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
+class CharacterSceneBatchInput(BaseModel):
+    reference_image_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    scenes: list[str] = Field(min_length=1, max_length=6)
+    aspect: str = Field(default="portrait", pattern=r"^(portrait|landscape|square)$")
+
 class VoiceInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
     voice: str = Field(default="alloy", max_length=20)
@@ -5346,6 +5351,49 @@ async def upload_character_reference(request: Request):
         raise HTTPException(status_code=500, detail="Reference image could not be saved.") from None
     finally:
         temporary.unlink(missing_ok=True)
+
+
+@app.post("/api/images/character-scenes", status_code=201)
+def generate_character_scene_batch(payload: CharacterSceneBatchInput, request: Request):
+    """Generate up to six sequential scene frames using one Owner-approved reference."""
+    user = getattr(request.state, "user", None) or {}
+    if not user.get("is_owner"):
+        raise HTTPException(status_code=403, detail="Only the Owner can generate character reference batches.")
+    if not production_actions_allowed():
+        raise HTTPException(status_code=503, detail="Production is paused by the SINTU safety gate.")
+    if any(not isinstance(scene, str) or not scene.strip() or len(scene) > 3000 for scene in payload.scenes):
+        raise HTTPException(status_code=400, detail="Each scene prompt must contain 1 to 3000 characters.")
+    reference_path = IMAGE_DIR / (payload.reference_image_id + ".jpg")
+    _reject_symlinked_media(reference_path, "Reference image")
+    if not reference_path.is_file():
+        raise HTTPException(status_code=404, detail="Reference image not found.")
+    if reference_path.stat().st_size > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Reference image exceeds the 10 MB limit.")
+    reference_image_bytes = reference_path.read_bytes()
+    status = image_status()
+    if not status.get("comfyui_available"):
+        raise HTTPException(status_code=503, detail="Multi-scene character generation requires a ready local ComfyUI workflow; no fallback is permitted.")
+    results = []
+    try:
+        for index, scene_prompt in enumerate(payload.scenes, start=1):
+            image = generate_image(
+                scene_prompt, "scene", payload.aspect,
+                reference_image_bytes=reference_image_bytes,
+            )
+            results.append({"scene_index": index, **image})
+    except ImageUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"Scene {len(results) + 1} failed: {exc}")
+    except ImageGenerationFailed as exc:
+        raise HTTPException(status_code=502, detail=f"Scene {len(results) + 1} failed: {exc}")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {
+        "provider": "ComfyUI (local AI)",
+        "reference_image_id": payload.reference_image_id,
+        "scene_count": len(results),
+        "results": results,
+        "identity_consistency": "reference_conditioning_requested_not_visually_verified",
+    }
 
 
 @app.get("/api/images/{image_id}")
