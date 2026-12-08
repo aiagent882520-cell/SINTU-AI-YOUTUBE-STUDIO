@@ -146,3 +146,19 @@ def test_image_status_exposes_only_comfyui_hardware_summary(monkeypatch):
     status = image_generator.image_status()
     assert status["comfyui_available"] is True
     assert status["local_diagnostics"]["system_info"] == hardware
+
+
+
+def test_image_status_exposes_reference_conditioning_preflight(monkeypatch):
+    reference = {
+        "configured": True, "supported": False,
+        "reason": "Reference LoadImage output is not wired to an IPAdapter/FaceID image input.",
+    }
+    monkeypatch.setattr(image_generator, "image_workflow_status", lambda: {
+        "available": True, "workflow_configured": True, "server_reachable": True,
+        "workflow_valid": True, "nodes_verified": True, "missing_nodes": [],
+        "missing_models": [], "selected_checkpoint": "local.safetensors",
+        "system_info": {}, "reference_conditioning": reference, "reason": None,
+    })
+    status = image_generator.image_status()
+    assert status["local_diagnostics"]["reference_conditioning"] == reference
