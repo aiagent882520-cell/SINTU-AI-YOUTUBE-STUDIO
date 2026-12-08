@@ -226,6 +226,17 @@
       <p class="muted">Thumbnail ke liye landscape select karein. AI image mein text galat ho sakta hai; final thumbnail text editor mein add karein.</p>
       <div class="actions"><button id="imageButton" type="button">Generate AI Image</button></div>
       <p id="imageNotice" class="muted" role="status" aria-live="polite">Image service status checking…</p>
+      <hr>
+      <h3>Character Reference · Owner</h3>
+      <p class="muted">Ek approved JPEG reference upload karein. Usi character ko 1–6 scenes mein local ComfyUI se generate karein. Backend Owner permission enforce karta hai.</p>
+      <label for="characterReferenceFile">Character reference JPEG (maximum 10 MB)</label>
+      <input id="characterReferenceFile" type="file" accept="image/jpeg,.jpg,.jpeg">
+      <div class="actions"><button id="characterReferenceUpload" type="button">Upload Owner Reference</button></div>
+      <p id="characterReferenceNotice" class="muted" role="status" aria-live="polite">No character reference selected.</p>
+      <label for="characterScenePrompts">Scene prompts (one scene per line, maximum 6)</label>
+      <textarea id="characterScenePrompts" rows="5" maxlength="18000" placeholder="Scene 1: Character enters an ancient fort at dawn\nScene 2: Same character walks through the courtyard\nScene 3: Same character speaks with the guard"></textarea>
+      <div class="actions"><button id="characterSceneBatchButton" type="button" disabled>Generate Consistent Character Scenes</button></div>
+      <p id="characterSceneBatchNotice" class="muted" role="status" aria-live="polite">Requires a saved reference and live local ComfyUI reference workflow.</p>
       <div id="imageResult" hidden><img id="generatedImage" alt="Generated SINTU AI artwork" style="display:block;width:100%;height:auto;border-radius:12px"><p><a id="imageDownload" download="sintu-ai-image.jpg">Download image</a></p><p id="imageAssetId" class="muted"></p></div>
     </section>
     <section class="panel" data-feature="agents">
