@@ -31,6 +31,7 @@ def test_image_generation_post_is_blocked_when_production_is_paused(monkeypatch)
 
 
 def test_android_image_api_returns_validated_procedural_jpeg(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
     monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
@@ -70,6 +71,7 @@ def test_android_image_api_returns_validated_procedural_jpeg(tmp_path, monkeypat
 
 
 def test_image_generation_writes_complete_provenance_sidecar(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
     monkeypatch.setattr(
         image_generator, "image_status",
@@ -100,6 +102,7 @@ def test_image_generation_writes_complete_provenance_sidecar(tmp_path, monkeypat
 
 
 def test_image_generation_removes_asset_when_provenance_write_fails(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
     monkeypatch.setattr(
         image_generator, "image_status",
