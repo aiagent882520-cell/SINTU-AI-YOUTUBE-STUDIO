@@ -165,3 +165,28 @@ def test_image_status_exposes_reference_conditioning_preflight(monkeypatch):
     })
     status = image_generator.image_status()
     assert status["local_diagnostics"]["reference_conditioning"] == reference
+
+
+def test_default_image_generation_is_ai_only_and_never_substitutes_procedural(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
+    monkeypatch.delenv("SINTU_IMAGE_GENERATION_MODE", raising=False)
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path)
+    monkeypatch.setattr(image_generator, "image_workflow_status", lambda: {
+        "available": False, "workflow_configured": False,
+        "server_reachable": False, "workflow_valid": False,
+        "nodes_verified": False, "missing_nodes": [],
+        "missing_models": [], "reason": "ComfyUI not configured",
+    })
+    monkeypatch.setattr(
+        image_generator, "generate_procedural_scene_bytes",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("AI-only mode must not use procedural art")),
+    )
+    response = TestClient(main.app).post(
+        "/api/images",
+        json={"prompt": "A photorealistic Indian fort at sunrise", "kind": "scene", "aspect": "portrait"},
+    )
+    assert response.status_code == 503
+    assert "AI-only mode" in response.json()["detail"]
+    assert list(tmp_path.iterdir()) == []
