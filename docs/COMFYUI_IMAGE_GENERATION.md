@@ -138,7 +138,9 @@ The ComfyUI health response now includes a fail-closed
 API workflow contains a `LoadImage` node using the
 `__SINTU_REFERENCE_IMAGE__` placeholder, an IPAdapter/FaceID node wired to
 that loader's image output, and both node types are present in ComfyUI's live
-`/object_info` inventory.
+`/object_info` inventory. The inventory must also advertise the `LoadImage`
+`image` input and an `image` or `reference_image` socket on each conditioning
+node; a workflow link to an unsupported socket is rejected.
 
 This is a structural preflight, **not yet reference-image upload or inference**.
 It does not guarantee character identity consistency and does not change the
