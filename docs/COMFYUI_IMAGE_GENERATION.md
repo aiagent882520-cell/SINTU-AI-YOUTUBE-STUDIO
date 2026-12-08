@@ -21,6 +21,11 @@ Set `SINTU_IMAGE_GENERATION_MODE=procedural` only when the Owner deliberately
 wants an offline illustration for a non-AI test. Procedural output remains labelled
 as illustration and never counts toward AI image acceptance.
 
+The `/api/images` request defaults to `engine: "ai"` and the Studio always forces
+that mode for its Generate AI action, even if an old environment setting selected
+procedural art. A caller must explicitly request `engine: "illustration"` to use
+the offline procedural renderer; character-reference batches are always AI-only.
+
 The Owner can inspect `GET /api/images/capabilities`: `ai_available` is the
 generation readiness signal; `local_available` only means the offline illustration
 fallback exists and must not be interpreted as AI readiness.
