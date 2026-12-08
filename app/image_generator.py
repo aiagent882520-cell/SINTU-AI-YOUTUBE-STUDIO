@@ -121,7 +121,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", r
     prompt = prompt.strip()
     if not prompt or len(prompt) > 3000:
         raise ValueError("Image prompt must contain 1 to 3000 characters.")
-    generation_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE", "auto").strip().lower()
+    generation_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE", "ai").strip().lower()
     if generation_mode not in {"auto", "ai", "procedural", "wikimedia"}:
         raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")
     size = {"portrait": "1024x1536", "landscape": "1536x1024", "square": "1024x1024"}[aspect]
