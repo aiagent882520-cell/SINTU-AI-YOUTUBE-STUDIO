@@ -44,22 +44,44 @@ fi
 
 section "COMFYUI INSTALLATION"
 if [ -d "$COMFY" ]; then
-  printf 'ComfyUI: %s\n' "$COMFY"
+  printf 'ComfyUI: %s\\n' "$COMFY"
   [ -f "$COMFY/main.py" ] && echo 'main.py: present' || echo 'main.py: MISSING'
-  [ -d "$COMFY/models/checkpoints" ] && {
-    echo 'checkpoint files:'
-    find "$COMFY/models/checkpoints" -maxdepth 1 -type f \( -iname '*.safetensors' -o -iname '*.ckpt' \) -printf '%f (%s bytes)\n' 2>/dev/null | head -n 20
-  } || echo 'models/checkpoints: MISSING'
-  [ -d "$COMFY/custom_nodes" ] && printf 'custom node folders: %s\n' "$(find "$COMFY/custom_nodes" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)" || true
+  python3 - "$COMFY" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+checkpoints = root / "models" / "checkpoints"
+print("checkpoint_directory:", "present" if checkpoints.is_dir() else "MISSING")
+if checkpoints.is_dir():
+    files = sorted(p for p in checkpoints.iterdir()
+                   if p.is_file() and p.suffix.lower() in {".safetensors", ".ckpt"})
+    print("checkpoint_count:", len(files))
+    for path in files[:20]:
+        print(f"checkpoint: {path.name} ({path.stat().st_size} bytes)")
+nodes = root / "custom_nodes"
+if nodes.is_dir():
+    print("custom_node_folder_count:", sum(1 for p in nodes.iterdir() if p.is_dir()))
+else:
+    print("custom_node_folder_count: 0")
+PY
 else
   echo "ComfyUI directory not found at $COMFY"
 fi
-pgrep -af 'ComfyUI/main.py|main.py.*8188' 2>/dev/null | head -n 8 || echo 'ComfyUI process: not detected'
+if have pgrep; then
+  if pgrep -af 'ComfyUI/main.py|main.py.*8188' 2>/dev/null; then :; else echo 'ComfyUI process: not detected'; fi
+else
+  echo 'pgrep: unavailable; process check skipped'
+fi
 
 section "PYTHON DEPENDENCIES"
-python3 - <<'PY'
-import importlib.util, sys
+python3 - "$COMFY" <<'PY'
+import importlib.util, os, sys
+root = sys.argv[1]
+if os.path.isfile(os.path.join(root, "main.py")):
+    os.chdir(root)
+    sys.path.insert(0, root)
 print("python:", sys.executable)
+print("comfyui_root_on_python_path:", os.path.isfile(os.path.join(root, "main.py")))
 for name in ("torch", "safetensors", "PIL", "aiohttp", "yaml", "numpy", "comfy"):
     try:
         found = importlib.util.find_spec(name) is not None
