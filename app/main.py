@@ -5286,6 +5286,58 @@ def create_image(payload: ImageInput, request: Request, media_token: str = Heade
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@app.post("/api/images/reference", status_code=201)
+async def upload_character_reference(request: Request):
+    """Owner-only bounded JPEG upload for a reusable character reference."""
+    user = getattr(request.state, "user", None) or {}
+    if not user.get("is_owner"):
+        raise HTTPException(status_code=403, detail="Only the Owner can upload character reference images.")
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "image/jpeg":
+        raise HTTPException(status_code=415, detail="Character reference upload currently accepts JPEG only.")
+    max_bytes = 10 * 1024 * 1024
+    declared = request.headers.get("content-length")
+    if declared:
+        try:
+            declared_size = int(declared)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid upload size.") from None
+        if declared_size <= 0:
+            raise HTTPException(status_code=400, detail="Empty reference image.")
+        if declared_size > max_bytes:
+            raise HTTPException(status_code=413, detail="Reference image exceeds the 10 MB limit.")
+    import secrets
+    IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    image_id = secrets.token_hex(16)
+    temporary = IMAGE_DIR / (image_id + ".upload")
+    final_path = IMAGE_DIR / (image_id + ".jpg")
+    total = 0
+    prefix = b""
+    suffix = b""
+    try:
+        with temporary.open("xb") as output:
+            async for chunk in request.stream():
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    raise HTTPException(status_code=413, detail="Reference image exceeds the 10 MB limit.")
+                if len(prefix) < 3:
+                    prefix = (prefix + chunk)[:3]
+                suffix = (suffix + chunk)[-2:]
+                output.write(chunk)
+        if total < 4 or prefix != b"\\xff\\xd8\\xff" or suffix != b"\\xff\\xd9":
+            raise HTTPException(status_code=400, detail="Uploaded file is not a complete JPEG image.")
+        temporary.replace(final_path)
+        return {"image_id": image_id, "content_type": "image/jpeg", "size_bytes": total}
+    except HTTPException:
+        raise
+    except OSError:
+        raise HTTPException(status_code=500, detail="Reference image could not be saved.") from None
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 @app.get("/api/images/{image_id}")
 def get_image(image_id: str):
     if not re.fullmatch(r"[a-f0-9]{32}", image_id):
