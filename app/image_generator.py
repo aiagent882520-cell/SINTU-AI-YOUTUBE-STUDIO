@@ -112,7 +112,7 @@ def image_status():
     }
 
 
-def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -> dict:
+def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", reference_image_bytes: bytes | None = None) -> dict:
     status = image_status()
     if kind not in {"scene", "thumbnail"}:
         raise ValueError("Image kind must be scene or thumbnail.")
@@ -131,19 +131,23 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     if kind == "thumbnail" and aspect != "landscape":
         raise ValueError("YouTube thumbnails must use landscape aspect ratio.")
     width, height = {"portrait": (768, 1360), "landscape": (1360, 768), "square": (1024, 1024)}[aspect]
+    if reference_image_bytes is not None and not isinstance(reference_image_bytes, bytes):
+        raise ValueError("Reference image must be provided as validated bytes.")
+    if reference_image_bytes is not None and not status.get("comfyui_available", False):
+        raise ImageUnavailable("Reference-conditioned generation requires a ready local ComfyUI workflow; no fallback is permitted.")
     if generation_mode == "ai" and not status.get("comfyui_available", False):
         reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure and start the local ComfyUI SDXL workflow."
         raise ImageUnavailable("AI-only mode is enabled but ComfyUI is not ready: " + reason)
     if generation_mode == "ai" and status.get("comfyui_available", False):
         try:
-            raw = generate_image_bytes(clean_prompt, width, height)
+            raw = generate_image_bytes(clean_prompt, width, height, reference_image_bytes=reference_image_bytes)
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
             raise ImageUnavailable(str(exc)) from None
     elif status.get("comfyui_available", False):
         try:
-            raw = generate_image_bytes(clean_prompt, width, height)
+            raw = generate_image_bytes(clean_prompt, width, height, reference_image_bytes=reference_image_bytes)
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
