@@ -3480,11 +3480,11 @@ def test_production_media_pipeline_uses_local_engines_and_attaches_verified_rend
     monkeypatch.setattr(main, "get_production_run", lambda value, owner=None: state if value == run_id and owner == "local" else None)
     monkeypatch.setattr(main, "image_status", lambda: {"local_available": True})
     monkeypatch.setattr(main, "voice_status", lambda: {"local_available": True})
-    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect: {
+    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect, **kwargs: {
         "image_id": str(len(generated) + 1).zfill(32), "url": "/api/images/" + str(len(generated) + 1).zfill(32)
     })
     generated, aspects = [], []
-    def fake_image(prompt, kind, aspect):
+    def fake_image(prompt, kind, aspect, generation_mode_override=None):
         generated.append(prompt)
         aspects.append(aspect)
         return {"image_id": str(len(generated)).zfill(32), "url": "/api/images/" + str(len(generated)).zfill(32)}
@@ -3579,7 +3579,7 @@ def test_production_media_pipeline_uses_approved_storyboard_when_scene_prompts_o
     monkeypatch.setattr(main, "image_status", lambda: {"local_available": True})
     monkeypatch.setattr(main, "voice_status", lambda: {"local_available": True})
     generated = []
-    def fake_image(prompt, kind, aspect):
+    def fake_image(prompt, kind, aspect, generation_mode_override=None):
         generated.append(prompt)
         return {"image_id": str(len(generated)).zfill(32), "url": "/api/images/" + str(len(generated)).zfill(32)}
     monkeypatch.setattr(main, "generate_image", fake_image)
