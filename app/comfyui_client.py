@@ -152,12 +152,24 @@ def _missing_model_files(workflow, object_info):
 
 
 def _reference_conditioning_status(workflow, object_info=None):
-    """Report whether an API workflow has a wired, installed reference-image path.
+    """Fail closed unless reference-image sockets are present and connected.
 
     This is a structural preflight only; it does not claim face consistency or
     perform reference-image upload/inference.
     """
     object_info = object_info if isinstance(object_info, dict) else {}
+
+    def input_names(node_type):
+        info = object_info.get(node_type, {})
+        schema = info.get("input", {}) if isinstance(info, dict) else {}
+        names = set()
+        if isinstance(schema, dict):
+            for section in ("required", "optional"):
+                definitions = schema.get(section, {})
+                if isinstance(definitions, dict):
+                    names.update(name for name in definitions if isinstance(name, str))
+        return names
+
     loader_ids = []
     conditioning_ids = []
     for node_id, node in workflow.items():
@@ -170,38 +182,49 @@ def _reference_conditioning_status(workflow, object_info=None):
         lowered = class_type.lower() if isinstance(class_type, str) else ""
         if "ipadapter" in lowered or "faceid" in lowered:
             conditioning_ids.append(str(node_id))
+
     connected_ids = []
+    invalid_sockets = []
     for node_id in conditioning_ids:
         node = workflow.get(node_id, {})
+        node_type = node.get("class_type") if isinstance(node, dict) else None
         inputs = node.get("inputs", {}) if isinstance(node, dict) else {}
-        if not isinstance(inputs, dict):
+        accepted = input_names(node_type)
+        if not ({"image", "reference_image"} & accepted):
+            invalid_sockets.append(node_id)
             continue
-        for input_name, value in inputs.items():
-            if (input_name.lower() in {"image", "reference_image"}
+        for input_name, value in inputs.items() if isinstance(inputs, dict) else ():
+            if (input_name in {"image", "reference_image"}
                     and isinstance(value, list) and len(value) == 2
                     and str(value[0]) in loader_ids):
                 connected_ids.append(node_id)
                 break
+
     required_types = {
         workflow[node_id].get("class_type")
         for node_id in loader_ids + conditioning_ids
         if node_id in workflow and isinstance(workflow[node_id], dict)
     }
     missing_nodes = sorted(node_type for node_type in required_types if node_type not in object_info)
+    loader_schema_missing = bool(loader_ids) and "image" not in input_names("LoadImage")
     connected = bool(loader_ids and connected_ids)
-    installed = bool(object_info) and not missing_nodes
+    installed = bool(object_info) and not missing_nodes and not loader_schema_missing and not invalid_sockets
     supported = bool(connected and installed and len(connected_ids) == len(conditioning_ids))
     reason = None
     if not loader_ids:
         reason = "Workflow has no LoadImage node using __SINTU_REFERENCE_IMAGE__."
     elif not conditioning_ids:
         reason = "Workflow has no IPAdapter or FaceID conditioning node."
-    elif not connected:
-        reason = "Reference LoadImage output is not wired to an IPAdapter/FaceID image input."
     elif not object_info:
         reason = "Installed ComfyUI nodes have not been verified."
     elif missing_nodes:
         reason = "Required reference-conditioning nodes are missing: " + ", ".join(missing_nodes)
+    elif loader_schema_missing:
+        reason = "Installed LoadImage node does not advertise an image input."
+    elif invalid_sockets:
+        reason = "Installed IPAdapter/FaceID nodes do not advertise an image or reference_image input: " + ", ".join(invalid_sockets)
+    elif not connected:
+        reason = "Reference LoadImage output is not wired to an advertised IPAdapter/FaceID image input."
     return {
         "configured": bool(loader_ids and conditioning_ids),
         "supported": supported,
