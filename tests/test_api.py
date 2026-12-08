@@ -510,7 +510,7 @@ def test_offline_procedural_image_generation_requires_explicit_mode(tmp_path, mo
     assert capabilities["available"] is True
     assert capabilities["procedural_fallback_available"] is True
     assert capabilities["comfyui_available"] is False
-    response = client.post("/api/images", json={"prompt": "A cinematic mountain", "kind": "scene", "aspect": "portrait"})
+    response = client.post("/api/images", json={"prompt": "A cinematic mountain", "kind": "scene", "aspect": "portrait", "engine": "illustration"})
     assert response.status_code == 200
     assert response.json()["provider"] == "SINTU Procedural Art (offline)"
 
@@ -523,7 +523,7 @@ def test_offline_image_fallback_does_not_require_paid_access_token(tmp_path, mon
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("MEDIA_GENERATION_TOKEN", "expected-token")
-    response = client.post("/api/images", json={"prompt": "A cinematic mountain"})
+    response = client.post("/api/images", json={"prompt": "A cinematic mountain", "engine": "illustration"})
     assert response.status_code == 200
     assert response.json()["provider"] == "SINTU Procedural Art (offline)"
 
@@ -533,7 +533,7 @@ def test_image_generation_endpoint_contract(tmp_path, monkeypatch):
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("MEDIA_GENERATION_TOKEN", "expected-token")
-    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect: {
+    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect, **kwargs: {
         "image_id": "b" * 32, "url": "/api/images/" + "b" * 32,
         "kind": kind, "aspect": aspect, "width": 1536, "height": 1024,
         "format": "JPEG", "size_bytes": 1234, "model": "test-image-model"
@@ -881,7 +881,7 @@ def test_unconfigured_local_image_and_voice_return_503_without_media_token(tmp_p
     monkeypatch.setattr(main, "voice_status", lambda: {
         "local_available": False, "enabled_by_admin": False, "provider_configured": False
     })
-    monkeypatch.setattr(main, "generate_image", lambda *args: (_ for _ in ()).throw(main.ImageUnavailable("ComfyUI image workflow is not ready.")))
+    monkeypatch.setattr(main, "generate_image", lambda *args, **kwargs: (_ for _ in ()).throw(main.ImageUnavailable("ComfyUI image workflow is not ready.")))
     monkeypatch.setattr(main, "generate_voiceover", lambda *args: (_ for _ in ()).throw(main.VoiceUnavailable("Piper Hindi voice model is not ready.")))
     image = client.post("/api/images", json={"prompt": "A cinematic fort"})
     voice = client.post("/api/voice", json={"text": "यह एक हिंदी कहानी है"})
@@ -4793,8 +4793,9 @@ def test_saved_character_reference_is_passed_only_to_local_image_generation(tmp_
         "enabled_by_admin": False, "provider_configured": False,
     })
     captured = {}
-    def fake_generate(prompt, kind, aspect, reference_image_bytes=None):
+    def fake_generate(prompt, kind, aspect, reference_image_bytes=None, generation_mode_override=None):
         captured["reference"] = reference_image_bytes
+        assert generation_mode_override == "ai"
         return {"image_id": "b" * 32, "provider": "ComfyUI (local AI)"}
     monkeypatch.setattr(main, "generate_image", fake_generate)
     response = client.post("/api/images", json={
@@ -4814,7 +4815,8 @@ def test_character_scene_batch_reuses_one_owner_reference_sequentially(tmp_path,
     Image.new("RGB", (24, 24), (80, 40, 20)).save(main.IMAGE_DIR / (reference_id + ".jpg"), format="JPEG")
     monkeypatch.setattr(main, "image_status", lambda: {"comfyui_available": True})
     calls = []
-    def fake_generate(prompt, kind, aspect, reference_image_bytes=None):
+    def fake_generate(prompt, kind, aspect, reference_image_bytes=None, generation_mode_override=None):
+        assert generation_mode_override == "ai"
         calls.append((prompt, kind, aspect, reference_image_bytes))
         return {"image_id": f"{len(calls):032x}", "provider": "ComfyUI (local AI)"}
     monkeypatch.setattr(main, "generate_image", fake_generate)
