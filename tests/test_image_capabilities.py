@@ -170,7 +170,8 @@ def test_image_status_exposes_reference_conditioning_preflight(monkeypatch):
 def test_default_image_generation_is_ai_only_and_never_substitutes_procedural(tmp_path, monkeypatch):
     monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
     monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
-    monkeypatch.delenv("SINTU_IMAGE_GENERATION_MODE", raising=False)
+    # Even a stale procedural setting cannot change the Studio Generate AI action.
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
     monkeypatch.setattr(main, "IMAGE_DIR", tmp_path)
     monkeypatch.setattr(image_generator, "image_workflow_status", lambda: {
