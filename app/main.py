@@ -713,6 +713,7 @@ class ImageInput(BaseModel):
     prompt: str = Field(min_length=1, max_length=3000)
     kind: str = Field(default="scene", max_length=20)
     aspect: str = Field(default="portrait", max_length=20)
+    reference_image_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 class VoiceInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
@@ -5252,10 +5253,22 @@ def image_capabilities():
 
 
 @app.post("/api/images")
-def create_image(payload: ImageInput, media_token: str = Header(default="", alias="X-Media-Token")):
+def create_image(payload: ImageInput, request: Request, media_token: str = Header(default="", alias="X-Media-Token")):
     if not production_actions_allowed():
         raise HTTPException(status_code=503, detail="Production is paused by the SINTU safety gate.")
     import hmac, os
+    reference_image_bytes = None
+    if payload.reference_image_id:
+        user = getattr(request.state, "user", None) or {}
+        if not user.get("is_owner"):
+            raise HTTPException(status_code=403, detail="Only the Owner can use a saved image as a character reference.")
+        reference_path = IMAGE_DIR / (payload.reference_image_id + ".jpg")
+        _reject_symlinked_media(reference_path, "Reference image")
+        if not reference_path.is_file():
+            raise HTTPException(status_code=404, detail="Reference image not found.")
+        if reference_path.stat().st_size > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Reference image exceeds the 10 MB limit.")
+        reference_image_bytes = reference_path.read_bytes()
     status = image_status()
     if (not status.get("local_available")
             and status.get("enabled_by_admin")
@@ -5264,7 +5277,7 @@ def create_image(payload: ImageInput, media_token: str = Header(default="", alia
         if not expected or not hmac.compare_digest(media_token, expected):
             raise HTTPException(status_code=403, detail="Valid media access token required for the optional paid image provider.")
     try:
-        return generate_image(payload.prompt, payload.kind, payload.aspect)
+        return generate_image(payload.prompt, payload.kind, payload.aspect, reference_image_bytes=reference_image_bytes)
     except ImageUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except ImageGenerationFailed as exc:
