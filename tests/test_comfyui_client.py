@@ -748,3 +748,45 @@ def test_comfyui_system_hardware_summary_rejects_invalid_numbers_and_limits_devi
 def test_comfyui_system_hardware_summary_handles_missing_or_malformed_payloads():
     assert comfyui_client._system_hardware_summary(None) == {}
     assert comfyui_client._system_hardware_summary({"system": [], "devices": "invalid"}) == {}
+
+
+
+def test_reference_conditioning_preflight_requires_installed_wired_ipadapter():
+    workflow = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "11": {"class_type": "IPAdapterAdvanced", "inputs": {
+            "model": ["1", 0], "ipadapter": ["2", 0], "image": ["10", 0],
+            "weight": 0.8,
+        }},
+    }
+    object_info = {"LoadImage": {}, "IPAdapterAdvanced": {}}
+    status = comfyui_client._reference_conditioning_status(workflow, object_info)
+    assert status["configured"] is True
+    assert status["supported"] is True
+    assert status["connected_conditioning_nodes"] == ["11"]
+    assert status["missing_nodes"] == []
+
+
+def test_reference_conditioning_preflight_rejects_unwired_or_missing_custom_nodes():
+    workflow = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "11": {"class_type": "IPAdapterFaceID", "inputs": {
+            "model": ["1", 0], "image": ["99", 0],
+        }},
+    }
+    status = comfyui_client._reference_conditioning_status(
+        workflow, {"LoadImage": {}, "IPAdapterFaceID": {}}
+    )
+    assert status["configured"] is True
+    assert status["supported"] is False
+    assert "not wired" in status["reason"].lower()
+
+
+def test_reference_conditioning_preflight_does_not_claim_support_without_node_inventory():
+    workflow = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "11": {"class_type": "IPAdapterAdvanced", "inputs": {"image": ["10", 0]}},
+    }
+    status = comfyui_client._reference_conditioning_status(workflow)
+    assert status["supported"] is False
+    assert "not been verified" in status["reason"].lower()
