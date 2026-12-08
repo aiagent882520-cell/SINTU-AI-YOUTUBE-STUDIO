@@ -160,3 +160,8 @@ When a caller supplies reference-image bytes to `generate_image_bytes(..., refer
 ### Owner reference-image API
 
 The backend now exposes `POST /api/images/reference` for an authenticated Owner to upload one JPEG as a reusable reference. The streaming endpoint caps uploads at 10 MB, checks the JPEG signature and decoded format, limits decoded dimensions to 40 megapixels, and writes atomically into the managed image directory. It returns an opaque `image_id`; pass that ID as `reference_image_id` to `POST /api/images`. Non-Owners are rejected. This API path is covered by mocked/local endpoint tests; a live Android upload and ComfyUI IPAdapter/FaceID inference remain unverified.
+
+
+### Sequential multi-scene character batch
+
+`POST /api/images/character-scenes` accepts an Owner-approved `reference_image_id`, 1–6 scene prompts, and an aspect ratio. It runs scenes sequentially through local ComfyUI, reuses the same saved JPEG bytes for each scene, and refuses procedural or paid fallback when ComfyUI is unavailable. The response labels identity consistency as `reference_conditioning_requested_not_visually_verified`; prompt/reference wiring is not proof that the model preserves the same identity. Endpoint tests cover sequential reuse, unavailable-ComfyUI fail-closed behavior, and the six-scene cap. Actual installed IPAdapter/FaceID inference and human visual review are still required.
