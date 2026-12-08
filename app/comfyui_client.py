@@ -367,6 +367,66 @@ def _request(url, data=None, timeout=30):
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
 
+_MAX_REFERENCE_IMAGE_BYTES = 10 * 1024 * 1024
+
+
+def upload_reference_image(image_bytes, filename="sintu-reference.png", timeout=30):
+    """Upload a validated reference image to the local ComfyUI input folder."""
+    if not isinstance(image_bytes, bytes) or not image_bytes:
+        raise ComfyUIUnavailable("Reference image must be non-empty bytes.")
+    if len(image_bytes) > _MAX_REFERENCE_IMAGE_BYTES:
+        raise ComfyUIUnavailable("Reference image exceeds the 10 MB upload limit.")
+    if not isinstance(filename, str) or len(filename) > 120:
+        raise ComfyUIUnavailable("Reference image filename is invalid.")
+    extension = Path(filename).suffix.lower()
+    signatures = {
+        ".png": (b"\\x89PNG\\r\\n\\x1a\\n", "image/png"),
+        ".jpg": (b"\\xff\\xd8\\xff", "image/jpeg"),
+        ".jpeg": (b"\\xff\\xd8\\xff", "image/jpeg"),
+        ".webp": (b"RIFF", "image/webp"),
+    }
+    if extension not in signatures:
+        raise ComfyUIUnavailable("Reference image must be PNG, JPEG or WebP.")
+    signature, mime_type = signatures[extension]
+    if not image_bytes.startswith(signature) or (extension == ".webp" and image_bytes[8:12] != b"WEBP"):
+        raise ComfyUIUnavailable("Reference image content does not match its file type.")
+    safe_name = "sintu-reference-" + secrets.token_hex(8) + extension
+    boundary = "----SINTU" + secrets.token_hex(16)
+    body = (
+        ("--" + boundary + "\\r\\n").encode()
+        + ('Content-Disposition: form-data; name="image"; filename="' + safe_name + '"\\r\\n').encode()
+        + ("Content-Type: " + mime_type + "\\r\\n\\r\\n").encode()
+        + image_bytes + ("\\r\\n--" + boundary + "--\\r\\n").encode()
+    )
+    url = _base_url() + "/upload/image"
+    request = urllib.request.Request(
+        url, data=body,
+        headers={"Content-Type": "multipart/form-data; boundary=" + boundary},
+        method="POST",
+    )
+    try:
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 1 <= timeout <= 60:
+            raise ComfyUIUnavailable("Reference upload timeout must be between 1 and 60 seconds.")
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            result = json.loads(response.read(16 * 1024 + 1))
+        if not isinstance(result, dict):
+            raise ComfyUIUnavailable("ComfyUI returned an invalid reference upload response.")
+        returned_name = result.get("name")
+        subfolder = result.get("subfolder", "")
+        media_type = result.get("type", "input")
+        if (not isinstance(returned_name, str) or not returned_name
+                or len(returned_name) > 255 or "/" in returned_name or "\\\\" in returned_name
+                or not isinstance(subfolder, str) or len(subfolder) > 255
+                or subfolder.startswith("/") or "\\\\" in subfolder
+                or any(part == ".." for part in subfolder.split("/"))
+                or media_type != "input"):
+            raise ComfyUIUnavailable("ComfyUI returned unsafe reference upload metadata.")
+        return {"filename": returned_name, "subfolder": subfolder, "type": media_type}
+    except ComfyUIUnavailable:
+        raise
+    except Exception as exc:
+        raise ComfyUIUnavailable("ComfyUI reference upload failed (" + type(exc).__name__ + ").") from None
+
 _MAX_IMAGE_OUTPUT_BYTES = 25 * 1024 * 1024
 _MAX_VIDEO_OUTPUT_BYTES = 256 * 1024 * 1024
 
