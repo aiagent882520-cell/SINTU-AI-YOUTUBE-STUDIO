@@ -4774,7 +4774,7 @@ def test_character_reference_upload_rejects_non_jpeg_and_corrupt_jpeg(tmp_path, 
     )
     assert wrong_type.status_code == 415
     corrupt = client.post(
-        "/api/images/reference", content=b"\xff\xd8\xff"bad\\xff\\xd9",
+        "/api/images/reference", content=b"\xff\xd8\xffbad\xff\xd9",
         headers={"Content-Type": "image/jpeg"},
     )
     assert corrupt.status_code == 400
