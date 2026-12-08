@@ -759,7 +759,7 @@ def test_reference_conditioning_preflight_requires_installed_wired_ipadapter():
             "weight": 0.8,
         }},
     }
-    object_info = {"LoadImage": {}, "IPAdapterAdvanced": {}}
+    object_info = {"LoadImage": {"input": {"required": {"image": ["STRING", {}]}}}, "IPAdapterAdvanced": {"input": {"required": {"image": ["IMAGE", {}]}}}}
     status = comfyui_client._reference_conditioning_status(workflow, object_info)
     assert status["configured"] is True
     assert status["supported"] is True
@@ -775,7 +775,7 @@ def test_reference_conditioning_preflight_rejects_unwired_or_missing_custom_node
         }},
     }
     status = comfyui_client._reference_conditioning_status(
-        workflow, {"LoadImage": {}, "IPAdapterFaceID": {}}
+        workflow, {"LoadImage": {"input": {"required": {"image": ["STRING", {}]}}}, "IPAdapterFaceID": {"input": {"required": {"image": ["IMAGE", {}]}}}}
     )
     assert status["configured"] is True
     assert status["supported"] is False
