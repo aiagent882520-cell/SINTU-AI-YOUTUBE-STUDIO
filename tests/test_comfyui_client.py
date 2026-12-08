@@ -857,3 +857,32 @@ def test_reference_image_upload_rejects_unsafe_comfyui_response(monkeypatch):
     monkeypatch.setattr(comfyui_client, "_base_url", lambda: "http://127.0.0.1:8188")
     with pytest.raises(comfyui_client.ComfyUIUnavailable, match="unsafe"):
         comfyui_client.upload_reference_image(b"\\x89PNG\\r\\n\\x1a\\n" + b"image-data")
+
+
+def test_inject_reference_image_replaces_only_explicit_loadimage_sentinel():
+    workflow = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "11": {"class_type": "IPAdapterAdvanced", "inputs": {"image": ["10", 0]}},
+    }
+    updated = comfyui_client._inject_reference_image(
+        workflow, {"filename": "sintu-ref.png", "subfolder": "refs", "type": "input"}
+    )
+    assert updated["10"]["inputs"]["image"] == "refs/sintu-ref.png"
+    assert workflow["10"]["inputs"]["image"] == "__SINTU_REFERENCE_IMAGE__"
+    assert updated["11"] == workflow["11"]
+
+
+def test_inject_reference_image_rejects_missing_duplicate_or_unsafe_reference_nodes():
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="exactly one"):
+        comfyui_client._inject_reference_image({}, {"filename": "ref.png", "type": "input"})
+    duplicate = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "2": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+    }
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="exactly one"):
+        comfyui_client._inject_reference_image(duplicate, {"filename": "ref.png", "type": "input"})
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="unsafe"):
+        comfyui_client._inject_reference_image(
+            {"1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}}},
+            {"filename": "../escape.png", "type": "input"},
+        )
