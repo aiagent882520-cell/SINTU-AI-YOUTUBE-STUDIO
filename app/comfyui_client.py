@@ -467,7 +467,36 @@ def _validate_generation_request(prompt, width, height, timeout_seconds, *, fram
             raise ComfyUIUnavailable("Video FPS must be an integer from 1 to 60.")
 
 
-def generate_image_bytes(prompt, width, height, timeout_seconds=240):
+def _inject_reference_image(workflow, upload_metadata):
+    """Replace the explicit reference sentinel in exactly one LoadImage node."""
+    if not isinstance(upload_metadata, dict):
+        raise ComfyUIUnavailable("Reference upload metadata is invalid.")
+    filename = upload_metadata.get("filename")
+    subfolder = upload_metadata.get("subfolder", "")
+    media_type = upload_metadata.get("type", "input")
+    if (not isinstance(filename, str) or not filename or len(filename) > 255
+            or "/" in filename or "\\\\" in filename
+            or not isinstance(subfolder, str) or len(subfolder) > 255
+            or subfolder.startswith("/") or "\\\\" in subfolder
+            or any(part == ".." for part in subfolder.split("/"))
+            or media_type != "input"):
+        raise ComfyUIUnavailable("Reference upload metadata is unsafe.")
+    reference_value = (subfolder + "/" if subfolder else "") + filename
+    matches = []
+    for node_id, node in workflow.items():
+        if not isinstance(node, dict) or node.get("class_type") != "LoadImage":
+            continue
+        inputs = node.get("inputs")
+        if isinstance(inputs, dict) and inputs.get("image") == "__SINTU_REFERENCE_IMAGE__":
+            matches.append(node_id)
+    if len(matches) != 1:
+        raise ComfyUIUnavailable("Reference workflow must contain exactly one LoadImage reference placeholder.")
+    result = json.loads(json.dumps(workflow))
+    result[str(matches[0])]["inputs"]["image"] = reference_value
+    return result
+
+
+def generate_image_bytes(prompt, width, height, timeout_seconds=240, reference_image_bytes=None):
     _validate_generation_request(prompt, width, height, timeout_seconds)
     status = image_workflow_status()
     if not status["available"]:
@@ -478,6 +507,15 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240):
     workflow = _replace_placeholders(workflow, prompt,
         "text, watermark, low quality, distorted, malformed, extra limbs",
         width, height, secrets.randbelow(2**31 - 1), status.get("selected_checkpoint"))
+    if reference_image_bytes is not None:
+        reference_status = status.get("reference_conditioning") or {}
+        if not reference_status.get("supported"):
+            raise ComfyUIUnavailable(
+                "Reference conditioning is not available: " +
+                str(reference_status.get("reason") or "workflow preflight failed.")
+            )
+        uploaded_reference = upload_reference_image(reference_image_bytes)
+        workflow = _inject_reference_image(workflow, uploaded_reference)
     base = status["base_url"]
     try:
         submitted = json.loads(_request(base + "/prompt", json.dumps({"prompt": workflow, "client_id": secrets.token_hex(12)}).encode(), 30))
