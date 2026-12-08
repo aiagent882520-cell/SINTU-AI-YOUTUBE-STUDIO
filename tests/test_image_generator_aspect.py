@@ -35,6 +35,7 @@ def test_local_scene_generation_uses_short_video_aspect_ratio(tmp_path, monkeypa
 
 
 def test_local_landscape_generation_uses_widescreen_aspect_ratio(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
     monkeypatch.setattr(image_generator, "image_status", _offline_status)
     monkeypatch.setattr(image_generator, "generate_image_bytes", _forbid_comfyui)

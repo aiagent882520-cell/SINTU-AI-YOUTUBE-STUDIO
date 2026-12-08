@@ -5337,7 +5337,7 @@ async def upload_character_reference(request: Request):
                     prefix = (prefix + chunk)[:3]
                 suffix = (suffix + chunk)[-2:]
                 output.write(chunk)
-        if total < 4 or prefix != b"\\xff\\xd8\\xff" or suffix != b"\\xff\\xd9":
+        if total < 4 or prefix != b"\xff\xd8\xff" or suffix != b"\xff\xd9":
             raise HTTPException(status_code=400, detail="Uploaded file is not a complete JPEG image.")
         try:
             from PIL import Image

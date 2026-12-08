@@ -4774,7 +4774,7 @@ def test_character_reference_upload_rejects_non_jpeg_and_corrupt_jpeg(tmp_path, 
     )
     assert wrong_type.status_code == 415
     corrupt = client.post(
-        "/api/images/reference", content=b"\\xff\\xd8\\xffbad\\xff\\xd9",
+        "/api/images/reference", content=b"\xff\xd8\xff"bad\\xff\\xd9",
         headers={"Content-Type": "image/jpeg"},
     )
     assert corrupt.status_code == 400
@@ -4803,7 +4803,7 @@ def test_saved_character_reference_is_passed_only_to_local_image_generation(tmp_
         "reference_image_id": reference_id,
     })
     assert response.status_code == 200
-    assert captured["reference"].startswith(b"\\xff\\xd8\\xff")
+    assert captured["reference"].startswith(b"\xff\xd8\xff"")
 
 
 def test_character_scene_batch_reuses_one_owner_reference_sequentially(tmp_path, monkeypatch):
@@ -4833,7 +4833,7 @@ def test_character_scene_batch_reuses_one_owner_reference_sequentially(tmp_path,
         "Character enters the old fort", "Character walks through the courtyard"
     ]
     assert calls[0][3] == calls[1][3]
-    assert calls[0][3].startswith(b"\\xff\\xd8\\xff")
+    assert calls[0][3].startswith(b"\xff\xd8\xff"")
     assert result["identity_consistency"] == "reference_conditioning_requested_not_visually_verified"
 
 
