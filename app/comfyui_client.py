@@ -394,9 +394,9 @@ def upload_reference_image(image_bytes, filename="sintu-reference.png", timeout=
     boundary = "----SINTU" + secrets.token_hex(16)
     body = (
         ("--" + boundary + "\r\n").encode()
-        + ('Content-Disposition: form-data; name="image"; filename="' + safe_name + '"\\r\\n').encode()
+        + ('Content-Disposition: form-data; name="image"; filename="' + safe_name + '"\r\n').encode()
         + ("Content-Type: " + mime_type + "\r\n\r\n").encode()
-        + image_bytes + ("\\r\\n--" + boundary + "--\\r\\n").encode()
+        + image_bytes + ("\r\n--" + boundary + "--\r\n").encode()
     )
     url = _base_url() + "/upload/image"
     request = urllib.request.Request(
