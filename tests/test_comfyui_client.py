@@ -886,3 +886,60 @@ def test_inject_reference_image_rejects_missing_duplicate_or_unsafe_reference_no
             {"1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}}},
             {"filename": "../escape.png", "type": "input"},
         )
+
+
+@pytest.mark.parametrize(
+    ("filename", "image_bytes"),
+    [
+        ("reference.png", b"\x89PNG\r\n\x1a\n" + b"png-payload"),
+        ("reference.jpg", b"\xff\xd8\xff" + b"jpeg-payload"),
+    ],
+)
+def test_comfyui_reference_upload_sends_valid_multipart(
+    filename, image_bytes, monkeypatch
+):
+    captured = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self, _limit):
+            return b'{"name":"uploaded-reference.png","subfolder":"","type":"input"}'
+
+    def fake_urlopen(request, timeout):
+        captured["request"] = request
+        captured["timeout"] = timeout
+        return Response()
+
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fake_urlopen)
+
+    result = comfyui_client.upload_reference_image(image_bytes, filename, timeout=12)
+
+    request = captured["request"]
+    content_type = request.get_header("Content-type")
+    assert content_type.startswith("multipart/form-data; boundary=")
+    boundary = content_type.split("boundary=", 1)[1].encode()
+    body = request.data
+    assert body.startswith(b"--" + boundary + b"\r\n")
+    assert b'Content-Disposition: form-data; name="image";' in body
+    assert b"\r\n\r\n" + image_bytes + b"\r\n--" + boundary + b"--\r\n" in body
+    assert captured["timeout"] == 12
+    assert result == {
+        "filename": "uploaded-reference.png",
+        "subfolder": "",
+        "type": "input",
+    }
+
+
+def test_comfyui_reference_upload_rejects_mismatched_image_signature(monkeypatch):
+    def unexpected_request(*_args, **_kwargs):
+        raise AssertionError("Invalid image bytes must be rejected before upload")
+
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", unexpected_request)
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="content does not match"):
+        comfyui_client.upload_reference_image(b"not-a-png", "reference.png")
