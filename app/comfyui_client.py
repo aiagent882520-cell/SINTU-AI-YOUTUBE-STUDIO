@@ -380,9 +380,9 @@ def upload_reference_image(image_bytes, filename="sintu-reference.png", timeout=
         raise ComfyUIUnavailable("Reference image filename is invalid.")
     extension = Path(filename).suffix.lower()
     signatures = {
-        ".png": (b"\\x89PNG\\r\\n\\x1a\\n", "image/png"),
-        ".jpg": (b"\\xff\\xd8\\xff", "image/jpeg"),
-        ".jpeg": (b"\\xff\\xd8\\xff", "image/jpeg"),
+        ".png": (b"\x89PNG\r\n\x1a\n", "image/png"),
+        ".jpg": (b"\xff\xd8\xff", "image/jpeg"),
+        ".jpeg": (b"\xff\xd8\xff", "image/jpeg"),
         ".webp": (b"RIFF", "image/webp"),
     }
     if extension not in signatures:
@@ -393,9 +393,9 @@ def upload_reference_image(image_bytes, filename="sintu-reference.png", timeout=
     safe_name = "sintu-reference-" + secrets.token_hex(8) + extension
     boundary = "----SINTU" + secrets.token_hex(16)
     body = (
-        ("--" + boundary + "\\r\\n").encode()
+        ("--" + boundary + "\r\n").encode()
         + ('Content-Disposition: form-data; name="image"; filename="' + safe_name + '"\\r\\n').encode()
-        + ("Content-Type: " + mime_type + "\\r\\n\\r\\n").encode()
+        + ("Content-Type: " + mime_type + "\r\n\r\n").encode()
         + image_bytes + ("\\r\\n--" + boundary + "--\\r\\n").encode()
     )
     url = _base_url() + "/upload/image"
