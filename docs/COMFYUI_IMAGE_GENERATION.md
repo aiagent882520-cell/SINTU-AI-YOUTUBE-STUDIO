@@ -63,10 +63,10 @@ The adapter invokes the binary without a shell, uses the CPU backend, Q4_0
 weight conversion, Flash Attention and VAE tiling, and limits the inference
 base image to at most 512 pixels on its longest edge before resizing to the
 requested canvas. Optional TAESD may be configured with
-`SINTU_SD_CPP_TAESD=/path/to/diffusion_pytorch_model.safetensors`. The default
-memory gate is 2048 MiB of `MemAvailable`; if the kernel memory reading is
-missing or below the gate, SINTU refuses to start inference. This gate is a
-safety floor, not a guarantee that the model will fit or finish.
+`SINTU_SD_CPP_TAESD=/path/to/diffusion_pytorch_model.safetensors`. The memory safety floor is **2048 MiB of `MemAvailable` and cannot be lowered
+through environment settings**; the setting may only raise it. If the kernel
+memory reading is missing or below the floor, SINTU refuses to start inference.
+This gate is a safety floor, not a guarantee that the model will fit or finish.
 
 This backend is not installed automatically and does not download model
 weights. The existing ComfyUI path remains preferred when it is healthy.
