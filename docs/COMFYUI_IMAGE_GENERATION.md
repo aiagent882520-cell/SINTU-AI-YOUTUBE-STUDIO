@@ -177,3 +177,16 @@ claim cinematic motion, SDXL model compatibility, video rendering, voice/audio
 production, or full 21-stage autonomous execution. The current Android/Termux
 ComfyUI inference path has not passed on-device acceptance; do not treat CI or
 an APK build as evidence of a real phone inference.
+
+
+## Production-stage execution truthfulness
+
+The Production Factory records a 21-stage ledger, but a specialist's passing
+text response is not an audio file, edited timeline, subtitle asset, or branded
+media package. Until verified local media executors are integrated, the runtime
+fails closed rather than marking the `audio`, `editing`, `localization`, or
+`branding` stages complete from text-only handoffs. These stages remain pending
+or the run pauses for implementation/review; they must not be reported as
+executed. The current AI storyboard image executor is separate and requires
+real local ComfyUI inference. A successful reference upload/placeholder handoff
+still does not prove visual identity consistency.
