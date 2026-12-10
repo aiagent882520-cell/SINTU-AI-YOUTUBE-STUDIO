@@ -53,7 +53,8 @@ def sd_cpp_status() -> dict:
         minimum_mb = int(os.getenv("SINTU_SD_CPP_MIN_AVAILABLE_MB", "2048"))
     except ValueError:
         minimum_mb = 2048
-    minimum_mb = max(512, min(minimum_mb, 32768))
+    # The safety floor is not owner-configurable below 2 GiB.
+    minimum_mb = max(2048, min(minimum_mb, 32768))
     try:
         available_mb = available_memory_mb()
         memory_ok = available_mb >= minimum_mb
