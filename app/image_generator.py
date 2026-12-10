@@ -124,7 +124,8 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", r
         raise ValueError("Image prompt must contain 1 to 3000 characters.")
     generation_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE", "auto").strip().lower()
     if generation_mode not in {"auto", "ai", "procedural", "wikimedia"}:
-        raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")    if not isinstance(require_ai, bool):
+        raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")
+    if not isinstance(require_ai, bool):
         raise ValueError("require_ai must be a boolean.")
     if require_ai and not status.get("comfyui_available", False):
         reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure a ready local ComfyUI workflow."
