@@ -241,9 +241,9 @@ def _reference_image_content_type(payload: bytes) -> str:
     """Accept only common raster formats before uploading a reference to local ComfyUI."""
     if not isinstance(payload, bytes) or not payload or len(payload) > _MAX_REFERENCE_IMAGE_BYTES:
         raise ComfyUIUnavailable("Reference image must be non-empty and no larger than 15 MiB.")
-    if payload.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+    if payload.startswith(b"\x89PNG\r\n\x1a\\n"):
         return "image/png"
-    if payload.startswith(b"\\xff\\xd8\\xff"):
+    if payload.startswith(b"\xff\\xd8\xff"):
         return "image/jpeg"
     if payload.startswith((b"RIFF",)) and payload[8:12] == b"WEBP":
         return "image/webp"
@@ -261,14 +261,14 @@ def _upload_reference_image(base_url: str, payload: bytes) -> str:
     )
     chunks = []
     for name, value in fields:
-        chunks.extend((f"--{boundary}\\r\\n".encode(), f'Content-Disposition: form-data; name="{name}"\\r\\n\\r\\n'.encode(), value, b"\\r\\n"))
+        chunks.extend((f"--{boundary}\r\n".encode(), f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode(), value, b"\r\n"))
     chunks.extend((
-        f"--{boundary}\\r\\n".encode(),
-        f'Content-Disposition: form-data; name="image"; filename="sintu-reference.{extension}"\\r\\n'.encode(),
-        f"Content-Type: {content_type}\\r\\n\\r\\n".encode(),
+        f"--{boundary}\r\n".encode(),
+        f'Content-Disposition: form-data; name="image"; filename="sintu-reference.{extension}"\r\n'.encode(),
+        f"Content-Type: {content_type}\r\n\r\n".encode(),
         payload,
-        b"\\r\\n",
-        f"--{boundary}--\\r\\n".encode(),
+        b"\r\n",
+        f"--{boundary}--\r\n".encode(),
     ))
     request = urllib.request.Request(
         base_url + "/upload/image",
@@ -282,7 +282,7 @@ def _upload_reference_image(base_url: str, payload: bytes) -> str:
     except Exception as exc:
         raise ComfyUIUnavailable("ComfyUI reference image upload failed (" + type(exc).__name__ + ").") from None
     name = result.get("name") if isinstance(result, dict) else None
-    if not isinstance(name, str) or not name.strip() or len(name) > 512 or name.startswith(("/", "\\\\")) or ".." in name.split("/"):
+    if not isinstance(name, str) or not name.strip() or len(name) > 512 or name.startswith("/") or ".." in name.replace(chr(92), "/").split("/"):
         raise ComfyUIUnavailable("ComfyUI returned an invalid reference image identifier.")
     return name
 
