@@ -204,7 +204,7 @@ def build_pipeline_plan(
         "stage_execution_implemented": False,
         "implemented_execution_scope": ["intake", "planning", "existing_specialist_checker_handoffs", "validated_storyboard_and_character_bible_artifacts", "comfyui_ai_scene_generation_with_reference_handoff", "independent_quality_review", "owner_review_gate"],
         "stage_role_dispatch_integrated": True,
-        "stage_execution_note": "Real local executors validate intake and create a structured production plan; specialist/checker handoffs enforce structured storyboard and character-bible artifacts; the generation executor requires ready local ComfyUI, saves real AI frames and submits the first frame as a reference to subsequent frames; independent reviewers execute their assigned stages. Media rendering/package still require the separate authenticated Owner media action. Generation, audio, editing, localization, branding, publishing, analytics and learning are not all autonomous executors; this is partial, not full 21-stage execution.",
+        "stage_execution_note": "Real local executors validate intake and create a structured production plan; specialist/checker handoffs enforce structured storyboard and character-bible artifacts; the generation executor requires ready local ComfyUI, saves real AI frames and submits the first frame as a reference to subsequent frames; independent reviewers execute their assigned stages. Media rendering/package still require the separate authenticated Owner media action. Audio, editing, localization, branding, publishing, analytics and learning are not all autonomous executors; this is partial, not full 21-stage execution.",
         "free_first": True,
         "paid_auto_activation": False,
         "publishing_enabled": False,
