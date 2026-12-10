@@ -35,17 +35,17 @@ def test_full_catalog_run_executes_each_worker_checker_and_final_review(tmp_path
             output = json.dumps({"decision": "PASS", "evidence": ["role output checked against its mission"],
                                  "issues": [], "revision_instructions": []})
         elif "include a section headed exactly scene prompts" in prompt.lower():
-            output = "# SCENE PROMPTS\\n" + "\\n".join(
+            output = "# SCENE PROMPTS\n" + "\n".join(
                 f"{i}. Cinematic test shot {i}: subject, setting, lighting and camera composition."
                 for i in range(1, 7)
             )
         elif "include a section headed exactly character bible" in prompt.lower():
             output = (
-                "# CHARACTER BIBLE\\n"
-                "1. Identity: fictional lead\\n"
-                "2. Appearance: consistent facial features\\n"
-                "3. Voice: Hindi adult voice\\n"
-                "4. Wardrobe: fixed blue jacket\\n"
+                "# CHARACTER BIBLE\n"
+                "1. Identity: fictional lead\n"
+                "2. Appearance: consistent facial features\n"
+                "3. Voice: Hindi adult voice\n"
+                "4. Wardrobe: fixed blue jacket\n"
                 "5. Continuity: preserve face and outfit across scenes"
             )
         else:
