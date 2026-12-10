@@ -1191,8 +1191,18 @@ def test_structured_handoff_rejects_malformed_evidence():
 
 
 def test_structured_artifact_collection_exposes_only_completed_validated_artifacts():
-    storyboard = {"kind": "structured_storyboard", "shot_count": 6, "shots": ["shot"] * 6}
-    character_bible = {"kind": "structured_character_bible", "field_count": 5, "fields": ["field"] * 5}
+    storyboard = {"kind": "structured_storyboard", "shot_count": 6, "shots": [f"Shot {i}" for i in range(6)]}
+    character_bible = {
+        "kind": "structured_character_bible",
+        "field_count": 5,
+        "fields": [
+            "Identity: fictional lead",
+            "Appearance: consistent facial features",
+            "Voice: Hindi adult",
+            "Wardrobe: blue jacket",
+            "Continuity: preserve face and outfit",
+        ],
+    }
     stages = [
         {"stage_id": "storyboard", "status": "completed", "evidence": json.dumps({"structured_artifact": storyboard})},
         {"stage_id": "character_bible", "status": "completed", "evidence": json.dumps({"structured_artifact": character_bible})},
@@ -1200,7 +1210,7 @@ def test_structured_artifact_collection_exposes_only_completed_validated_artifac
         {"stage_id": "storyboard", "status": "running", "evidence": json.dumps({"structured_artifact": storyboard})},
         {"stage_id": "character_bible", "status": "completed", "evidence": "invalid-json"},
     ]
-    assert _collect_structured_artifacts(stages) == {
+    assert _approved_structured_handoffs(stages) == {
         "storyboard": storyboard,
         "character_bible": character_bible,
     }
