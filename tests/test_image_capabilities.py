@@ -151,3 +151,25 @@ def test_image_api_forwards_saved_reference_image_id(monkeypatch):
     assert response.status_code == 200
     assert captured["reference_image_id"] == "e" * 32
     assert response.json()["reference_image_id"] == "e" * 32
+
+
+def test_require_ai_rejects_procedural_fallback_when_comfyui_is_unavailable(monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "auto")
+    monkeypatch.setattr(
+        image_generator,
+        "image_status",
+        lambda: {
+            "comfyui_available": False,
+            "local_available": True,
+            "local_diagnostics": {"reason": "ComfyUI server is offline"},
+            "enabled_by_admin": False,
+            "provider_configured": False,
+            "access_token_configured": False,
+            "model": "unused",
+        },
+    )
+    def forbidden_fallback(*args, **kwargs):
+        raise AssertionError("procedural fallback must not run in AI-only mode")
+    monkeypatch.setattr(image_generator, "generate_procedural_scene_bytes", forbidden_fallback)
+    with pytest.raises(image_generator.ImageUnavailable, match="real local AI"):
+        image_generator.generate_image("A cinematic scene", require_ai=True)
