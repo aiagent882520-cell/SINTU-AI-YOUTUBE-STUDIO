@@ -684,7 +684,7 @@ def get_run(run_id: str, owner_username: str | None = None) -> dict[str, Any] | 
         stage["issues"] = json.loads(stage.pop("issues_json") or "[]")
         result["pipeline_stages"].append(stage)
     result["pipeline_stage_execution_implemented"] = False
-    result["pipeline_stage_execution_scope"] = ["intake", "planning", "existing_specialist_checker_handoffs", "validated_storyboard_and_character_bible_artifacts", "independent_quality_review", "owner_review_gate"]
+    result["pipeline_stage_execution_scope"] = ["intake", "planning", "existing_specialist_checker_handoffs", "validated_storyboard_and_character_bible_artifacts", "comfyui_ai_scene_generation_with_reference_handoff", "independent_quality_review", "owner_review_gate"]
     result["pipeline_stage_evidence_enforced"] = True
     result["pipeline_stage_role_dispatch_integrated"] = bool(
         isinstance(result.get("result"), dict) and result["result"].get("pipeline_dispatch")
@@ -1355,7 +1355,8 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 evidence_payload["storyboard_shot_count"] = storyboard.get("shot_count")
                 evidence_payload["external_side_effects"] = False
             elif stage_id == "quality":
-                reviewer_evidence = []                for reviewer, report in review_results.items():
+                reviewer_evidence = []
+                for reviewer, report in review_results.items():
                     if report.get("decision") != "PASS" or not report.get("raw_output"):
                         raise ValueError("Quality stage cannot complete without every passing reviewer report.")
                     reviewer_evidence.append({
