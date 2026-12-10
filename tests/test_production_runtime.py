@@ -1,7 +1,7 @@
 import json
 import pytest
 
-from app.production_runtime import _checker_payload, _review_payload
+from app.production_runtime import _checker_payload, _review_payload, _structured_stage_artifact
 from app.studio_scope import video_formats
 
 
@@ -1125,3 +1125,30 @@ def test_publish_link_requires_exact_owner_run_render_and_completed_package():
         }}},
     }
     assert validate_publishable_render_binding(unverified_render, video_id) is False
+
+def test_storyboard_stage_requires_and_extracts_six_to_twelve_scene_prompts():
+    output = "# SCENE PROMPTS\\n" + "\\n".join(f"{i}. Shot {i}: subject, setting, lighting and camera." for i in range(1, 7))
+    artifact = _structured_stage_artifact("storyboard", output)
+    assert artifact["kind"] == "structured_storyboard"
+    assert artifact["shot_count"] == 6
+    assert artifact["shots"][0].startswith("Shot 1:")
+
+
+def test_character_bible_stage_requires_all_identity_continuity_fields():
+    output = "# CHARACTER BIBLE\\n1. Identity: fictional protagonist\\n2. Appearance: consistent facial features\\n3. Voice: Hindi adult male\\n4. Wardrobe: fixed blue jacket\\n5. Continuity: same face and outfit across scenes"
+    artifact = _structured_stage_artifact("character_bible", output)
+    assert artifact["kind"] == "structured_character_bible"
+    assert artifact["field_count"] == 5
+
+
+def test_character_bible_rejects_missing_continuity_fields():
+    output = "# CHARACTER BIBLE\\n1. Identity: protagonist\\n2. Appearance: tall\\n3. Voice: Hindi\\n4. Wardrobe: jacket\\n5. Props: notebook"
+    with pytest.raises(ValueError, match="continuity"):
+        _structured_stage_artifact("character_bible", output)
+
+
+def test_storyboard_rejects_short_or_unheaded_scene_prompt_lists():
+    with pytest.raises(ValueError):
+        _structured_stage_artifact("storyboard", "# SCENE PROMPTS\\n1. One shot")
+    with pytest.raises(ValueError):
+        _structured_stage_artifact("storyboard", "1. Shot without required heading")
