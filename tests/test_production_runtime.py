@@ -1219,6 +1219,8 @@ def test_ai_storyboard_executor_uses_comfyui_and_references_anchor_for_following
     assert all(call["require_ai"] is True and call["aspect"] == "portrait" for call in calls)
     assert all(call["reference_image_id"] == f"{1:032x}" for call in calls[1:])
     assert result["frames"][1]["reference_conditioning"] == "workflow_placeholder_submitted"
+    _execute_ai_storyboard_images(storyboard, "16:9 or 9:16")
+    assert calls[6]["aspect"] == "landscape"
 
 
 def test_ai_storyboard_executor_rejects_missing_or_malformed_shots():
