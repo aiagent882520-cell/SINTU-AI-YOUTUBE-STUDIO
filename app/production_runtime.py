@@ -145,6 +145,11 @@ def _execute_ai_storyboard_images(storyboard: dict[str, Any], aspect_ratio: str)
             raise RuntimeError("ComfyUI scene generation returned no valid saved image identifier.")
         if continuity_reference_id is None:
             continuity_reference_id = image["image_id"]
+        else:
+            metadata = image.get("metadata") if isinstance(image.get("metadata"), dict) else {}
+            if (metadata.get("reference_image_id") != continuity_reference_id
+                    or metadata.get("reference_conditioning") != "workflow_placeholder_submitted"):
+                raise RuntimeError("ComfyUI did not confirm the required reference-image conditioning handoff.")
         generated.append({
             "shot_number": index, "image_id": image["image_id"],
             "provider": image["provider"], "width": image.get("width"),
