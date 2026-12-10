@@ -117,26 +117,6 @@ def _approved_structured_handoffs(pipeline_stages: list[dict[str, Any]]) -> dict
     return approved
 
 
-def _collect_structured_artifacts(pipeline_stages: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Expose only validated structured artifacts from completed stage evidence."""
-    artifacts: dict[str, dict[str, Any]] = {}
-    for stage in pipeline_stages:
-        if stage.get("status") != "completed" or not isinstance(stage.get("evidence"), str):
-            continue
-        try:
-            evidence = json.loads(stage["evidence"])
-        except (TypeError, ValueError):
-            continue
-        if not isinstance(evidence, dict):
-            continue
-        artifact = evidence.get("structured_artifact")
-        if isinstance(artifact, dict) and artifact.get("kind") in {
-            "structured_storyboard", "structured_character_bible"
-        }:
-            artifacts[stage["stage_id"]] = artifact
-    return artifacts
-
-
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
