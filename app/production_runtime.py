@@ -1190,7 +1190,43 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 return
             current_run = get_run(run_id, owner_username) or {}
             current_steps = current_run.get("steps", [])
-            if stage_id == "quality":
+            if stage_id == "intake":
+                evidence_payload = {
+                    "kind": "validated_production_intake",
+                    "run_id": run_id,
+                    "format_id": run["format_id"],
+                    "topic_sha256": hashlib.sha256(run["topic"].encode("utf-8")).hexdigest(),
+                    "topic_characters": len(run["topic"]),
+                    "format_contract": {
+                        "name": selected.get("name"),
+                        "aspect_ratio": selected.get("aspect_ratio"),
+                        "recommended_resolution": selected.get("recommended_resolution"),
+                    },
+                    "validation": "PASS",
+                    "external_side_effects": False,
+                }
+            elif stage_id == "planning":
+                evidence_payload = {
+                    "kind": "production_execution_plan",
+                    "run_id": run_id,
+                    "format_id": run["format_id"],
+                    "topic_sha256": hashlib.sha256(run["topic"].encode("utf-8")).hexdigest(),
+                    "deliverable_contract": [
+                        "research_and_fact_check", "script_and_storyboard",
+                        "character_and_visual_development", "scene_generation",
+                        "voice_and_audio", "edit_and_localize",
+                        "brand_and_quality_review", "owner_review", "render_and_package",
+                    ],
+                    "approval_gates": ["owner_review", "publishing", "paid_provider_activation"],
+                    "execution_policy": "free_first_no_external_publish",
+                    "format_contract": {
+                        "name": selected.get("name"),
+                        "aspect_ratio": selected.get("aspect_ratio"),
+                        "recommended_resolution": selected.get("recommended_resolution"),
+                    },
+                    "external_side_effects": False,
+                }
+            elif stage_id == "quality":
                 reviewer_evidence = []
                 for reviewer, report in review_results.items():
                     if report.get("decision") != "PASS" or not report.get("raw_output"):
@@ -1266,6 +1302,12 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 worker_token=worker_token,
                 evidence=json.dumps(evidence_payload, ensure_ascii=False, sort_keys=True),
             )
+        # Deterministic local executors validate intake and materialize an auditable
+        # plan. They do not claim research, media generation, rendering or publishing.
+        for builtin_stage in ("intake", "planning"):
+            start_pipeline_stage(builtin_stage)
+            complete_pipeline_stage(builtin_stage)
+
         existing_steps = run.get("steps", [])
         deliverables: dict[str, str] = {}
         management_reports: dict[str, str] = {}
