@@ -827,7 +827,7 @@ def test_reference_image_upload_posts_bounded_multipart_to_local_comfyui(monkeyp
 
     monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fake_urlopen)
     monkeypatch.setattr(comfyui_client, "_base_url", lambda: "http://127.0.0.1:8188")
-    result = comfyui_client.upload_reference_image(b"\\x89PNG\\r\\n\\x1a\\n" + b"image-data")
+    result = comfyui_client.upload_reference_image(b"\x89PNG\r\n\x1a\n" + b"image-data")
     assert result == {"filename": "uploaded.png", "subfolder": "", "type": "input"}
     assert captured["url"] == "http://127.0.0.1:8188/upload/image"
     assert "multipart/form-data" in captured["content_type"]
@@ -842,7 +842,7 @@ def test_reference_image_upload_rejects_invalid_type_and_oversize_before_network
     with pytest.raises(comfyui_client.ComfyUIUnavailable, match="content does not match"):
         comfyui_client.upload_reference_image(b"not-an-image", "reference.png")
     with pytest.raises(comfyui_client.ComfyUIUnavailable, match="10 MB"):
-        comfyui_client.upload_reference_image(b"\\x89PNG\\r\\n\\x1a\\n" + b"x" * (10 * 1024 * 1024), "reference.png")
+        comfyui_client.upload_reference_image(b"\x89PNG\r\n\x1a\n" + b"x" * (10 * 1024 * 1024), "reference.png")
 
 
 def test_reference_image_upload_rejects_unsafe_comfyui_response(monkeypatch):
@@ -856,7 +856,7 @@ def test_reference_image_upload_rejects_unsafe_comfyui_response(monkeypatch):
     monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", lambda *a, **k: Response())
     monkeypatch.setattr(comfyui_client, "_base_url", lambda: "http://127.0.0.1:8188")
     with pytest.raises(comfyui_client.ComfyUIUnavailable, match="unsafe"):
-        comfyui_client.upload_reference_image(b"\\x89PNG\\r\\n\\x1a\\n" + b"image-data")
+        comfyui_client.upload_reference_image(b"\x89PNG\r\n\x1a\n" + b"image-data")
 
 
 def test_inject_reference_image_replaces_only_explicit_loadimage_sentinel():
