@@ -1,7 +1,7 @@
 import json
 import pytest
 
-from app.production_runtime import _checker_payload, _review_payload, _structured_stage_artifact
+from app.production_runtime import _approved_structured_handoffs, _checker_payload, _review_payload, _structured_stage_artifact
 from app.studio_scope import video_formats
 
 
@@ -1152,3 +1152,38 @@ def test_storyboard_rejects_short_or_unheaded_scene_prompt_lists():
         _structured_stage_artifact("storyboard", "# SCENE PROMPTS\n1. One shot")
     with pytest.raises(ValueError):
         _structured_stage_artifact("storyboard", "1. Shot without required heading")
+
+
+def test_only_completed_validated_storyboard_and_character_artifacts_are_handed_off():
+    storyboard = {
+        "kind": "structured_storyboard",
+        "shot_count": 6,
+        "shots": [f"Shot {i}" for i in range(1, 7)],
+    }
+    character = {
+        "kind": "structured_character_bible",
+        "field_count": 5,
+        "fields": [
+            "Identity: fictional lead",
+            "Appearance: fixed facial features",
+            "Voice: Hindi adult",
+            "Wardrobe: blue jacket",
+            "Continuity: preserve face and outfit",
+        ],
+    }
+    stages = [
+        {"stage_id": "storyboard", "status": "completed",
+         "evidence": json.dumps({"structured_artifact": storyboard})},
+        {"stage_id": "character_bible", "status": "running",
+         "evidence": json.dumps({"structured_artifact": character})},
+    ]
+    assert _approved_structured_handoffs(stages) == {"storyboard": storyboard}
+
+
+def test_structured_handoff_rejects_malformed_evidence():
+    stages = [
+        {"stage_id": "storyboard", "status": "completed", "evidence": "not-json"},
+        {"stage_id": "character_bible", "status": "completed",
+         "evidence": json.dumps({"structured_artifact": {"kind": "structured_character_bible", "fields": []}})},
+    ]
+    assert _approved_structured_handoffs(stages) == {}
