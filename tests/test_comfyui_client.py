@@ -700,3 +700,87 @@ def test_comfyui_media_output_rejects_empty_or_invalid_payloads():
             except comfyui_client.ComfyUIUnavailable as exc:
                 assert media_kind in str(exc)
     assert comfyui_client._require_output_bytes(b"valid-media", "image") == b"valid-media"
+
+
+def test_comfyui_reference_image_placeholder_is_replaced_recursively():
+    workflow = {
+        "1": {"inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "2": {"inputs": {"nested": ["__SINTU_REFERENCE_IMAGE__"]}},
+    }
+    result = comfyui_client._replace_placeholders(
+        workflow, "prompt", "negative", 512, 768, 42,
+        reference_image="sintu-reference.png",
+    )
+    assert result["1"]["inputs"]["image"] == "sintu-reference.png"
+    assert result["2"]["inputs"]["nested"] == ["sintu-reference.png"]
+
+
+def test_reference_image_content_type_is_bounded_and_validated():
+    assert comfyui_client._reference_image_content_type(b"\x89PNG\r\n\x1a\nrest") == "image/png"
+    assert comfyui_client._reference_image_content_type(b"\xff\xd8\xffrest") == "image/jpeg"
+    assert comfyui_client._reference_image_content_type(b"RIFF0000WEBPrest") == "image/webp"
+    import pytest
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="PNG, JPEG or WebP"):
+        comfyui_client._reference_image_content_type(b"not-an-image")
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="15 MiB"):
+        comfyui_client._reference_image_content_type(b"\xff\xd8\xff" + b"x" * (15 * 1024 * 1024))
+
+
+def test_reference_image_upload_uses_multipart_and_returns_safe_identifier(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self):
+            return b'{"name":"sintu-reference.png"}'
+
+    captured = {}
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["body"] = request.data
+        captured["content_type"] = request.headers["Content-type"]
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fake_urlopen)
+    result = comfyui_client._upload_reference_image(
+        "http://127.0.0.1:8188", b"\x89PNG\r\n\x1a\nreference"
+    )
+    assert result == "sintu-reference.png"
+    assert captured["url"] == "http://127.0.0.1:8188/upload/image"
+    assert "multipart/form-data" in captured["content_type"]
+    assert b'name="type"' in captured["body"] and b"input" in captured["body"]
+    assert b'name="overwrite"' in captured["body"] and b"false" in captured["body"]
+    assert b'sintu-reference.png' in captured["body"]
+    assert b"reference" in captured["body"]
+    assert captured["timeout"] == 30
+
+
+def test_reference_image_upload_rejects_path_traversal_response(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def read(self):
+            return b'{"name":"../outside.png"}'
+
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", lambda *_args, **_kwargs: FakeResponse())
+    import pytest
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="invalid reference image identifier"):
+        comfyui_client._upload_reference_image(
+            "http://127.0.0.1:8188", b"\xff\xd8\xffreference"
+        )
+
+
+def test_reference_workflow_must_explicitly_declare_reference_placeholder(tmp_path, monkeypatch):
+    workflow = tmp_path / "image.json"
+    workflow.write_text(json.dumps(api_workflow()), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
+    _loaded, valid, reason = comfyui_client._load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH",
+        ("__SINTU_PROMPT__", "__SINTU_REFERENCE_IMAGE__"),
+    )
+    assert valid is False
+    assert "__SINTU_REFERENCE_IMAGE__" in reason
