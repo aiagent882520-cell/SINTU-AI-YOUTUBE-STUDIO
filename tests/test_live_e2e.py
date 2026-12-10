@@ -444,3 +444,19 @@ def test_media_provider_acceptance_accepts_sd_cpp_local_ai_for_every_scene():
     assert result["scene_count"] == 15
     assert result["ai_image_acceptance_passed"] is True
     assert set(result["scene_image_providers"]) == {"stable-diffusion.cpp (local AI)"}
+
+
+def test_preflight_distinguishes_sd_cpp_ai_from_comfyui_and_procedural_fallback():
+    report = live_e2e._safe_engine({
+        "ai_available": True,
+        "comfyui_available": False,
+        "sd_cpp_available": True,
+        "sd_cpp_diagnostics": {"available_memory_mb": 3072, "model": "sd15.safetensors"},
+        "procedural_fallback_available": True,
+        "local_engine": "stable-diffusion.cpp",
+        "local_diagnostics": {"reason": "ComfyUI server is offline."},
+    })
+    assert report["available"] is False  # This field remains specifically ComfyUI readiness.
+    assert report["local_ai_available"] is True
+    assert report["sd_cpp_available"] is True
+    assert report["sd_cpp_diagnostics"]["model"] == "sd15.safetensors"
