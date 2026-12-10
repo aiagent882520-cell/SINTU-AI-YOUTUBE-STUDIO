@@ -60,6 +60,9 @@ def _safe_engine(status: dict) -> dict:
     )
     return {
         "available": comfyui_available,
+        "local_ai_available": bool(status.get("ai_available", comfyui_available)),
+        "sd_cpp_available": bool(status.get("sd_cpp_available", False)),
+        "sd_cpp_diagnostics": status.get("sd_cpp_diagnostics") or {},
         "local_fallback_available": local_fallback_available,
         "local_engine": status.get("local_engine"),
         "workflow_configured": status.get("local_workflow_configured"),
