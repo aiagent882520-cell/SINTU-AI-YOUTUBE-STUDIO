@@ -241,9 +241,9 @@ def _reference_image_content_type(payload: bytes) -> str:
     """Accept only common raster formats before uploading a reference to local ComfyUI."""
     if not isinstance(payload, bytes) or not payload or len(payload) > _MAX_REFERENCE_IMAGE_BYTES:
         raise ComfyUIUnavailable("Reference image must be non-empty and no larger than 15 MiB.")
-    if payload.startswith(b"\x89PNG\r\n\x1a\\n"):
+    if payload.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
-    if payload.startswith(b"\xff\\xd8\xff"):
+    if payload.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
     if payload.startswith((b"RIFF",)) and payload[8:12] == b"WEBP":
         return "image/webp"
