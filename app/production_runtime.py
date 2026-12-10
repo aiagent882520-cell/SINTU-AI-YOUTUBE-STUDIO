@@ -80,6 +80,43 @@ def _structured_stage_artifact(stage_id: str, output_text: str) -> dict[str, Any
         return {"kind": "structured_character_bible", "field_count": len(fields), "fields": fields}
     raise ValueError(f"No structured artifact validator exists for stage {stage_id!r}.")
 
+def _approved_structured_handoffs(pipeline_stages: list[dict[str, Any]]) -> dict[str, Any]:
+    """Expose only completed, validated storyboard and character-bible artifacts downstream."""
+    approved: dict[str, Any] = {}
+    expected = {
+        "storyboard": "structured_storyboard",
+        "character_bible": "structured_character_bible",
+    }
+    for stage in pipeline_stages:
+        stage_id = stage.get("stage_id")
+        kind = expected.get(stage_id)
+        if not kind or stage.get("status") != "completed":
+            continue
+        raw = stage.get("evidence")
+        try:
+            evidence = json.loads(raw) if isinstance(raw, str) else raw
+        except (TypeError, ValueError):
+            continue
+        artifact = evidence.get("structured_artifact") if isinstance(evidence, dict) else None
+        if not isinstance(artifact, dict) or artifact.get("kind") != kind:
+            continue
+        if stage_id == "storyboard":
+            shots = artifact.get("shots")
+            if not isinstance(shots, list) or not 6 <= len(shots) <= 12 or artifact.get("shot_count") != len(shots):
+                continue
+            if not all(isinstance(item, str) and item.strip() for item in shots):
+                continue
+        else:
+            fields = artifact.get("fields")
+            if not isinstance(fields, list) or not 5 <= len(fields) <= 12 or artifact.get("field_count") != len(fields):
+                continue
+            normalized = " ".join(item for item in fields if isinstance(item, str)).casefold()
+            if not all(term in normalized for term in ("identity", "appearance", "voice", "wardrobe", "continuity")):
+                continue
+        approved[stage_id] = artifact
+    return approved
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -1411,7 +1448,9 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 f"Topic: {run['topic']}\nRole: {role}\nMission: {pair.get('mission','Perform your specialist task.')}\n"
                 + research_context_instruction
                 + "Previously approved specialist and management deliverables (actual prior-agent handoffs): "
-                  + json.dumps({**deliverables, **management_reports}, ensure_ascii=False) + "\n"
+                  + json.dumps({**deliverables, **management_reports}, ensure_ascii=False) + "\\n"
+                + "Validated upstream storyboard and character continuity contracts (only completed stages): "
+                  + json.dumps(_approved_structured_handoffs((get_run(run_id, owner_username) or {}).get("pipeline_stages", [])), ensure_ascii=False) + "\\n"
                 + (
                     "You are a senior management agent. Review completed specialist deliverables and earlier management reports; identify missing hand-offs, contradictions, risks and release blockers. Do not claim media was rendered or uploaded.\n"
                     "Current production evidence: " + json.dumps({**deliverables, **management_reports}, ensure_ascii=False) + "\n"
