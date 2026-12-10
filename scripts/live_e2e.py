@@ -60,6 +60,9 @@ def _safe_engine(status: dict) -> dict:
     )
     return {
         "available": comfyui_available,
+        "local_ai_available": bool(status.get("ai_available", comfyui_available)),
+        "sd_cpp_available": bool(status.get("sd_cpp_available", False)),
+        "sd_cpp_diagnostics": status.get("sd_cpp_diagnostics") or {},
         "local_fallback_available": local_fallback_available,
         "local_engine": status.get("local_engine"),
         "workflow_configured": status.get("local_workflow_configured"),
@@ -175,16 +178,23 @@ def _live_video(prompt: str | list[str]) -> dict:
 
 
 
+LOCAL_AI_IMAGE_PROVIDERS = frozenset({
+    "ComfyUI (local AI)",
+    "stable-diffusion.cpp (local AI)",
+})
+
+
 def _assert_media_provider_acceptance(image_results: list[dict], voice: dict, *,
                                      require_ai_images: bool = False,
                                      require_piper_voice: bool = False) -> dict:
     """Fail closed when a real-device acceptance run requires specific local media engines."""
     providers = [str(item.get("provider", "unknown")) for item in image_results]
     if require_ai_images:
-        non_ai = [name for name in providers if name != "ComfyUI (local AI)"]
+        non_ai = [name for name in providers if name not in LOCAL_AI_IMAGE_PROVIDERS]
         if not image_results or non_ai:
             raise RuntimeError(
-                "AI-image acceptance requires ComfyUI (local AI) for every scene; "
+                "AI-image acceptance requires a verified local generative-AI provider "
+                "(ComfyUI or stable-diffusion.cpp) for every scene; "
                 f"observed providers: {sorted(set(providers)) or ['none']}."
             )
     voice_engine = str(voice.get("voice", voice.get("provider", "unknown")))
@@ -198,7 +208,7 @@ def _assert_media_provider_acceptance(image_results: list[dict], voice: dict, *,
         "scene_image_providers": providers,
         "ai_image_acceptance_required": require_ai_images,
         "ai_image_acceptance_passed": bool(image_results) and all(
-            name == "ComfyUI (local AI)" for name in providers
+            name in LOCAL_AI_IMAGE_PROVIDERS for name in providers
         ) if require_ai_images else None,
         "voice_engine": voice_engine,
         "piper_voice_acceptance_required": require_piper_voice,
