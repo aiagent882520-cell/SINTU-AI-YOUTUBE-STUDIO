@@ -1,7 +1,7 @@
 import json
 import pytest
 
-from app.production_runtime import _approved_structured_handoffs, _checker_payload, _review_payload, _structured_stage_artifact
+from app.production_runtime import _approved_structured_handoffs, _checker_payload, _execute_ai_storyboard_images, _review_payload, _structured_stage_artifact
 from app.studio_scope import video_formats
 
 
@@ -1187,3 +1187,54 @@ def test_structured_handoff_rejects_malformed_evidence():
          "evidence": json.dumps({"structured_artifact": {"kind": "structured_character_bible", "fields": []}})},
     ]
     assert _approved_structured_handoffs(stages) == {}
+
+
+def test_ai_storyboard_executor_uses_comfyui_and_references_anchor_for_following_frames(monkeypatch):
+    from app import image_generator
+    calls = []
+    def fake_generate(prompt, kind, aspect, reference_image_id=None, require_ai=False):
+        calls.append({
+            "prompt": prompt, "kind": kind, "aspect": aspect,
+            "reference_image_id": reference_image_id, "require_ai": require_ai,
+        })
+        image_id = f"{len(calls):032x}"
+        return {
+            "image_id": image_id, "provider": "ComfyUI (local AI)",
+            "width": 768, "height": 1360, "format": "JPEG",
+            "metadata": {
+                "reference_image_id": reference_image_id,
+                "reference_conditioning": "workflow_placeholder_submitted" if reference_image_id else None,
+            },
+        }
+    monkeypatch.setattr(image_generator, "generate_image", fake_generate)
+    storyboard = {
+        "kind": "structured_storyboard", "shot_count": 6,
+        "shots": [f"cinematic shot {i}" for i in range(1, 7)],
+    }
+    result = _execute_ai_storyboard_images(storyboard, "9:16")
+    assert result["kind"] == "comfyui_ai_storyboard_frames"
+    assert result["frame_count"] == 6
+    assert result["provider"] == "ComfyUI (local AI)"
+    assert calls[0]["reference_image_id"] is None
+    assert all(call["require_ai"] is True and call["aspect"] == "portrait" for call in calls)
+    assert all(call["reference_image_id"] == f"{1:032x}" for call in calls[1:])
+    assert result["frames"][1]["reference_conditioning"] == "workflow_placeholder_submitted"
+
+
+def test_ai_storyboard_executor_rejects_missing_or_malformed_shots():
+    with pytest.raises(ValueError, match="validated 6-to-12-shot"):
+        _execute_ai_storyboard_images({"shots": ["one"]}, "9:16")
+    with pytest.raises(ValueError, match="aspect ratio"):
+        _execute_ai_storyboard_images({"shots": ["shot"] * 6}, "portrait")
+
+
+def test_ai_storyboard_executor_does_not_accept_non_comfy_provider(monkeypatch):
+    from app import image_generator
+    monkeypatch.setattr(
+        image_generator, "generate_image",
+        lambda *args, **kwargs: {
+            "image_id": "a" * 32, "provider": "SINTU Procedural Art (offline)",
+        },
+    )
+    with pytest.raises(RuntimeError, match="verified local AI"):
+        _execute_ai_storyboard_images({"shots": ["shot"] * 6}, "16:9")
