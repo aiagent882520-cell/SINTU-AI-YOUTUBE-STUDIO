@@ -113,7 +113,7 @@ def image_status():
     }
 
 
-def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", reference_image_id: str | None = None) -> dict:
+def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", reference_image_id: str | None = None, require_ai: bool = False) -> dict:
     status = image_status()
     if kind not in {"scene", "thumbnail"}:
         raise ValueError("Image kind must be scene or thumbnail.")
@@ -124,7 +124,11 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", r
         raise ValueError("Image prompt must contain 1 to 3000 characters.")
     generation_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE", "auto").strip().lower()
     if generation_mode not in {"auto", "ai", "procedural", "wikimedia"}:
-        raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")
+        raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")    if not isinstance(require_ai, bool):
+        raise ValueError("require_ai must be a boolean.")
+    if require_ai and not status.get("comfyui_available", False):
+        reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure a ready local ComfyUI workflow."
+        raise ImageUnavailable("This production stage requires real local AI; no procedural or Wikimedia fallback is allowed. " + reason)
     size = {"portrait": "1024x1536", "landscape": "1536x1024", "square": "1024x1024"}[aspect]
     clean_prompt = prompt
     if kind == "scene":
@@ -147,10 +151,10 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", r
             raise ImageUnavailable("Reference image could not be read safely.") from None
         if not status.get("comfyui_available", False):
             raise ImageUnavailable("Reference-conditioned generation requires a ready local ComfyUI workflow.")
-    if generation_mode == "ai" and not status.get("comfyui_available", False):
+    if (generation_mode == "ai" or require_ai) and not status.get("comfyui_available", False):
         reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure and start the local ComfyUI SDXL workflow."
         raise ImageUnavailable("AI-only mode is enabled but ComfyUI is not ready: " + reason)
-    if generation_mode == "ai" and status.get("comfyui_available", False):
+    if (generation_mode == "ai" or require_ai) and status.get("comfyui_available", False):
         try:
             raw = (generate_image_bytes(clean_prompt, width, height)
                    if reference_image is None else
