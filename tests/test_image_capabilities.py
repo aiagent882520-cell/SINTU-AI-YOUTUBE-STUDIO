@@ -128,3 +128,26 @@ def test_image_generation_removes_asset_when_provenance_write_fails(tmp_path, mo
     assert list(tmp_path.glob("*.jpg")) == []
     assert list(tmp_path.glob("*.source.json")) == []
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_image_api_forwards_saved_reference_image_id(monkeypatch):
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
+    captured = {}
+    def fake_generate(prompt, kind, aspect, reference_image_id=None):
+        captured["reference_image_id"] = reference_image_id
+        return {"provider": "ComfyUI (local AI)", "reference_image_id": reference_image_id}
+
+    monkeypatch.setattr(main, "generate_image", fake_generate)
+    response = TestClient(main.app).post(
+        "/api/images",
+        json={
+            "prompt": "Consistent character in a new scene",
+            "kind": "scene",
+            "aspect": "portrait",
+            "reference_image_id": "e" * 32,
+        },
+    )
+    assert response.status_code == 200
+    assert captured["reference_image_id"] == "e" * 32
+    assert response.json()["reference_image_id"] == "e" * 32
