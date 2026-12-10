@@ -166,6 +166,18 @@ def _execute_ai_storyboard_images(storyboard: dict[str, Any], aspect_ratio: str)
         "identity_consistency_claim": "reference image submitted to workflow for frames after the anchor; visual identity QA still required",
     }
 
+_TEXT_ONLY_STAGE_IDS = frozenset({"audio", "editing", "localization", "branding"})
+
+
+def _require_stage_executor(stage_id: str) -> None:
+    """Prevent text-only specialist output from masquerading as executed media work."""
+    if stage_id in _TEXT_ONLY_STAGE_IDS:
+        raise RuntimeError(
+            f"Production stage '{stage_id}' has no verified media executor yet; "
+            "a passing text deliverable cannot complete this stage."
+        )
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -1393,6 +1405,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     "human_fact_check_required": True,
                 }
             else:
+                _require_stage_executor(stage_id)
                 stage_roles = next(
                     (item.get("roles", []) for item in role_routing["stages"] if item["stage_id"] == stage_id),
                     [],
