@@ -152,14 +152,18 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", r
         raise ImageUnavailable("AI-only mode is enabled but ComfyUI is not ready: " + reason)
     if generation_mode == "ai" and status.get("comfyui_available", False):
         try:
-            raw = generate_image_bytes(clean_prompt, width, height, reference_image=reference_image)
+            raw = (generate_image_bytes(clean_prompt, width, height)
+                   if reference_image is None else
+                   generate_image_bytes(clean_prompt, width, height, reference_image=reference_image))
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
             raise ImageUnavailable(str(exc)) from None
     elif status.get("comfyui_available", False):
         try:
-            raw = generate_image_bytes(clean_prompt, width, height, reference_image=reference_image)
+            raw = (generate_image_bytes(clean_prompt, width, height)
+                   if reference_image is None else
+                   generate_image_bytes(clean_prompt, width, height, reference_image=reference_image))
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
