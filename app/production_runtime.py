@@ -1164,7 +1164,8 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
         )
         for stage in role_routing["stages"]:
             stage_id = stage["stage_id"]
-            if (stage_order.get(stage_id, 99) > 15 or stage["roles"]
+            if (stage_id in {"intake", "planning"}
+                    or stage_order.get(stage_id, 99) > 15 or stage["roles"]
                     or (stage_id == "quality" and REVIEWERS)
                     or (stage_id == "research" and research_record)):
                 continue
