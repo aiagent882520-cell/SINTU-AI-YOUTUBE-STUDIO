@@ -432,3 +432,15 @@ def test_preflight_missing_comfyui_flag_fails_closed_but_reports_local_fallback(
     assert report["available"] is False
     assert report["local_fallback_available"] is True
     assert report["local_engine"] == "SINTU Procedural Art (offline fallback)"
+
+
+def test_media_provider_acceptance_accepts_sd_cpp_local_ai_for_every_scene():
+    result = live_e2e._assert_media_provider_acceptance(
+        [{"provider": "stable-diffusion.cpp (local AI)"} for _ in range(15)],
+        {"voice": "Piper TTS"},
+        require_ai_images=True,
+        require_piper_voice=True,
+    )
+    assert result["scene_count"] == 15
+    assert result["ai_image_acceptance_passed"] is True
+    assert set(result["scene_image_providers"]) == {"stable-diffusion.cpp (local AI)"}
