@@ -112,7 +112,7 @@ def image_status():
     }
 
 
-def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -> dict:
+def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", reference_image_id: str | None = None) -> dict:
     status = image_status()
     if kind not in {"scene", "thumbnail"}:
         raise ValueError("Image kind must be scene or thumbnail.")
@@ -131,12 +131,27 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     if kind == "thumbnail" and aspect != "landscape":
         raise ValueError("YouTube thumbnails must use landscape aspect ratio.")
     width, height = {"portrait": (768, 1360), "landscape": (1360, 768), "square": (1024, 1024)}[aspect]
+    reference_image = None
+    if reference_image_id is not None:
+        if not isinstance(reference_image_id, str) or not __import__("re").fullmatch(r"[a-f0-9]{32}", reference_image_id):
+            raise ValueError("Reference image ID is invalid.")
+        reference_path = IMAGE_DIR / f"{reference_image_id}.jpg"
+        if reference_path.is_symlink() or not reference_path.is_file():
+            raise ImageUnavailable("Reference image was not found in SINTU's local image library.")
+        try:
+            if reference_path.stat().st_size > 15 * 1024 * 1024:
+                raise ImageUnavailable("Reference image exceeds the 15 MiB conditioning limit.")
+            reference_image = reference_path.read_bytes()
+        except OSError:
+            raise ImageUnavailable("Reference image could not be read safely.") from None
+        if not status.get("comfyui_available", False):
+            raise ImageUnavailable("Reference-conditioned generation requires a ready local ComfyUI workflow.")
     if generation_mode == "ai" and not status.get("comfyui_available", False):
         reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure and start the local ComfyUI SDXL workflow."
         raise ImageUnavailable("AI-only mode is enabled but ComfyUI is not ready: " + reason)
     if generation_mode == "ai" and status.get("comfyui_available", False):
         try:
-            raw = generate_image_bytes(clean_prompt, width, height)
+            raw = generate_image_bytes(clean_prompt, width, height, reference_image=reference_image)
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
@@ -201,6 +216,8 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
         "format": "JPEG",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "notice": notice,
+        **({"reference_image_id": reference_image_id,
+            "reference_conditioning": "workflow_placeholder_submitted"} if reference_image_id else {}),
     }
     if provider == "Wikimedia Commons (licensed real photograph)":
         metadata["source"] = provenance
