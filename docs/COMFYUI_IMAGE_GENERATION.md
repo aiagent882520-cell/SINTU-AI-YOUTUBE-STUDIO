@@ -154,3 +154,26 @@ reference requests when local ComfyUI is not ready; it never silently falls back
 to procedural art for a reference-conditioned request. The image provenance
 sidecar records the source image ID and that the reference placeholder was
 submitted. This records the handoff, not a perceptual identity score.
+
+## Strict Production Factory AI storyboard generation
+
+The Production Factory generation stage is stricter than the general image API.
+It requires a completed, validated storyboard containing 6–12 standalone scene
+prompts. Each shot is sent to the local ComfyUI image generator with the
+AI-only requirement enabled. If ComfyUI is unavailable, the workflow is not
+ready, or an image is returned by a non-ComfyUI provider, the generation stage
+fails closed; procedural and Wikimedia fallbacks are not accepted.
+
+The first generated frame is retained as the continuity anchor. For each later
+frame, SINTU submits that saved image as the reference input and records the
+reference image ID plus the workflow-placeholder handoff in provenance. The
+configured API workflow must actually connect the placeholder to a compatible
+reference-conditioning graph. A successful upload/submission record is not
+proof that the generated face or costume visually matches the anchor. Human
+visual review across the complete storyboard remains required.
+
+The executor currently generates storyboard still images only. It does not
+claim cinematic motion, SDXL model compatibility, video rendering, voice/audio
+production, or full 21-stage autonomous execution. The current Android/Termux
+ComfyUI inference path has not passed on-device acceptance; do not treat CI or
+an APK build as evidence of a real phone inference.
