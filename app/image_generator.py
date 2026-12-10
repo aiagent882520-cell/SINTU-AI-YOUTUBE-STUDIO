@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import tempfile
 import uuid
 from datetime import datetime, timezone
@@ -133,7 +134,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", r
     width, height = {"portrait": (768, 1360), "landscape": (1360, 768), "square": (1024, 1024)}[aspect]
     reference_image = None
     if reference_image_id is not None:
-        if not isinstance(reference_image_id, str) or not __import__("re").fullmatch(r"[a-f0-9]{32}", reference_image_id):
+        if not isinstance(reference_image_id, str) or not re.fullmatch(r"[a-f0-9]{32}", reference_image_id):
             raise ValueError("Reference image ID is invalid.")
         reference_path = IMAGE_DIR / f"{reference_image_id}.jpg"
         if reference_path.is_symlink() or not reference_path.is_file():
