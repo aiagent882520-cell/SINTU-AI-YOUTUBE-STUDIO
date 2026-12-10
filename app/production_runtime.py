@@ -117,6 +117,47 @@ def _approved_structured_handoffs(pipeline_stages: list[dict[str, Any]]) -> dict
     return approved
 
 
+def _execute_ai_storyboard_images(storyboard: dict[str, Any], aspect_ratio: str) -> dict[str, Any]:
+    """Generate storyboard frames through local ComfyUI only; never use procedural art."""
+    shots = storyboard.get("shots") if isinstance(storyboard, dict) else None
+    if not isinstance(shots, list) or not 6 <= len(shots) <= 12:
+        raise ValueError("AI scene generation requires a validated 6-to-12-shot storyboard.")
+    if not isinstance(aspect_ratio, str) or not re.fullmatch(r"\s*\d+(?:\.\d+)?\s*:\s*\d+(?:\.\d+)?\s*", aspect_ratio):
+        raise ValueError("Production format aspect ratio is invalid.")
+    width_ratio, height_ratio = (float(value.strip()) for value in aspect_ratio.split(":"))
+    aspect = "portrait" if width_ratio < height_ratio else "landscape" if width_ratio > height_ratio else "square"
+    from .image_generator import generate_image
+    generated = []
+    continuity_reference_id = None
+    for index, prompt in enumerate(shots, start=1):
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt.strip()) > 3000:
+            raise ValueError(f"Storyboard shot {index} is empty or exceeds the image prompt limit.")
+        image = generate_image(
+            prompt.strip(), kind="scene", aspect=aspect,
+            reference_image_id=continuity_reference_id, require_ai=True,
+        )
+        if image.get("provider") != "ComfyUI (local AI)":
+            raise RuntimeError("Scene generation did not return a verified local AI provider result.")
+        if not isinstance(image.get("image_id"), str) or not re.fullmatch(r"[a-f0-9]{32}", image["image_id"]):
+            raise RuntimeError("ComfyUI scene generation returned no valid saved image identifier.")
+        if continuity_reference_id is None:
+            continuity_reference_id = image["image_id"]
+        generated.append({
+            "shot_number": index, "image_id": image["image_id"],
+            "provider": image["provider"], "width": image.get("width"),
+            "height": image.get("height"), "format": image.get("format"),
+            "reference_image_id": image.get("metadata", {}).get("reference_image_id"),
+            "reference_conditioning": image.get("metadata", {}).get("reference_conditioning"),
+        })
+    return {
+        "kind": "comfyui_ai_storyboard_frames",
+        "provider": "ComfyUI (local AI)",
+        "frame_count": len(generated),
+        "continuity_anchor_image_id": continuity_reference_id,
+        "frames": generated,
+        "identity_consistency_claim": "reference image submitted to workflow for frames after the anchor; visual identity QA still required",
+    }
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
