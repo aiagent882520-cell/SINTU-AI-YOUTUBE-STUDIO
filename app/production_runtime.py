@@ -1420,7 +1420,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 + (
                     "Include a section headed exactly CHARACTER BIBLE with 5 to 12 numbered fields covering "
                     "identity, appearance, voice, wardrobe and continuity. Use concrete reusable descriptions; "
-                    "do not infer a real person identity or clone a voice without consent.\\n"
+                    "do not infer a real person identity or clone a voice without consent.\n"
                     if any(term in role.casefold() for term in ("character designer", "character artist", "character consistency"))
                     else ""
                 )
