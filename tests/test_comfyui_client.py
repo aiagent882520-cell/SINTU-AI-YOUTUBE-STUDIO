@@ -716,14 +716,14 @@ def test_comfyui_reference_image_placeholder_is_replaced_recursively():
 
 
 def test_reference_image_content_type_is_bounded_and_validated():
-    assert comfyui_client._reference_image_content_type(b"\\x89PNG\\r\\n\\x1a\\nrest") == "image/png"
-    assert comfyui_client._reference_image_content_type(b"\\xff\\xd8\\xffrest") == "image/jpeg"
+    assert comfyui_client._reference_image_content_type(b"\x89PNG\r\n\x1a\nrest") == "image/png"
+    assert comfyui_client._reference_image_content_type(b"\xff\xd8\xffrest") == "image/jpeg"
     assert comfyui_client._reference_image_content_type(b"RIFF0000WEBPrest") == "image/webp"
     import pytest
     with pytest.raises(comfyui_client.ComfyUIUnavailable, match="PNG, JPEG or WebP"):
         comfyui_client._reference_image_content_type(b"not-an-image")
     with pytest.raises(comfyui_client.ComfyUIUnavailable, match="15 MiB"):
-        comfyui_client._reference_image_content_type(b"\\xff\\xd8\\xff" + b"x" * (15 * 1024 * 1024))
+        comfyui_client._reference_image_content_type(b"\xff\xd8\xff" + b"x" * (15 * 1024 * 1024))
 
 
 def test_reference_image_upload_uses_multipart_and_returns_safe_identifier(monkeypatch):
@@ -745,7 +745,7 @@ def test_reference_image_upload_uses_multipart_and_returns_safe_identifier(monke
 
     monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fake_urlopen)
     result = comfyui_client._upload_reference_image(
-        "http://127.0.0.1:8188", b"\\x89PNG\\r\\n\\x1a\\nreference"
+        "http://127.0.0.1:8188", b"\x89PNG\r\n\x1a\nreference"
     )
     assert result == "sintu-reference.png"
     assert captured["url"] == "http://127.0.0.1:8188/upload/image"
@@ -770,7 +770,7 @@ def test_reference_image_upload_rejects_path_traversal_response(monkeypatch):
     import pytest
     with pytest.raises(comfyui_client.ComfyUIUnavailable, match="invalid reference image identifier"):
         comfyui_client._upload_reference_image(
-            "http://127.0.0.1:8188", b"\\xff\\xd8\\xffreference"
+            "http://127.0.0.1:8188", b"\xff\xd8\xffreference"
         )
 
 
