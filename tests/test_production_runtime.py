@@ -337,7 +337,9 @@ def test_runtime_revises_once_then_continues_after_checker_pass(tmp_path, monkey
     assert result["result"]["deliverables"]["Script Writer"].startswith("Revised")
     stages = {stage["stage_id"]: stage for stage in result["pipeline_stages"]}
     assert stages["script"]["status"] == "completed"
-    assert stages["intake"]["status"] == "skipped"
+    assert stages["intake"]["status"] == "completed"
+    assert json.loads(stages["intake"]["evidence"])["kind"] == "validated_production_intake"
+    assert json.loads(stages["planning"]["evidence"])["kind"] == "production_execution_plan"
     assert stages["quality"]["status"] == "completed"
     assert stages["owner_review"]["status"] == "awaiting_owner"
     assert result["pipeline_stage_execution_implemented"] is False
@@ -908,7 +910,9 @@ def test_runtime_dispatches_existing_roles_in_stage_order_and_persists_checkpoin
     assert stages["research"]["status"] == "completed"
     assert stages["fact_check"]["status"] == "completed"
     assert stages["script"]["status"] == "completed"
-    assert stages["intake"]["status"] == "skipped"
+    assert stages["intake"]["status"] == "completed"
+    assert json.loads(stages["intake"]["evidence"])["validation"] == "PASS"
+    assert stages["planning"]["status"] == "completed"
     assert stages["quality"]["status"] == "completed"
     assert stages["owner_review"]["status"] == "awaiting_owner"
     assert result["pipeline_stage_role_dispatch_integrated"] is True
@@ -924,7 +928,8 @@ def test_runtime_dispatches_existing_roles_in_stage_order_and_persists_checkpoin
     assert {"research", "fact_check", "script", "quality"}.issubset(
         set(result["result"]["pipeline_dispatch"]["completed_stage_ids"])
     )
-    assert "intake" in result["result"]["pipeline_dispatch"]["skipped_stage_ids"]
+    assert "intake" in result["result"]["pipeline_dispatch"]["completed_stage_ids"]
+    assert "planning" in result["result"]["pipeline_dispatch"]["completed_stage_ids"]
     assert result["result"]["pipeline_dispatch"]["awaiting_owner_stage_ids"] == ["owner_review"]
     assert "render" in result["result"]["pipeline_dispatch"]["deferred_stage_ids"]
     assert isinstance(result["result"]["pipeline_dispatch"]["deferred_worker_roles"], list)
