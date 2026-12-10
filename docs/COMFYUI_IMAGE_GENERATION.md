@@ -42,6 +42,41 @@ SINTU reports the provider so these outputs are not confused. Paid APIs remain
 disabled by default and are not required for the local ComfyUI path.
 
 
+## Optional native stable-diffusion.cpp backend
+
+SINTU can also use an owner-installed `sd-cli` executable as a second local
+SD 1.x image backend when ComfyUI is not ready. This path avoids PyTorch and
+ComfyUI's Python runtime, but it is experimental on Android/Termux until a
+real image has been generated and inspected on the target phone.
+
+Build stable-diffusion.cpp for the target Android/Termux environment using its
+official upstream build guide, then configure:
+
+```bash
+export SINTU_SD_CPP_BIN="$HOME/stable-diffusion.cpp/build/bin/sd-cli"
+export SINTU_SD_CPP_MODEL="$HOME/ComfyUI/models/checkpoints/v1-5-pruned-emaonly-fp16.safetensors"
+export SINTU_SD_CPP_MIN_AVAILABLE_MB=2048
+export SINTU_IMAGE_GENERATION_MODE=ai
+```
+
+The adapter invokes the binary without a shell, uses the CPU backend, Q4_0
+weight conversion, Flash Attention and VAE tiling, and limits the inference
+base image to at most 512 pixels on its longest edge before resizing to the
+requested canvas. Optional TAESD may be configured with
+`SINTU_SD_CPP_TAESD=/path/to/diffusion_pytorch_model.safetensors`. The memory safety floor is **2048 MiB of `MemAvailable` and cannot be lowered
+through environment settings**; the setting may only raise it. If the kernel
+memory reading is missing or below the floor, SINTU refuses to start inference.
+This gate is a safety floor, not a guarantee that the model will fit or finish.
+
+This backend is not installed automatically and does not download model
+weights. The existing ComfyUI path remains preferred when it is healthy.
+The Production Factory documentary route still has its ComfyUI-specific
+readiness gate; the native sd.cpp path currently serves the image-generation
+API and strict offline storyboard acceptance only. Do not mark phone AI-image
+acceptance as passed until the strict 15-scene run completes with
+`stable-diffusion.cpp (local AI)` provenance and the actual output images have
+been reviewed.
+
 ## Strict documentary media acceptance
 
 The normal offline E2E can use explicitly labelled local fallbacks so CI remains
@@ -52,10 +87,10 @@ After configuring ComfyUI and a Piper Hindi voice model, run:
 python scripts/live_e2e.py --offline-video --require-ai-images --require-piper-voice
 ```
 
-This strict mode fails unless **all 15 scene images** report the
-`ComfyUI (local AI)` provider and the narration engine reports `Piper TTS`.
-It rejects procedural illustrations, Wikimedia photographs, and eSpeak as
-substitutes for those two acceptance requirements. The JSON result records
+This strict mode fails unless **all 15 scene images** report either
+`ComfyUI (local AI)` or `stable-diffusion.cpp (local AI)`, and the narration
+engine reports `Piper TTS`. It rejects procedural illustrations, Wikimedia
+photographs, and eSpeak as substitutes for those two acceptance requirements. The JSON result records
 per-scene providers and the selected voice engine. The command renders a
 local test video; it does not publish or upload anything.
 
@@ -92,3 +127,22 @@ The default SINTU configuration includes `workflows/comfyui/sd15_image_api.json`
 The bundled default supports prompt, negative prompt, portrait/landscape/square dimensions, random seed, KSampler inference and local SaveImage output. Model weights are deliberately not included because of size and model-specific licensing. A real inference still requires ComfyUI and a compatible checkpoint to be installed and running.
 
 For the bundled workflow, keep `COMFYUI_IMAGE_WORKFLOW_PATH=` blank and set `COMFYUI_IMAGE_CHECKPOINT=` blank for auto-selection, or use the exact model filename. Set `SINTU_IMAGE_GENERATION_MODE=ai` to require generative AI and reject procedural fallback. Diagnostics expose the selected checkpoint and fail closed when no checkpoint is installed.
+
+
+## Reference-image workflow contract
+
+The local ComfyUI client can upload a bounded PNG, JPEG or WebP reference image
+to ComfyUI's input area and replace the `__SINTU_REFERENCE_IMAGE__` placeholder
+in an API-format image workflow. A reference request is rejected before upload
+unless the selected workflow explicitly declares that placeholder. Uploads are
+limited to 15 MiB and the returned ComfyUI identifier is validated before it
+is inserted into the workflow.
+
+This is an integration primitive, not a claim of character consistency by
+itself. The owner-configured workflow must connect the loaded reference to a
+real conditioning path (for example, a compatible IP-Adapter or other
+reference-conditioning graph), with its model files and custom nodes installed.
+A workflow that merely loads an image but does not condition generation will
+not preserve identity. Validate identity across a multi-scene test set before
+marking character consistency as accepted. The default text-to-image workflow
+does not automatically gain IP-Adapter behavior from this placeholder.
