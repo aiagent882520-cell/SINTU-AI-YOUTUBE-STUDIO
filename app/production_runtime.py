@@ -1343,9 +1343,19 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     },
                     "external_side_effects": False,
                 }
+            elif stage_id == "generation":
+                approved_artifacts = _approved_structured_handoffs(current_run.get("pipeline_stages", []))
+                storyboard = approved_artifacts.get("storyboard")
+                if storyboard is None:
+                    raise ValueError("AI scene generation is blocked until a completed, validated storyboard exists.")
+                evidence_payload = _execute_ai_storyboard_images(
+                    storyboard, selected.get("aspect_ratio", "")
+                )
+                evidence_payload["stage_id"] = "generation"
+                evidence_payload["storyboard_shot_count"] = storyboard.get("shot_count")
+                evidence_payload["external_side_effects"] = False
             elif stage_id == "quality":
-                reviewer_evidence = []
-                for reviewer, report in review_results.items():
+                reviewer_evidence = []                for reviewer, report in review_results.items():
                     if report.get("decision") != "PASS" or not report.get("raw_output"):
                         raise ValueError("Quality stage cannot complete without every passing reviewer report.")
                     reviewer_evidence.append({
