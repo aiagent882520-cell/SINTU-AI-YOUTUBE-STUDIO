@@ -122,9 +122,12 @@ def _execute_ai_storyboard_images(storyboard: dict[str, Any], aspect_ratio: str)
     shots = storyboard.get("shots") if isinstance(storyboard, dict) else None
     if not isinstance(shots, list) or not 6 <= len(shots) <= 12:
         raise ValueError("AI scene generation requires a validated 6-to-12-shot storyboard.")
-    if not isinstance(aspect_ratio, str) or not re.fullmatch(r"\s*\d+(?:\.\d+)?\s*:\s*\d+(?:\.\d+)?\s*", aspect_ratio):
-        raise ValueError("Production format aspect ratio is invalid.")
-    width_ratio, height_ratio = (float(value.strip()) for value in aspect_ratio.split(":"))
+    ratio_match = re.search(r"(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)", aspect_ratio) if isinstance(aspect_ratio, str) else None
+    if not ratio_match:
+        raise ValueError("Production format aspect ratio is invalid or unsupported.")
+    width_ratio, height_ratio = float(ratio_match.group(1)), float(ratio_match.group(2))
+    if width_ratio <= 0 or height_ratio <= 0:
+        raise ValueError("Production format aspect ratio must be positive.")
     aspect = "portrait" if width_ratio < height_ratio else "landscape" if width_ratio > height_ratio else "square"
     from .image_generator import generate_image
     generated = []
