@@ -7,6 +7,7 @@ MemAvailable threshold. Passing the gate is not a guarantee that inference fits.
 from __future__ import annotations
 
 import os
+import platform
 import runpy
 import sys
 from pathlib import Path
@@ -39,6 +40,25 @@ def _install_termux_tokenizers_compat() -> None:
                 "Termux tokenizers extension is missing required module: " + name
             )
         sys.modules[f"tokenizers.{name}"] = module
+
+
+
+def enable_experimental_cpu_fp16(model_management, machine: str | None = None) -> bool:
+    """Opt in to CPU FP16 policy only on ARM64; this is experimental inference."""
+    if os.environ.get("SINTU_TERMUX_EXPERIMENTAL_CPU_FP16") != "1":
+        return False
+    architecture = (machine or platform.machine()).lower()
+    if architecture not in {"aarch64", "arm64"}:
+        raise RuntimeError("Experimental CPU FP16 is restricted to ARM64 Termux devices.")
+    original = model_management.should_use_fp16
+
+    def should_use_fp16(device=None, *args, **kwargs):
+        if device is not None and model_management.is_device_cpu(device):
+            return True
+        return original(device, *args, **kwargs)
+
+    model_management.should_use_fp16 = should_use_fp16
+    return True
 
 
 def main() -> int:
@@ -88,11 +108,27 @@ def main() -> int:
         "--listen", listen,
         "--port", str(port),
     ]
-    print(
-        "Starting ComfyUI in CPU mode. FP16 flags do not guarantee FP16 CPU compute; "
-        "ComfyUI may still cast operations to FP32.",
-        flush=True,
-    )
+    experimental_fp16 = os.environ.get("SINTU_TERMUX_EXPERIMENTAL_CPU_FP16") == "1"
+    if experimental_fp16:
+        try:
+            import comfy.model_management as model_management
+            enable_experimental_cpu_fp16(model_management)
+        except Exception as exc:
+            raise SystemExit(
+                "BLOCKED: experimental ARM64 CPU FP16 policy could not be installed ("
+                + type(exc).__name__ + ")."
+            ) from None
+        print(
+            "WARNING: EXPERIMENTAL CPU FP16 ENABLED. Full SD1.5 UNet/VAE output, "
+            "stability and memory use are NOT validated. FP32 VAE remains selected.",
+            flush=True,
+        )
+    else:
+        print(
+            "Starting ComfyUI in CPU mode. FP16 flags do not guarantee FP16 CPU compute; "
+            "ComfyUI may still cast operations to FP32.",
+            flush=True,
+        )
     runpy.run_path(str(comfy_root / "main.py"), run_name="__main__")
     return 0
 
