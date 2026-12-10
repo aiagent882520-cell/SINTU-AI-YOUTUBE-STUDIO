@@ -1187,3 +1187,20 @@ def test_structured_handoff_rejects_malformed_evidence():
          "evidence": json.dumps({"structured_artifact": {"kind": "structured_character_bible", "fields": []}})},
     ]
     assert _approved_structured_handoffs(stages) == {}
+
+
+
+def test_structured_artifact_collection_exposes_only_completed_validated_artifacts():
+    storyboard = {"kind": "structured_storyboard", "shot_count": 6, "shots": ["shot"] * 6}
+    character_bible = {"kind": "structured_character_bible", "field_count": 5, "fields": ["field"] * 5}
+    stages = [
+        {"stage_id": "storyboard", "status": "completed", "evidence": json.dumps({"structured_artifact": storyboard})},
+        {"stage_id": "character_bible", "status": "completed", "evidence": json.dumps({"structured_artifact": character_bible})},
+        {"stage_id": "script", "status": "completed", "evidence": json.dumps({"kind": "approved_specialist_stage"})},
+        {"stage_id": "storyboard", "status": "running", "evidence": json.dumps({"structured_artifact": storyboard})},
+        {"stage_id": "character_bible", "status": "completed", "evidence": "invalid-json"},
+    ]
+    assert _collect_structured_artifacts(stages) == {
+        "storyboard": storyboard,
+        "character_bible": character_bible,
+    }
