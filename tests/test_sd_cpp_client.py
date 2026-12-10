@@ -85,3 +85,12 @@ def test_sd_cpp_generation_never_spawns_when_memory_gate_fails(tmp_path, monkeyp
     monkeypatch.setattr(sd_cpp_client.subprocess, "run", forbidden_run)
     with pytest.raises(sd_cpp_client.SDCppUnavailable, match="2048 MiB"):
         sd_cpp_client.generate_image_bytes("A fort", 512, 512)
+
+
+def test_sd_cpp_memory_safety_floor_cannot_be_lowered_by_environment(tmp_path, monkeypatch):
+    _ready_paths(tmp_path, monkeypatch)
+    monkeypatch.setenv("SINTU_SD_CPP_MIN_AVAILABLE_MB", "512")
+    monkeypatch.setattr(sd_cpp_client, "available_memory_mb", lambda: 1536)
+    status = sd_cpp_client.sd_cpp_status()
+    assert status["minimum_available_mb"] == 2048
+    assert status["available"] is False
