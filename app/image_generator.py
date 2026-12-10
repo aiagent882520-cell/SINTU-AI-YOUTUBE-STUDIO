@@ -180,10 +180,6 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
         raw = _generate_with_comfy()
         provider = "ComfyUI (local AI)"
         notice = "Locally generated AI image. Review model license and likeness rights before publishing."
-    elif generation_mode == "auto" and sd_cpp_ready:
-        raw = _generate_with_sd_cpp()
-        provider = "stable-diffusion.cpp (local AI)"
-        notice = "Locally generated SD 1.x AI image using a quantized low-resolution pass. Review detail quality and model license before publishing."
     elif (generation_mode == "wikimedia" or (generation_mode == "auto" and kind == "scene" and os.getenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", "procedural").strip().lower() == "wikimedia")):
         try:
             raw, provenance = fetch_documentary_image(prompt)
@@ -193,6 +189,10 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
             raise ImageUnavailable(str(exc)) from None
         except (ValueError, OSError) as exc:
             raise ImageGenerationFailed(str(exc)) from None
+    elif generation_mode == "auto" and sd_cpp_ready:
+        raw = _generate_with_sd_cpp()
+        provider = "stable-diffusion.cpp (local AI)"
+        notice = "Locally generated SD 1.x AI image using a quantized low-resolution pass. Review detail quality and model license before publishing."
     elif status["local_available"] and generation_mode in {"auto", "procedural"}:
         try:
             raw = generate_procedural_scene_bytes(clean_prompt, width, height)
