@@ -206,11 +206,11 @@ def image_workflow_status():
 def video_workflow_status():
     return _engine_status("COMFYUI_VIDEO_WORKFLOW_PATH")
 
-def _replace_placeholders(value, prompt, negative, width, height, seed, checkpoint=None):
+def _replace_placeholders(value, prompt, negative, width, height, seed, checkpoint=None, reference_image=None):
     if isinstance(value, dict):
-        return {key: _replace_placeholders(item, prompt, negative, width, height, seed, checkpoint) for key, item in value.items()}
+        return {key: _replace_placeholders(item, prompt, negative, width, height, seed, checkpoint, reference_image) for key, item in value.items()}
     if isinstance(value, list):
-        return [_replace_placeholders(item, prompt, negative, width, height, seed, checkpoint) for item in value]
+        return [_replace_placeholders(item, prompt, negative, width, height, seed, checkpoint, reference_image) for item in value]
     if value == "__SINTU_PROMPT__":
         return prompt
     if value == "__SINTU_NEGATIVE__":
@@ -223,6 +223,8 @@ def _replace_placeholders(value, prompt, negative, width, height, seed, checkpoi
         return seed
     if value == "__SINTU_CHECKPOINT__":
         return checkpoint or os.getenv("COMFYUI_IMAGE_CHECKPOINT", "")
+    if value == "__SINTU_REFERENCE_IMAGE__":
+        return reference_image or ""
     return value
 
 def _request(url, data=None, timeout=30):
@@ -231,6 +233,58 @@ def _request(url, data=None, timeout=30):
         method="POST" if data is not None else "GET")
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
+
+_MAX_REFERENCE_IMAGE_BYTES = 15 * 1024 * 1024
+
+
+def _reference_image_content_type(payload: bytes) -> str:
+    """Accept only common raster formats before uploading a reference to local ComfyUI."""
+    if not isinstance(payload, bytes) or not payload or len(payload) > _MAX_REFERENCE_IMAGE_BYTES:
+        raise ComfyUIUnavailable("Reference image must be non-empty and no larger than 15 MiB.")
+    if payload.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if payload.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if payload.startswith((b"RIFF",)) and payload[8:12] == b"WEBP":
+        return "image/webp"
+    raise ComfyUIUnavailable("Reference image must be PNG, JPEG or WebP.")
+
+
+def _upload_reference_image(base_url: str, payload: bytes) -> str:
+    """Upload a bounded reference image to ComfyUI's private input area."""
+    content_type = _reference_image_content_type(payload)
+    extension = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}[content_type]
+    boundary = "----SINTU" + secrets.token_hex(16)
+    fields = (
+        ("type", b"input"),
+        ("overwrite", b"false"),
+    )
+    chunks = []
+    for name, value in fields:
+        chunks.extend((f"--{boundary}\r\n".encode(), f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode(), value, b"\r\n"))
+    chunks.extend((
+        f"--{boundary}\r\n".encode(),
+        f'Content-Disposition: form-data; name="image"; filename="sintu-reference.{extension}"\r\n'.encode(),
+        f"Content-Type: {content_type}\r\n\r\n".encode(),
+        payload,
+        b"\r\n",
+        f"--{boundary}--\r\n".encode(),
+    ))
+    request = urllib.request.Request(
+        base_url + "/upload/image",
+        data=b"".join(chunks),
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            result = json.loads(response.read())
+    except Exception as exc:
+        raise ComfyUIUnavailable("ComfyUI reference image upload failed (" + type(exc).__name__ + ").") from None
+    name = result.get("name") if isinstance(result, dict) else None
+    if not isinstance(name, str) or not name.strip() or len(name) > 512 or name.startswith("/") or ".." in name.replace(chr(92), "/").split("/"):
+        raise ComfyUIUnavailable("ComfyUI returned an invalid reference image identifier.")
+    return name
 
 _MAX_IMAGE_OUTPUT_BYTES = 25 * 1024 * 1024
 _MAX_VIDEO_OUTPUT_BYTES = 256 * 1024 * 1024
@@ -272,18 +326,27 @@ def _validate_generation_request(prompt, width, height, timeout_seconds, *, fram
             raise ComfyUIUnavailable("Video FPS must be an integer from 1 to 60.")
 
 
-def generate_image_bytes(prompt, width, height, timeout_seconds=240):
+def generate_image_bytes(prompt, width, height, timeout_seconds=240, *, reference_image=None):
     _validate_generation_request(prompt, width, height, timeout_seconds)
     status = image_workflow_status()
     if not status["available"]:
         raise ComfyUIUnavailable("Free ComfyUI image workflow is not configured. Set COMFYUI_IMAGE_WORKFLOW_PATH to an API-format workflow JSON.")
-    workflow, valid, reason = _load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+    required = ("__SINTU_PROMPT__", "__SINTU_WIDTH__", "__SINTU_HEIGHT__")
+    if reference_image is not None:
+        required += ("__SINTU_REFERENCE_IMAGE__",)
+    workflow, valid, reason = _load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH", required)
     if not valid:
         raise ComfyUIUnavailable(reason or "ComfyUI image workflow is invalid.")
+    base = status["base_url"]
+    reference_name = None
+    if reference_image is not None:
+        # Refuse before upload unless the configured workflow explicitly consumes the
+        # reference placeholder; silently ignoring a user's reference would be unsafe.
+        reference_name = _upload_reference_image(base, reference_image)
     workflow = _replace_placeholders(workflow, prompt,
         "text, watermark, low quality, distorted, malformed, extra limbs",
-        width, height, secrets.randbelow(2**31 - 1), status.get("selected_checkpoint"))
-    base = status["base_url"]
+        width, height, secrets.randbelow(2**31 - 1), status.get("selected_checkpoint"),
+        reference_name)
     try:
         submitted = json.loads(_request(base + "/prompt", json.dumps({"prompt": workflow, "client_id": secrets.token_hex(12)}).encode(), 30))
         prompt_id = submitted.get("prompt_id")
