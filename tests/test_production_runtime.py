@@ -1254,3 +1254,18 @@ def test_ai_storyboard_executor_does_not_accept_non_comfy_provider(monkeypatch):
     )
     with pytest.raises(RuntimeError, match="verified local AI"):
         _execute_ai_storyboard_images({"shots": ["shot"] * 6}, "16:9")
+
+
+@pytest.mark.parametrize("stage_id", ["audio", "editing", "localization", "branding"])
+def test_text_only_specialist_output_cannot_complete_media_stage(stage_id):
+    import app.production_runtime as runtime
+
+    with pytest.raises(RuntimeError, match="no verified media executor"):
+        runtime._require_stage_executor(stage_id)
+
+
+def test_existing_text_planning_stages_are_not_blocked_by_media_executor_guard():
+    import app.production_runtime as runtime
+
+    for stage_id in ("research", "fact_check", "strategy", "script", "storyboard", "character_bible"):
+        runtime._require_stage_executor(stage_id)
