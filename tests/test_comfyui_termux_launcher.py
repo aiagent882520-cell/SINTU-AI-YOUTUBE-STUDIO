@@ -82,3 +82,37 @@ def test_launcher_uses_cpu_fp16_weights_fp32_vae_and_local_bind(tmp_path, monkey
         "--disable-auto-launch", "--disable-all-custom-nodes",
         "--listen", "127.0.0.1", "--port", "8190",
     ]
+
+
+def test_experimental_cpu_fp16_is_explicit_arm64_only(monkeypatch):
+    class FakeModelManagement:
+        def __init__(self):
+            self.calls = []
+            self.should_use_fp16 = self.original
+
+        def original(self, device=None, *args, **kwargs):
+            self.calls.append(device)
+            return False
+
+        @staticmethod
+        def is_device_cpu(device):
+            return device == "cpu"
+
+    mm = FakeModelManagement()
+    monkeypatch.delenv("SINTU_TERMUX_EXPERIMENTAL_CPU_FP16", raising=False)
+    assert MODULE.enable_experimental_cpu_fp16(mm, machine="aarch64") is False
+    assert mm.should_use_fp16("cpu") is False
+
+    monkeypatch.setenv("SINTU_TERMUX_EXPERIMENTAL_CPU_FP16", "1")
+    assert MODULE.enable_experimental_cpu_fp16(mm, machine="aarch64") is True
+    assert mm.should_use_fp16("cpu") is True
+    assert mm.should_use_fp16("accelerator") is False
+
+
+def test_experimental_cpu_fp16_rejects_non_arm64(monkeypatch):
+    class FakeModelManagement:
+        should_use_fp16 = lambda self, device=None, *args, **kwargs: False
+
+    monkeypatch.setenv("SINTU_TERMUX_EXPERIMENTAL_CPU_FP16", "1")
+    with pytest.raises(RuntimeError, match="restricted to ARM64"):
+        MODULE.enable_experimental_cpu_fp16(FakeModelManagement(), machine="x86_64")
