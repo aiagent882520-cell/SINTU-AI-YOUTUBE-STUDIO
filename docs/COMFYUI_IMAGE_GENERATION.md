@@ -146,3 +146,11 @@ A workflow that merely loads an image but does not condition generation will
 not preserve identity. Validate identity across a multi-scene test set before
 marking character consistency as accepted. The default text-to-image workflow
 does not automatically gain IP-Adapter behavior from this placeholder.
+
+The image-generation API accepts an optional `reference_image_id` that must
+identify an existing SINTU-generated image in the private local image library.
+The API rejects malformed IDs, missing assets, symlinks, oversized files, and
+reference requests when local ComfyUI is not ready; it never silently falls back
+to procedural art for a reference-conditioned request. The image provenance
+sidecar records the source image ID and that the reference placeholder was
+submitted. This records the handoff, not a perceptual identity score.
