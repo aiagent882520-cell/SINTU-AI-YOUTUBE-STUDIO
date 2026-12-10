@@ -1336,6 +1336,24 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     "stage_id": stage_id,
                     "roles": role_evidence,
                 }
+                if stage_id in {"storyboard", "character_bible"}:
+                    artifact_role = next(
+                        (item["role"] for item in reversed(role_evidence) if item.get("role")),
+                        None,
+                    )
+                    artifact_step = next(
+                        (item for item in reversed(current_steps)
+                         if item.get("role") == artifact_role
+                         and item.get("step_type") == "builder"
+                         and item.get("status") == "completed"
+                         and isinstance(item.get("output_text"), str)),
+                        None,
+                    )
+                    if artifact_step is None:
+                        raise ValueError(f"Stage {stage_id} has no approved builder output for its structured artifact.")
+                    evidence_payload["structured_artifact"] = _structured_stage_artifact(
+                        stage_id, artifact_step["output_text"]
+                    )
             transition_pipeline_stage(
                 run_id, stage_id, "completed", owner_username=owner_username or "local",
                 worker_token=worker_token,
@@ -1398,6 +1416,13 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     "You are a senior management agent. Review completed specialist deliverables and earlier management reports; identify missing hand-offs, contradictions, risks and release blockers. Do not claim media was rendered or uploaded.\n"
                     "Current production evidence: " + json.dumps({**deliverables, **management_reports}, ensure_ascii=False) + "\n"
                     if role in SENIOR_MANAGER_NAMES else ""
+                )
+                + (
+                    "Include a section headed exactly CHARACTER BIBLE with 5 to 12 numbered fields covering "
+                    "identity, appearance, voice, wardrobe and continuity. Use concrete reusable descriptions; "
+                    "do not infer a real person identity or clone a voice without consent.\\n"
+                    if any(term in role.casefold() for term in ("character designer", "character artist", "character consistency"))
+                    else ""
                 )
                 + (
                     "Include a section headed exactly SCENE PROMPTS, then provide 6 to 12 numbered lines "
