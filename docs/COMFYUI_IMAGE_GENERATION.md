@@ -118,3 +118,20 @@ policy may cast FP16 weights to FP32 for computation. Passing the memory gate
 does not prove that the checkpoint will load or that an image can be rendered.
 A successful image-generation acceptance still requires a real output file
 and SINTU provenance record on the target Android device.
+
+
+## Experimental ARM64 CPU FP16 mode
+
+The Termux launcher has an opt-in diagnostic path:
+
+```bash
+SINTU_TERMUX_EXPERIMENTAL_CPU_FP16=1 python scripts/start_comfyui_termux.py
+```
+
+It patches only ComfyUI's CPU `should_use_fp16` policy after importing
+`comfy.model_management`, and only on ARM64. The default remains unchanged.
+This is an experimental attempt to avoid the CPU policy's FP32 UNet cast; it
+is **not** proof that full SD1.5 inference fits, is numerically stable, or
+produces a valid image. Keep the FP32 VAE. Do not lower the launcher's memory
+gate to force startup. Acceptance still requires a real saved SD1.5 image,
+valid image decoding, and recorded ComfyUI/checkpoint provenance on the phone.
