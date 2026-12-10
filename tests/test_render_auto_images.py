@@ -22,7 +22,7 @@ def test_render_api_can_generate_scene_images_automatically(tmp_path, monkeypatc
     monkeypatch.setattr(main, "IMAGE_DIR", image_dir)
     generated = []
 
-    def fake_generate_image(prompt, kind, aspect):
+    def fake_generate_image(prompt, kind, aspect, generation_mode_override=None):
         image_id = f"{len(generated) + 1:032x}"
         (image_dir / f"{image_id}.jpg").write_bytes(b"test-image")
         item = {"image_id": image_id, "provider": "SINTU Procedural Art (offline)",

@@ -112,7 +112,7 @@ def image_status():
     }
 
 
-def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -> dict:
+def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait", reference_image_bytes: bytes | None = None, generation_mode_override: str | None = None) -> dict:
     status = image_status()
     if kind not in {"scene", "thumbnail"}:
         raise ValueError("Image kind must be scene or thumbnail.")
@@ -121,7 +121,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     prompt = prompt.strip()
     if not prompt or len(prompt) > 3000:
         raise ValueError("Image prompt must contain 1 to 3000 characters.")
-    generation_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE", "auto").strip().lower()
+    generation_mode = (generation_mode_override or os.getenv("SINTU_IMAGE_GENERATION_MODE", "ai")).strip().lower()
     if generation_mode not in {"auto", "ai", "procedural", "wikimedia"}:
         raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")
     size = {"portrait": "1024x1536", "landscape": "1536x1024", "square": "1024x1024"}[aspect]
@@ -131,19 +131,23 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     if kind == "thumbnail" and aspect != "landscape":
         raise ValueError("YouTube thumbnails must use landscape aspect ratio.")
     width, height = {"portrait": (768, 1360), "landscape": (1360, 768), "square": (1024, 1024)}[aspect]
+    if reference_image_bytes is not None and not isinstance(reference_image_bytes, bytes):
+        raise ValueError("Reference image must be provided as validated bytes.")
+    if reference_image_bytes is not None and not status.get("comfyui_available", False):
+        raise ImageUnavailable("Reference-conditioned generation requires a ready local ComfyUI workflow; no fallback is permitted.")
     if generation_mode == "ai" and not status.get("comfyui_available", False):
-        reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure and start the local ComfyUI SDXL workflow."
+        reason = (status.get("local_diagnostics") or {}).get("reason") or "Configure and start ComfyUI with a compatible checkpoint for the selected workflow."
         raise ImageUnavailable("AI-only mode is enabled but ComfyUI is not ready: " + reason)
     if generation_mode == "ai" and status.get("comfyui_available", False):
         try:
-            raw = generate_image_bytes(clean_prompt, width, height)
+            raw = (generate_image_bytes(clean_prompt, width, height) if reference_image_bytes is None else generate_image_bytes(clean_prompt, width, height, reference_image_bytes=reference_image_bytes))
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
             raise ImageUnavailable(str(exc)) from None
     elif status.get("comfyui_available", False):
         try:
-            raw = generate_image_bytes(clean_prompt, width, height)
+            raw = (generate_image_bytes(clean_prompt, width, height) if reference_image_bytes is None else generate_image_bytes(clean_prompt, width, height, reference_image_bytes=reference_image_bytes))
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
@@ -166,7 +170,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
             raise ImageGenerationFailed(str(exc)) from None
     else:
         if generation_mode == "ai":
-            raise ImageUnavailable("Local generative AI is not ready. Start ComfyUI and configure its SDXL checkpoint; procedural fallback is disabled in AI-only mode.")
+            raise ImageUnavailable("Local generative AI is not ready. Start ComfyUI and install a compatible checkpoint for the configured workflow; procedural fallback is disabled in AI-only mode.")
         if not status["enabled_by_admin"]:
             raise ImageUnavailable("Free image generation is unavailable and paid generation remains locked.")
         if not status["provider_configured"] or not status["access_token_configured"]:

@@ -713,6 +713,13 @@ class ImageInput(BaseModel):
     prompt: str = Field(min_length=1, max_length=3000)
     kind: str = Field(default="scene", max_length=20)
     aspect: str = Field(default="portrait", max_length=20)
+    engine: str = Field(default="ai", pattern=r"^(ai|illustration)$")
+    reference_image_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+class CharacterSceneBatchInput(BaseModel):
+    reference_image_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    scenes: list[str] = Field(min_length=1, max_length=6)
+    aspect: str = Field(default="portrait", pattern=r"^(portrait|landscape|square)$")
 
 class VoiceInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
@@ -4956,6 +4963,7 @@ def render_video(payload: RenderInput):
                 generated = generate_image(
                     "Cinematic, detailed, text-free visual for scene " + str(index) + ": " + scene,
                     kind="scene", aspect=aspect,
+                    generation_mode_override="ai",
                 )
                 generated_scene_images.append(generated)
                 image_paths.append(IMAGE_DIR / (generated["image_id"] + ".jpg"))
@@ -5252,10 +5260,22 @@ def image_capabilities():
 
 
 @app.post("/api/images")
-def create_image(payload: ImageInput, media_token: str = Header(default="", alias="X-Media-Token")):
+def create_image(payload: ImageInput, request: Request, media_token: str = Header(default="", alias="X-Media-Token")):
     if not production_actions_allowed():
         raise HTTPException(status_code=503, detail="Production is paused by the SINTU safety gate.")
     import hmac, os
+    reference_image_bytes = None
+    if payload.reference_image_id:
+        user = getattr(request.state, "user", None) or {}
+        if not user.get("is_owner"):
+            raise HTTPException(status_code=403, detail="Only the Owner can use a saved image as a character reference.")
+        reference_path = IMAGE_DIR / (payload.reference_image_id + ".jpg")
+        _reject_symlinked_media(reference_path, "Reference image")
+        if not reference_path.is_file():
+            raise HTTPException(status_code=404, detail="Reference image not found.")
+        if reference_path.stat().st_size > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Reference image exceeds the 10 MB limit.")
+        reference_image_bytes = reference_path.read_bytes()
     status = image_status()
     if (not status.get("local_available")
             and status.get("enabled_by_admin")
@@ -5264,13 +5284,123 @@ def create_image(payload: ImageInput, media_token: str = Header(default="", alia
         if not expected or not hmac.compare_digest(media_token, expected):
             raise HTTPException(status_code=403, detail="Valid media access token required for the optional paid image provider.")
     try:
-        return generate_image(payload.prompt, payload.kind, payload.aspect)
+        return generate_image(
+            payload.prompt, payload.kind, payload.aspect,
+            reference_image_bytes=reference_image_bytes,
+            generation_mode_override="ai" if reference_image_bytes is not None else ("ai" if payload.engine == "ai" else "procedural"),
+        )
     except ImageUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except ImageGenerationFailed as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/images/reference", status_code=201)
+async def upload_character_reference(request: Request):
+    """Owner-only bounded JPEG upload for a reusable character reference."""
+    user = getattr(request.state, "user", None) or {}
+    if not user.get("is_owner"):
+        raise HTTPException(status_code=403, detail="Only the Owner can upload character reference images.")
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "image/jpeg":
+        raise HTTPException(status_code=415, detail="Character reference upload currently accepts JPEG only.")
+    max_bytes = 10 * 1024 * 1024
+    declared = request.headers.get("content-length")
+    if declared:
+        try:
+            declared_size = int(declared)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid upload size.") from None
+        if declared_size <= 0:
+            raise HTTPException(status_code=400, detail="Empty reference image.")
+        if declared_size > max_bytes:
+            raise HTTPException(status_code=413, detail="Reference image exceeds the 10 MB limit.")
+    import secrets
+    IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    image_id = secrets.token_hex(16)
+    temporary = IMAGE_DIR / (image_id + ".upload")
+    final_path = IMAGE_DIR / (image_id + ".jpg")
+    total = 0
+    prefix = b""
+    suffix = b""
+    try:
+        with temporary.open("xb") as output:
+            async for chunk in request.stream():
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    raise HTTPException(status_code=413, detail="Reference image exceeds the 10 MB limit.")
+                if len(prefix) < 3:
+                    prefix = (prefix + chunk)[:3]
+                suffix = (suffix + chunk)[-2:]
+                output.write(chunk)
+        if total < 4 or prefix != b"\xff\xd8\xff" or suffix != b"\xff\xd9":
+            raise HTTPException(status_code=400, detail="Uploaded file is not a complete JPEG image.")
+        try:
+            from PIL import Image
+            with Image.open(temporary) as decoded:
+                if decoded.format != "JPEG" or decoded.width * decoded.height > 40_000_000:
+                    raise HTTPException(status_code=400, detail="Reference JPEG dimensions or format are not supported.")
+                decoded.verify()
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(status_code=400, detail="Reference upload is not a decodable JPEG image.") from None
+        temporary.replace(final_path)
+        return {"image_id": image_id, "content_type": "image/jpeg", "size_bytes": total}
+    except HTTPException:
+        raise
+    except OSError:
+        raise HTTPException(status_code=500, detail="Reference image could not be saved.") from None
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+@app.post("/api/images/character-scenes", status_code=201)
+def generate_character_scene_batch(payload: CharacterSceneBatchInput, request: Request):
+    """Generate up to six sequential scene frames using one Owner-approved reference."""
+    user = getattr(request.state, "user", None) or {}
+    if not user.get("is_owner"):
+        raise HTTPException(status_code=403, detail="Only the Owner can generate character reference batches.")
+    if not production_actions_allowed():
+        raise HTTPException(status_code=503, detail="Production is paused by the SINTU safety gate.")
+    if any(not isinstance(scene, str) or not scene.strip() or len(scene) > 3000 for scene in payload.scenes):
+        raise HTTPException(status_code=400, detail="Each scene prompt must contain 1 to 3000 characters.")
+    reference_path = IMAGE_DIR / (payload.reference_image_id + ".jpg")
+    _reject_symlinked_media(reference_path, "Reference image")
+    if not reference_path.is_file():
+        raise HTTPException(status_code=404, detail="Reference image not found.")
+    if reference_path.stat().st_size > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Reference image exceeds the 10 MB limit.")
+    reference_image_bytes = reference_path.read_bytes()
+    status = image_status()
+    if not status.get("comfyui_available"):
+        raise HTTPException(status_code=503, detail="Multi-scene character generation requires a ready local ComfyUI workflow; no fallback is permitted.")
+    results = []
+    try:
+        for index, scene_prompt in enumerate(payload.scenes, start=1):
+            image = generate_image(
+                scene_prompt, "scene", payload.aspect,
+                reference_image_bytes=reference_image_bytes,
+                generation_mode_override="ai",
+            )
+            results.append({"scene_index": index, **image})
+    except ImageUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"Scene {len(results) + 1} failed: {exc}")
+    except ImageGenerationFailed as exc:
+        raise HTTPException(status_code=502, detail=f"Scene {len(results) + 1} failed: {exc}")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {
+        "provider": "ComfyUI (local AI)",
+        "reference_image_id": payload.reference_image_id,
+        "scene_count": len(results),
+        "results": results,
+        "identity_consistency": "reference_conditioning_requested_not_visually_verified",
+    }
 
 
 @app.get("/api/images/{image_id}")
@@ -5980,7 +6110,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             for scene_number, prompt in enumerate(scene_prompts, start=1):
                 width, height = (int(value) for value in resolution.split("x"))
                 aspect = "portrait" if height > width else ("square" if height == width else "landscape")
-                image_result = generate_image(prompt, "scene", aspect)
+                image_result = generate_image(prompt, "scene", aspect, generation_mode_override="ai" if is_documentary else None)
                 provider = str(image_result.get("provider", "")).strip()
                 if is_documentary and provider != "ComfyUI (local AI)":
                     raise RenderFailed(

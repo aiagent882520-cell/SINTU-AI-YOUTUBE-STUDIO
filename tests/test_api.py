@@ -502,26 +502,28 @@ def test_voiceover_requires_media_access_token(tmp_path, monkeypatch):
     assert allowed.json()["format"] == "MP3"
 
 
-def test_offline_procedural_image_generation_is_available_by_default(tmp_path, monkeypatch):
+def test_offline_procedural_image_generation_requires_explicit_mode(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     monkeypatch.delenv("ENABLE_PAID_MEDIA_GENERATION", raising=False)
     capabilities = client.get("/api/images/capabilities").json()
     assert capabilities["available"] is True
     assert capabilities["procedural_fallback_available"] is True
     assert capabilities["comfyui_available"] is False
-    response = client.post("/api/images", json={"prompt": "A cinematic mountain", "kind": "scene", "aspect": "portrait"})
+    response = client.post("/api/images", json={"prompt": "A cinematic mountain", "kind": "scene", "aspect": "portrait", "engine": "illustration"})
     assert response.status_code == 200
     assert response.json()["provider"] == "SINTU Procedural Art (offline)"
 
 
 def test_offline_image_fallback_does_not_require_paid_access_token(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "procedural")
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("MEDIA_GENERATION_TOKEN", "expected-token")
-    response = client.post("/api/images", json={"prompt": "A cinematic mountain"})
+    response = client.post("/api/images", json={"prompt": "A cinematic mountain", "engine": "illustration"})
     assert response.status_code == 200
     assert response.json()["provider"] == "SINTU Procedural Art (offline)"
 
@@ -531,7 +533,7 @@ def test_image_generation_endpoint_contract(tmp_path, monkeypatch):
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("MEDIA_GENERATION_TOKEN", "expected-token")
-    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect: {
+    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect, **kwargs: {
         "image_id": "b" * 32, "url": "/api/images/" + "b" * 32,
         "kind": kind, "aspect": aspect, "width": 1536, "height": 1024,
         "format": "JPEG", "size_bytes": 1234, "model": "test-image-model"
@@ -879,7 +881,7 @@ def test_unconfigured_local_image_and_voice_return_503_without_media_token(tmp_p
     monkeypatch.setattr(main, "voice_status", lambda: {
         "local_available": False, "enabled_by_admin": False, "provider_configured": False
     })
-    monkeypatch.setattr(main, "generate_image", lambda *args: (_ for _ in ()).throw(main.ImageUnavailable("ComfyUI image workflow is not ready.")))
+    monkeypatch.setattr(main, "generate_image", lambda *args, **kwargs: (_ for _ in ()).throw(main.ImageUnavailable("ComfyUI image workflow is not ready.")))
     monkeypatch.setattr(main, "generate_voiceover", lambda *args: (_ for _ in ()).throw(main.VoiceUnavailable("Piper Hindi voice model is not ready.")))
     image = client.post("/api/images", json={"prompt": "A cinematic fort"})
     voice = client.post("/api/voice", json={"text": "यह एक हिंदी कहानी है"})
@@ -3478,11 +3480,11 @@ def test_production_media_pipeline_uses_local_engines_and_attaches_verified_rend
     monkeypatch.setattr(main, "get_production_run", lambda value, owner=None: state if value == run_id and owner == "local" else None)
     monkeypatch.setattr(main, "image_status", lambda: {"local_available": True})
     monkeypatch.setattr(main, "voice_status", lambda: {"local_available": True})
-    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect: {
+    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect, **kwargs: {
         "image_id": str(len(generated) + 1).zfill(32), "url": "/api/images/" + str(len(generated) + 1).zfill(32)
     })
     generated, aspects = [], []
-    def fake_image(prompt, kind, aspect):
+    def fake_image(prompt, kind, aspect, generation_mode_override=None):
         generated.append(prompt)
         aspects.append(aspect)
         return {"image_id": str(len(generated)).zfill(32), "url": "/api/images/" + str(len(generated)).zfill(32)}
@@ -3577,7 +3579,7 @@ def test_production_media_pipeline_uses_approved_storyboard_when_scene_prompts_o
     monkeypatch.setattr(main, "image_status", lambda: {"local_available": True})
     monkeypatch.setattr(main, "voice_status", lambda: {"local_available": True})
     generated = []
-    def fake_image(prompt, kind, aspect):
+    def fake_image(prompt, kind, aspect, generation_mode_override=None):
         generated.append(prompt)
         return {"image_id": str(len(generated)).zfill(32), "url": "/api/images/" + str(len(generated)).zfill(32)}
     monkeypatch.setattr(main, "generate_image", fake_image)
@@ -4739,3 +4741,123 @@ def test_production_run_youtube_analytics_sync_enforces_lifecycle_and_date_range
     )
     assert oversized_range.status_code == 422
     assert "365 days" in oversized_range.json()["detail"]
+
+
+def test_owner_can_upload_bounded_jpeg_character_reference(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path / "generated_images")
+    from PIL import Image
+    from io import BytesIO
+    buffer = BytesIO()
+    Image.new("RGB", (32, 24), (20, 40, 60)).save(buffer, format="JPEG")
+    response = client.post(
+        "/api/images/reference",
+        content=buffer.getvalue(),
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert response.status_code == 201
+    result = response.json()
+    assert len(result["image_id"]) == 32
+    assert result["content_type"] == "image/jpeg"
+    saved = main.IMAGE_DIR / (result["image_id"] + ".jpg")
+    assert saved.is_file()
+    with Image.open(saved) as image:
+        assert image.size == (32, 24)
+
+
+def test_character_reference_upload_rejects_non_jpeg_and_corrupt_jpeg(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path / "generated_images")
+    wrong_type = client.post(
+        "/api/images/reference", content=b"not-jpeg",
+        headers={"Content-Type": "image/png"},
+    )
+    assert wrong_type.status_code == 415
+    corrupt = client.post(
+        "/api/images/reference", content=b"\xff\xd8\xffbad\xff\xd9",
+        headers={"Content-Type": "image/jpeg"},
+    )
+    assert corrupt.status_code == 400
+
+
+def test_saved_character_reference_is_passed_only_to_local_image_generation(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path / "generated_images")
+    main.IMAGE_DIR.mkdir(parents=True)
+    reference_id = "a" * 32
+    reference_path = main.IMAGE_DIR / (reference_id + ".jpg")
+    from PIL import Image
+    Image.new("RGB", (16, 16), (30, 60, 90)).save(reference_path, format="JPEG")
+    monkeypatch.setattr(main, "image_status", lambda: {
+        "local_available": True, "comfyui_available": True,
+        "enabled_by_admin": False, "provider_configured": False,
+    })
+    captured = {}
+    def fake_generate(prompt, kind, aspect, reference_image_bytes=None, generation_mode_override=None):
+        captured["reference"] = reference_image_bytes
+        assert generation_mode_override == "ai"
+        return {"image_id": "b" * 32, "provider": "ComfyUI (local AI)"}
+    monkeypatch.setattr(main, "generate_image", fake_generate)
+    response = client.post("/api/images", json={
+        "prompt": "A consistent character in a cinematic scene",
+        "reference_image_id": reference_id,
+    })
+    assert response.status_code == 200
+    assert captured["reference"].startswith(bytes([0xFF, 0xD8, 0xFF]))
+
+
+def test_character_scene_batch_reuses_one_owner_reference_sequentially(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path / "generated_images")
+    main.IMAGE_DIR.mkdir(parents=True)
+    reference_id = "c" * 32
+    from PIL import Image
+    Image.new("RGB", (24, 24), (80, 40, 20)).save(main.IMAGE_DIR / (reference_id + ".jpg"), format="JPEG")
+    monkeypatch.setattr(main, "image_status", lambda: {"comfyui_available": True})
+    calls = []
+    def fake_generate(prompt, kind, aspect, reference_image_bytes=None, generation_mode_override=None):
+        assert generation_mode_override == "ai"
+        calls.append((prompt, kind, aspect, reference_image_bytes))
+        return {"image_id": f"{len(calls):032x}", "provider": "ComfyUI (local AI)"}
+    monkeypatch.setattr(main, "generate_image", fake_generate)
+    response = client.post("/api/images/character-scenes", json={
+        "reference_image_id": reference_id,
+        "scenes": ["Character enters the old fort", "Character walks through the courtyard"],
+        "aspect": "landscape",
+    })
+    assert response.status_code == 201
+    result = response.json()
+    assert result["scene_count"] == 2
+    assert [item["scene_index"] for item in result["results"]] == [1, 2]
+    assert [item[0] for item in calls] == [
+        "Character enters the old fort", "Character walks through the courtyard"
+    ]
+    assert calls[0][3] == calls[1][3]
+    assert calls[0][3].startswith(bytes([0xFF, 0xD8, 0xFF]))
+    assert result["identity_consistency"] == "reference_conditioning_requested_not_visually_verified"
+
+
+def test_character_scene_batch_requires_local_comfyui_and_never_falls_back(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "IMAGE_DIR", tmp_path / "generated_images")
+    main.IMAGE_DIR.mkdir(parents=True)
+    reference_id = "d" * 32
+    from PIL import Image
+    Image.new("RGB", (16, 16), (10, 20, 30)).save(main.IMAGE_DIR / (reference_id + ".jpg"), format="JPEG")
+    monkeypatch.setattr(main, "image_status", lambda: {"comfyui_available": False})
+    def must_not_generate(*args, **kwargs):
+        raise AssertionError("generation must not fall back")
+    monkeypatch.setattr(main, "generate_image", must_not_generate)
+    response = client.post("/api/images/character-scenes", json={
+        "reference_image_id": reference_id, "scenes": ["A test scene"]
+    })
+    assert response.status_code == 503
+    assert "no fallback" in response.json()["detail"]
+
+
+def test_character_scene_batch_rejects_more_than_six_scenes(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    response = client.post("/api/images/character-scenes", json={
+        "reference_image_id": "e" * 32, "scenes": ["scene"] * 7
+    })
+    assert response.status_code == 422

@@ -1236,11 +1236,10 @@ async function checkImageService() {
       ...(diagnostic.missing_models || []).map(item => "Missing model (" + item.node_type + "." + item.input + "): " + item.configured)
     ];
     const detail = issues.length ? issues.join(" · ") : (diagnostic.reason || "");
-    $("imageNotice").textContent = info.local_available
-      ? "Ready: free local ComfyUI image workflow · no API key or media token."
-      : info.available ? "Ready: optional paid image provider. Local ComfyUI: " + (detail || "not ready.")
-      : "Free local image engine not ready. " + (detail || "Configure COMFYUI_IMAGE_WORKFLOW_PATH and start ComfyUI.");
-    $("imageButton").disabled = !info.available;
+    $("imageNotice").textContent = info.ai_available
+      ? "Ready: local generative AI · " + (diagnostic.selected_checkpoint || "ComfyUI checkpoint verified") + " · no paid API."
+      : "Local AI image generation is not ready. " + (detail || "Start ComfyUI and install a compatible checkpoint. Procedural artwork is not AI and will not be substituted.");
+    $("imageButton").disabled = !info.ai_available;
   } catch (error) {
     $("imageNotice").textContent = "Image service status unavailable.";
     $("imageButton").disabled = true;
@@ -1277,6 +1276,59 @@ $("imageButton").addEventListener("click", async () => {
 });
 checkImageService();
 
+window.SINTU_CHARACTER_REFERENCE_ID = null;
+$("characterReferenceUpload")?.addEventListener("click", async () => {
+  const file = $("characterReferenceFile")?.files?.[0];
+  const notice = $("characterReferenceNotice");
+  if (!file) { notice.textContent = "Pehle JPEG reference image select karein."; return; }
+  if (file.type !== "image/jpeg" || file.size <= 0 || file.size > 10 * 1024 * 1024) {
+    notice.textContent = "Sirf valid JPEG file, maximum 10 MB, upload karein.";
+    return;
+  }
+  const button = $("characterReferenceUpload");
+  button.disabled = true;
+  notice.textContent = "Owner reference safely upload ho raha hai…";
+  try {
+    const response = await fetch("/api/images/reference", {
+      method: "POST",
+      headers: {"Content-Type": "image/jpeg"},
+      body: file
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || "Reference upload failed.");
+    window.SINTU_CHARACTER_REFERENCE_ID = result.image_id;
+    $("characterSceneBatchButton").disabled = false;
+    notice.textContent = "Owner reference saved · " + result.image_id + " · " + Math.ceil(result.size_bytes / 1024) + " KB";
+    $("characterSceneBatchNotice").textContent = "Reference saved. Ab 1–6 scene prompts dein.";
+  } catch (error) {
+    window.SINTU_CHARACTER_REFERENCE_ID = null;
+    $("characterSceneBatchButton").disabled = true;
+    notice.textContent = error.message;
+  } finally { button.disabled = false; }
+});
+$("characterSceneBatchButton")?.addEventListener("click", async () => {
+  const referenceId = window.SINTU_CHARACTER_REFERENCE_ID;
+  const scenes = $("characterScenePrompts").value.split(/\\r?\\n/).map(line => line.trim()).filter(Boolean);
+  const notice = $("characterSceneBatchNotice");
+  if (!referenceId) { notice.textContent = "Pehle Owner reference upload karein."; return; }
+  if (!scenes.length || scenes.length > 6 || scenes.some(scene => scene.length > 3000)) {
+    notice.textContent = "1–6 scene prompts dein; har prompt maximum 3000 characters.";
+    return;
+  }
+  const button = $("characterSceneBatchButton");
+  button.disabled = true;
+  notice.textContent = "Local ComfyUI scenes ko sequentially generate kar raha hai. Device par samay lag sakta hai…";
+  try {
+    const result = await request("/api/images/character-scenes", {
+      method: "POST",
+      body: JSON.stringify({reference_image_id: referenceId, scenes, aspect: $("imageAspect").value})
+    });
+    result.results.forEach((item, index) => queueTimelineAsset("image", item.image_id, scenes[index]));
+    notice.textContent = result.scene_count + " scene images generated · timeline mein add kiye gaye. Character identity abhi visual review se verify karni hogi.";
+  } catch (error) {
+    notice.textContent = error.message;
+  } finally { button.disabled = false; }
+});
 
 async function checkAIVideoService() {
   try {

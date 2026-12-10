@@ -184,7 +184,7 @@ def _live_image(prompt: str) -> dict:
         reason = diagnostics.get("reason") or "Configure and start the local ComfyUI SDXL workflow."
         raise RuntimeError("Local ComfyUI image workflow is not ready: " + str(reason))
 
-    result = generate_image(prompt, kind="scene", aspect="landscape")
+    result = generate_image(prompt, kind="scene", aspect="landscape", generation_mode_override="ai")
     if result.get("provider") != "ComfyUI (local AI)":
         raise RuntimeError(
             "Live image acceptance requires ComfyUI (local AI); "
@@ -328,7 +328,7 @@ def _offline_storyboard_e2e(topic: str, *, require_ai_images: bool = False, requ
         f"{visual_cues[index]}. {clean_topic}. Historical scene: {shot}"
         for index, shot in enumerate(shot_specs)
     ]
-    image_results = [generate_image(prompt, kind="scene", aspect="portrait") for prompt in scenes]
+    image_results = [generate_image(prompt, kind="scene", aspect="portrait", generation_mode_override="ai" if require_ai_images else "procedural") for prompt in scenes]
     image_paths = [IMAGE_DIR / f"{item['image_id']}.jpg" for item in image_results]
     for index, path in enumerate(image_paths, start=1):
         if not path.is_file() or path.stat().st_size <= 0:

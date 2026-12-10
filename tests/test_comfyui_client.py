@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from app import comfyui_client
 
 
@@ -759,7 +761,7 @@ def test_reference_conditioning_preflight_requires_installed_wired_ipadapter():
             "weight": 0.8,
         }},
     }
-    object_info = {"LoadImage": {}, "IPAdapterAdvanced": {}}
+    object_info = {"LoadImage": {"input": {"required": {"image": ["STRING", {}]}}}, "IPAdapterAdvanced": {"input": {"required": {"image": ["IMAGE", {}]}}}}
     status = comfyui_client._reference_conditioning_status(workflow, object_info)
     assert status["configured"] is True
     assert status["supported"] is True
@@ -775,7 +777,7 @@ def test_reference_conditioning_preflight_rejects_unwired_or_missing_custom_node
         }},
     }
     status = comfyui_client._reference_conditioning_status(
-        workflow, {"LoadImage": {}, "IPAdapterFaceID": {}}
+        workflow, {"LoadImage": {"input": {"required": {"image": ["STRING", {}]}}}, "IPAdapterFaceID": {"input": {"required": {"image": ["IMAGE", {}]}}}}
     )
     assert status["configured"] is True
     assert status["supported"] is False
@@ -790,3 +792,154 @@ def test_reference_conditioning_preflight_does_not_claim_support_without_node_in
     status = comfyui_client._reference_conditioning_status(workflow)
     assert status["supported"] is False
     assert "not been verified" in status["reason"].lower()
+
+
+def test_reference_conditioning_preflight_rejects_nodes_without_image_sockets():
+    workflow = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "11": {"class_type": "IPAdapterAdvanced", "inputs": {"image": ["10", 0]}},
+    }
+    object_info = {
+        "LoadImage": {"input": {"required": {"image": ["STRING", {}]}}},
+        "IPAdapterAdvanced": {"input": {"required": {"model": ["MODEL", {}]}}},
+    }
+    status = comfyui_client._reference_conditioning_status(workflow, object_info)
+    assert status["supported"] is False
+    assert "do not advertise" in status["reason"].lower()
+
+
+def test_reference_image_upload_posts_bounded_multipart_to_local_comfyui(monkeypatch):
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return b'{"name":"uploaded.png","subfolder":"","type":"input"}'
+
+    captured = {}
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["body"] = request.data
+        captured["content_type"] = request.headers["Content-type"]
+        captured["timeout"] = timeout
+        return Response()
+
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(comfyui_client, "_base_url", lambda: "http://127.0.0.1:8188")
+    result = comfyui_client.upload_reference_image(b"\x89PNG\r\n\x1a\n" + b"image-data")
+    assert result == {"filename": "uploaded.png", "subfolder": "", "type": "input"}
+    assert captured["url"] == "http://127.0.0.1:8188/upload/image"
+    assert "multipart/form-data" in captured["content_type"]
+    assert b"image-data" in captured["body"]
+    assert b"overwrite" not in captured["body"]
+
+
+def test_reference_image_upload_rejects_invalid_type_and_oversize_before_network(monkeypatch):
+    def fail_network(*args, **kwargs):
+        raise AssertionError("network must not be called")
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fail_network)
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="content does not match"):
+        comfyui_client.upload_reference_image(b"not-an-image", "reference.png")
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="10 MB"):
+        comfyui_client.upload_reference_image(b"\x89PNG\r\n\x1a\n" + b"x" * (10 * 1024 * 1024), "reference.png")
+
+
+def test_reference_image_upload_rejects_unsafe_comfyui_response(monkeypatch):
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return b'{"name":"../escape.png","subfolder":"","type":"input"}'
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", lambda *a, **k: Response())
+    monkeypatch.setattr(comfyui_client, "_base_url", lambda: "http://127.0.0.1:8188")
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="unsafe"):
+        comfyui_client.upload_reference_image(b"\x89PNG\r\n\x1a\n" + b"image-data")
+
+
+def test_inject_reference_image_replaces_only_explicit_loadimage_sentinel():
+    workflow = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "11": {"class_type": "IPAdapterAdvanced", "inputs": {"image": ["10", 0]}},
+    }
+    updated = comfyui_client._inject_reference_image(
+        workflow, {"filename": "sintu-ref.png", "subfolder": "refs", "type": "input"}
+    )
+    assert updated["10"]["inputs"]["image"] == "refs/sintu-ref.png"
+    assert workflow["10"]["inputs"]["image"] == "__SINTU_REFERENCE_IMAGE__"
+    assert updated["11"] == workflow["11"]
+
+
+def test_inject_reference_image_rejects_missing_duplicate_or_unsafe_reference_nodes():
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="exactly one"):
+        comfyui_client._inject_reference_image({}, {"filename": "ref.png", "type": "input"})
+    duplicate = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "2": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+    }
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="exactly one"):
+        comfyui_client._inject_reference_image(duplicate, {"filename": "ref.png", "type": "input"})
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="unsafe"):
+        comfyui_client._inject_reference_image(
+            {"1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}}},
+            {"filename": "../escape.png", "type": "input"},
+        )
+
+
+@pytest.mark.parametrize(
+    ("filename", "image_bytes"),
+    [
+        ("reference.png", b"\x89PNG\r\n\x1a\n" + b"png-payload"),
+        ("reference.jpg", b"\xff\xd8\xff" + b"jpeg-payload"),
+    ],
+)
+def test_comfyui_reference_upload_sends_valid_multipart(
+    filename, image_bytes, monkeypatch
+):
+    captured = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self, _limit):
+            return b'{"name":"uploaded-reference.png","subfolder":"","type":"input"}'
+
+    def fake_urlopen(request, timeout):
+        captured["request"] = request
+        captured["timeout"] = timeout
+        return Response()
+
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fake_urlopen)
+
+    result = comfyui_client.upload_reference_image(image_bytes, filename, timeout=12)
+
+    request = captured["request"]
+    content_type = request.get_header("Content-type")
+    assert content_type.startswith("multipart/form-data; boundary=")
+    boundary = content_type.split("boundary=", 1)[1].encode()
+    body = request.data
+    assert body.startswith(b"--" + boundary + b"\r\n")
+    assert b'Content-Disposition: form-data; name="image";' in body
+    assert b"\r\n\r\n" + image_bytes + b"\r\n--" + boundary + b"--\r\n" in body
+    assert captured["timeout"] == 12
+    assert result == {
+        "filename": "uploaded-reference.png",
+        "subfolder": "",
+        "type": "input",
+    }
+
+
+def test_comfyui_reference_upload_rejects_mismatched_image_signature(monkeypatch):
+    def unexpected_request(*_args, **_kwargs):
+        raise AssertionError("Invalid image bytes must be rejected before upload")
+
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", unexpected_request)
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="content does not match"):
+        comfyui_client.upload_reference_image(b"not-a-png", "reference.png")

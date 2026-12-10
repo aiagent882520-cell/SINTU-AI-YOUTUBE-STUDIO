@@ -112,7 +112,8 @@ def test_documentary_factory_api_renders_real_animated_mp4_with_audio_and_subtit
     })
     image_counter = {"value": 0}
 
-    def fake_generate_ai_image(prompt, _kind, _aspect):
+    def fake_generate_ai_image(prompt, _kind, _aspect, generation_mode_override=None):
+        assert generation_mode_override == "ai"
         image_counter["value"] += 1
         image_id = f"{image_counter['value']:032x}"
         image = Image.new("RGB", (256, 256), (
