@@ -127,3 +127,22 @@ The default SINTU configuration includes `workflows/comfyui/sd15_image_api.json`
 The bundled default supports prompt, negative prompt, portrait/landscape/square dimensions, random seed, KSampler inference and local SaveImage output. Model weights are deliberately not included because of size and model-specific licensing. A real inference still requires ComfyUI and a compatible checkpoint to be installed and running.
 
 For the bundled workflow, keep `COMFYUI_IMAGE_WORKFLOW_PATH=` blank and set `COMFYUI_IMAGE_CHECKPOINT=` blank for auto-selection, or use the exact model filename. Set `SINTU_IMAGE_GENERATION_MODE=ai` to require generative AI and reject procedural fallback. Diagnostics expose the selected checkpoint and fail closed when no checkpoint is installed.
+
+
+## Reference-image workflow contract
+
+The local ComfyUI client can upload a bounded PNG, JPEG or WebP reference image
+to ComfyUI's input area and replace the `__SINTU_REFERENCE_IMAGE__` placeholder
+in an API-format image workflow. A reference request is rejected before upload
+unless the selected workflow explicitly declares that placeholder. Uploads are
+limited to 15 MiB and the returned ComfyUI identifier is validated before it
+is inserted into the workflow.
+
+This is an integration primitive, not a claim of character consistency by
+itself. The owner-configured workflow must connect the loaded reference to a
+real conditioning path (for example, a compatible IP-Adapter or other
+reference-conditioning graph), with its model files and custom nodes installed.
+A workflow that merely loads an image but does not condition generation will
+not preserve identity. Validate identity across a multi-scene test set before
+marking character consistency as accepted. The default text-to-image workflow
+does not automatically gain IP-Adapter behavior from this placeholder.
