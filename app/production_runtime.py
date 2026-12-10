@@ -43,6 +43,43 @@ REVIEWERS = [
 ]
 
 
+def _extract_numbered_section(text: str, heading: str, *, minimum: int, maximum: int) -> list[str]:
+    """Extract a bounded Markdown section as non-empty numbered deliverable lines."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Structured deliverable is empty.")
+    heading_pattern = re.compile(r"^\s{0,3}#{0,6}\s*" + re.escape(heading) + r"\s*#*\s*$", re.IGNORECASE)
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if heading_pattern.match(line)), None)
+    if start is None:
+        raise ValueError(f"Required section {heading!r} is missing.")
+    items = []
+    for line in lines[start + 1:]:
+        stripped = line.strip()
+        if re.match(r"^#{1,6}\s+", stripped):
+            break
+        match = re.match(r"^(?:[-*]\s+|\d{1,2}[.)]\s+)(.+)$", stripped)
+        if match and match.group(1).strip():
+            items.append(match.group(1).strip())
+    if not minimum <= len(items) <= maximum:
+        raise ValueError(f"Section {heading!r} requires {minimum} to {maximum} numbered items; found {len(items)}.")
+    return items
+
+
+def _structured_stage_artifact(stage_id: str, output_text: str) -> dict[str, Any]:
+    """Validate storyboard/character-bible content before it can complete a stage."""
+    if stage_id == "storyboard":
+        shots = _extract_numbered_section(output_text, "SCENE PROMPTS", minimum=6, maximum=12)
+        return {"kind": "structured_storyboard", "shot_count": len(shots), "shots": shots}
+    if stage_id == "character_bible":
+        fields = _extract_numbered_section(output_text, "CHARACTER BIBLE", minimum=5, maximum=12)
+        required = ("identity", "appearance", "voice", "wardrobe", "continuity")
+        normalized = " ".join(fields).casefold()
+        missing = [field for field in required if field not in normalized]
+        if missing:
+            raise ValueError("Character bible is missing required continuity fields: " + ", ".join(missing))
+        return {"kind": "structured_character_bible", "field_count": len(fields), "fields": fields}
+    raise ValueError(f"No structured artifact validator exists for stage {stage_id!r}.")
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
