@@ -6272,6 +6272,8 @@ def _produce_approved_run_media(
     scene_continuity_report = None
     clip_boundary_report_file = None
     clip_boundary_report = None
+    final_acceptance_report_file = None
+    final_acceptance_report = None
     package_verified = False
     render_verified = False
     audio_checkpointed = False
@@ -6840,6 +6842,73 @@ def _produce_approved_run_media(
             if clip_boundary_report is not None:
                 rendered["clip_boundary_qa"] = clip_boundary_report
                 quality_report["clip_boundary_qa"] = clip_boundary_report
+            from .documentary_qa import audit_final_av_synchronization, audit_subtitle_timeline
+            try:
+                av_sync_report = audit_final_av_synchronization(render_output_path)
+            except Exception as exc:
+                raise RenderFailed(f"Final MP4 audio-video synchronization QA failed: {exc}") from exc
+            if av_sync_report.get("passed") is not True:
+                raise RenderFailed("Final MP4 audio/video stream timing is outside the accepted synchronization limits.")
+            subtitle_timeline_report = None
+            if subtitle_lines:
+                subtitle_durations = (
+                    [float(item["duration_seconds"]) for item in clip_boundary_report["clips"]]
+                    if clip_boundary_report is not None
+                    else [float(payload.seconds_per_scene)] * len(scene_prompts)
+                )
+                try:
+                    subtitle_timeline_report = audit_subtitle_timeline(
+                        subtitle_lines, subtitle_durations,
+                    )
+                except Exception as exc:
+                    raise RenderFailed(f"Hindi subtitle timeline QA failed: {exc}") from exc
+                if subtitle_timeline_report.get("passed") is not True:
+                    raise RenderFailed("Hindi subtitle cue timing did not match the scene timeline.")
+            final_acceptance_report = {
+                "schema_version": 1,
+                "run_id": run_id,
+                "verified": True,
+                "audio_video_sync": av_sync_report,
+                "subtitle_timeline": subtitle_timeline_report,
+                "subtitle_burn_requested": bool(subtitle_lines),
+                "subtitle_visual_pixel_qa": (
+                    documentary_qa_report.get("subtitle_pixel_audit")
+                    if isinstance(documentary_qa_report, dict) else None
+                ),
+                "scene_continuity_qa": scene_continuity_report,
+                "clip_boundary_qa": clip_boundary_report,
+                "limitations": [
+                    "A/V stream timestamps and durations do not prove phoneme-level lip sync.",
+                    "Subtitle timeline reconstruction does not prove OCR visibility in the final MP4.",
+                    "Cinematic smoothness and semantic character identity require separate visual/human review.",
+                ],
+            }
+            report_dir = DATA_DIR / "production_manifests"
+            report_dir.mkdir(parents=True, exist_ok=True)
+            final_acceptance_report_file = report_dir / f"{run_id}-final-acceptance.json"
+            if (report_dir.is_symlink()
+                    or not report_dir.resolve().is_relative_to(DATA_DIR.resolve())
+                    or final_acceptance_report_file.is_symlink()):
+                raise RenderFailed("Final acceptance report path is unsafe.")
+            temporary_acceptance = report_dir / ("." + run_id + "-acceptance-" + secrets.token_hex(6) + ".tmp")
+            try:
+                temporary_acceptance.write_text(
+                    json.dumps(final_acceptance_report, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+                os.replace(temporary_acceptance, final_acceptance_report_file)
+            finally:
+                temporary_acceptance.unlink(missing_ok=True)
+            rendered["final_acceptance_qa"] = final_acceptance_report
+            quality_report["final_acceptance_qa"] = final_acceptance_report
+            report_progress(
+                "quality", "Final MP4 A/V synchronization and subtitle scene-timing evidence verified.",
+                av_sync_passed=True,
+                av_start_offset_seconds=av_sync_report["absolute_start_offset_seconds"],
+                av_duration_delta_seconds=av_sync_report["absolute_stream_duration_delta_seconds"],
+                subtitle_cue_count=(subtitle_timeline_report or {}).get("cue_count", 0),
+                subtitle_hindi_ratio=(subtitle_timeline_report or {}).get("total_devanagari_letter_ratio"),
+            )
             documentary_qa_report = None
             if use_procedural_2d and subtitle_lines:
                 # Independently re-open the final MP4 and inspect actual burned Hindi
@@ -6875,7 +6944,8 @@ def _produce_approved_run_media(
                                  audio_path, music_matches[0], thumbnail_path,
                                  *([Path(documentary_qa_report["report_path"])] if documentary_qa_report else []),
                                  *([scene_continuity_report_file] if scene_continuity_report_file else []),
-                                 *([clip_boundary_report_file] if clip_boundary_report_file else [])],
+                                 *([clip_boundary_report_file] if clip_boundary_report_file else []),
+                                 *([final_acceptance_report_file] if final_acceptance_report_file else [])],
                     settings={
                         "resolution": resolution,
                         "fps": payload.fps,
@@ -6894,6 +6964,7 @@ def _produce_approved_run_media(
                         ),
                         "scene_continuity_qa": scene_continuity_report,
                         "clip_boundary_qa": clip_boundary_report,
+                        "final_acceptance_qa": final_acceptance_report,
                         "ai_video_clip_mode": "image-to-video" if created_video_clips else "unavailable_or_not_selected",
                         "character_consistency_mode": (
                             "reference_image_conditioned" if image_health.get("image_consistency_available")
