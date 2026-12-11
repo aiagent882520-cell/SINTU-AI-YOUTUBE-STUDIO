@@ -6210,7 +6210,17 @@ def _produce_approved_run_media(
                         "provider": str(cached_audio.get("provider") or "cached local voice"),
                     }
                     audio_checkpointed = True
+                    report_progress(
+                        "audio", "Hindi narration checkpoint verified; reusing existing voice asset.",
+                        asset_type="voice", asset_completed=1, asset_total=1, asset_reused=True,
+                        audio_asset={"audio_id": cached_id, "filename": cached_name,
+                                     "provider": voice_result["provider"]},
+                    )
         if voice_result is None:
+            report_progress(
+                "audio", "Generating Hindi narration with the configured local voice engine.",
+                asset_type="voice", asset_completed=0, asset_total=1, asset_reused=False,
+            )
             voice_result = generate_voiceover(narration)
             audio_id = voice_result["audio_id"]
             audio_name = voice_result.get("filename")
@@ -6219,6 +6229,7 @@ def _produce_approved_run_media(
                 raise RenderFailed("Voice generator returned an unsafe or invalid audio asset reference.")
             report_progress(
                 "audio", "Hindi narration generated and checkpointed.",
+                asset_type="voice", asset_completed=1, asset_total=1, asset_reused=False,
                 audio_asset={"audio_id": audio_id, "filename": audio_name,
                              "provider": str(voice_result.get("provider") or "local")},
             )
@@ -6240,7 +6251,17 @@ def _produce_approved_run_media(
                     music_result = {"music_id": cached_id,
                                     "provider": str(cached_music.get("provider") or "cached local music")}
                     music_checkpointed = True
+                    report_progress(
+                        "audio", "Background music checkpoint verified; reusing existing music asset.",
+                        asset_type="music", asset_completed=1, asset_total=1, asset_reused=True,
+                        music_asset={"music_id": cached_id, "filename": cached_name,
+                                     "provider": music_result["provider"]},
+                    )
         if music_result is None:
+            report_progress(
+                "audio", "Generating original instrumental background music.",
+                asset_type="music", asset_completed=0, asset_total=1, asset_reused=False,
+            )
             music_result = generate_music(
                 "Original instrumental background score; no vocals; cinematic documentary ambience",
                 max(5, min(360, len(scene_prompts) * payload.seconds_per_scene)),
@@ -6253,6 +6274,7 @@ def _produce_approved_run_media(
                 raise RenderFailed("Music generator returned an unsafe, missing or ambiguous music asset.")
             report_progress(
                 "audio", "Background music generated and checkpointed.",
+                asset_type="music", asset_completed=1, asset_total=1, asset_reused=False,
                 music_asset={"music_id": music_id, "filename": music_matches[0].name,
                              "provider": str(music_result.get("provider") or "local")},
             )
