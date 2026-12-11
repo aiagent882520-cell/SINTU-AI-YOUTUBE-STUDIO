@@ -300,9 +300,20 @@ def update_progress(item_id: str, lease_token: str, progress: dict) -> bool:
             key: progress[key]
             for key in ("phase", "detail", "updated_at", "render_percent",
                         "scene_completed", "scene_total", "render_reused",
-                        "asset_type", "asset_completed", "asset_total", "asset_reused")
+                        "asset_type", "asset_completed", "asset_total", "asset_reused",
+                        "video_scene_completed", "video_scene_total", "video_clip_mode",
+                        "video_clips_reused", "video_clip_id", "video_provider")
             if key in progress
         }
+        scene_video_clips = progress.get("scene_video_clips")
+        if isinstance(scene_video_clips, list) and scene_video_clips:
+            latest_clip = scene_video_clips[-1]
+            if isinstance(latest_clip, dict):
+                event["scene_video_clip"] = {
+                    key: latest_clip[key]
+                    for key in ("video_id", "provider")
+                    if key in latest_clip
+                }
         scene_images = progress.get("scene_images")
         if isinstance(scene_images, list) and scene_images:
             latest_scene = scene_images[-1]
