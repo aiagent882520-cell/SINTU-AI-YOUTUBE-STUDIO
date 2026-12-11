@@ -307,7 +307,10 @@ def update_progress(item_id: str, lease_token: str, progress: dict) -> bool:
                         "video_clip_attempt", "video_clip_retries", "video_clip_retrying",
                         "scene_continuity_mode", "scene_continuity_warnings",
                         "scene_transition_mode", "clip_boundary_count",
-                        "clip_boundary_passed", "clip_boundary_smoothness")
+                        "clip_boundary_passed", "clip_boundary_smoothness",
+                        "av_sync_passed", "av_start_offset_seconds",
+                        "av_duration_delta_seconds", "subtitle_cue_count",
+                        "subtitle_hindi_ratio")
             if key in progress
         }
         scene_video_clips = progress.get("scene_video_clips")
