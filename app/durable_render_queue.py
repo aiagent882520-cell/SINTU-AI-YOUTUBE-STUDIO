@@ -145,7 +145,7 @@ def recover_expired_leases(*, now: datetime | None = None) -> dict:
     return {"requeued": queued, "dead_lettered": dead}
 
 
-def claim_next(worker_id: str, *, lease_seconds: int = 900, owner: str | None = None, now: datetime | None = None) -> dict | None:
+def claim_next(worker_id: str, *, lease_seconds: int = 900, owner: str | None = None, project_id_prefix: str | None = None, now: datetime | None = None) -> dict | None:
     ensure_schema()
     if not worker_id or len(worker_id) > 200 or not 15 <= int(lease_seconds) <= 86400:
         raise ValueError("worker_id or lease_seconds is invalid")
@@ -166,6 +166,11 @@ def claim_next(worker_id: str, *, lease_seconds: int = 900, owner: str | None = 
         if owner is not None:
             sql += " AND owner=?"
             args.append(owner)
+        if project_id_prefix is not None:
+            if not project_id_prefix or len(project_id_prefix) > 200:
+                raise ValueError("project_id_prefix is invalid")
+            sql += " AND project_id LIKE ?"
+            args.append(project_id_prefix.replace("%", "\\%").replace("_", "\\_") + "%")
         sql += " ORDER BY created_at,id LIMIT 1"
         selected = conn.execute(sql, args).fetchone()
         if selected is None:
