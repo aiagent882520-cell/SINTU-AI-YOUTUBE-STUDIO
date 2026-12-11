@@ -216,7 +216,11 @@ def audit_scene_image_sequence(image_paths: list[Path]) -> dict:
         path = Path(raw_path)
         if path.is_symlink() or not path.is_file():
             raise RuntimeError(f"Scene {index} image is missing or unsafe.")
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        digest_builder = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest_builder.update(chunk)
+        digest = digest_builder.hexdigest()
         if digest in seen_hashes:
             duplicate_scenes.append({"scene": index, "same_as_scene": seen_hashes[digest]})
         else:
