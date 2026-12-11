@@ -6134,7 +6134,9 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             evidence=(
                 f"Verified local Piper narration + original procedural score + "
                 f"{audio_mix_result['sound_effect_cue_count']} procedural SFX cues; "
-                f"48 kHz stereo PCM WAV, {audio_mix_result['duration_seconds']}s."
+                f"48 kHz stereo PCM WAV, {audio_mix_result['duration_seconds']}s; "
+                f"measured {audio_mix_result['measured_integrated_lufs']} LUFS / "
+                f"{audio_mix_result['measured_true_peak_dbtp']} dBTP."
             ),
         )
         transition_owner_media_stage(
