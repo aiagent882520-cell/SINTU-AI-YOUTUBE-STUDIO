@@ -216,7 +216,7 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
                       '"issues":[],"revision_instructions":[]}')
         elif "you are the sintu owner agent" in prompt.lower():
             output = "READY: all feature and final reviewer gates passed; waiting for human owner approval."
-        elif "scene prompts" in prompt.lower():
+        elif "storyboard" in prompt.lower() or "scene prompts" in prompt.lower():
             output = "# SCENE PROMPTS\n" + "\n".join(
                 f"{i}. Cinematic test shot {i}: subject, setting, lighting and camera composition."
                 for i in range(1, 7)
@@ -241,6 +241,7 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
 
     assert result["status"] == "completed", result.get("error")
     assert result["pipeline_stage_evidence_enforced"] is True
+    assert next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "audio")["status"] == "pending"
     assert any("Hindi Devanagari >=90%; English <=10%" in prompt for prompt, _, _ in calls)
     script_stage = next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "script")
     assert script_stage["status"] == "completed"
@@ -528,6 +529,7 @@ def test_resumed_run_skips_already_approved_specialist_checkpoints(tmp_path, mon
     assert result["status"] == "completed", result.get("error")
     assert result["result"]["deliverables"]["Script Writer"] == "Previously approved Hindi narration"
     assert result["result"]["deliverables"]["Voice Artist"] == "Voice direction for the approved narration"
+    assert next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "audio")["status"] == "pending"
     assert not any("Role: Script Writer" in prompt for prompt in calls)
     assert len([step for step in result["steps"] if step["role"] == "Script Writer" and step["step_type"] == "builder"]) == 1
 
