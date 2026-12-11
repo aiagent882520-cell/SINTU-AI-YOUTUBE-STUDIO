@@ -1,15 +1,6 @@
 #!/usr/bin/env python3
-"""Generate a conservative JSON inventory of SINTU feature source/configuration.
-
-Usage:
-  python scripts/feature_readiness.py
-  python scripts/feature_readiness.py --strict
-  python scripts/feature_readiness.py --output reports/feature-readiness.json
-
-This is an inventory only. It never claims runtime or device completion.
-"""
+"""Generate a conservative JSON inventory of SINTU feature source/configuration."""
 from __future__ import annotations
-
 import argparse
 import json
 import sys
@@ -18,7 +9,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-
 from app.feature_readiness import build_readiness_report
 
 
@@ -35,13 +25,13 @@ def main() -> int:
         if not destination.is_absolute():
             destination = ROOT / destination
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(rendered + "\\n", encoding="utf-8")
-        print(f"Feature inventory written: {destination.relative_to(ROOT) if destination.is_relative_to(ROOT) else destination}")
+        destination.write_text(rendered + "\n", encoding="utf-8")
+        print(f"Feature inventory written: {destination}")
     else:
         print(rendered)
     incomplete = any(row["status"] != "source_and_configuration_present"
                      for row in report["features"])
-    print("\\nNOTE: source/configuration presence is not runtime verification.", file=sys.stderr)
+    print("\nNOTE: source/configuration presence is not runtime verification.", file=sys.stderr)
     return 1 if args.strict and incomplete else 0
 
 
