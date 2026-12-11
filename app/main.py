@@ -6213,6 +6213,11 @@ def _produce_approved_run_media(
             raise HTTPException(status_code=400, detail="Camera directions must be empty or contain exactly one entry per scene.")
         if any(not isinstance(item, str) or len(item) > 300 for item in payload.camera_directions):
             raise HTTPException(status_code=400, detail="Each camera direction must be text no longer than 300 characters.")
+    if payload.scene_transitions and (
+        len(payload.scene_transitions) != len(scene_prompts)
+        or any(value not in {"cut", "fade"} for value in payload.scene_transitions)
+    ):
+        raise HTTPException(status_code=400, detail="Scene transitions must contain exactly one cut/fade value per scene.")
     visual_scene_prompts = _build_continuity_scene_prompts(
         scene_prompts, character_bible, payload.camera_directions,
         payload.camera_direction,
@@ -6569,14 +6574,6 @@ def _produce_approved_run_media(
             )
             music_checkpointed = True
         image_paths = [IMAGE_DIR / f"{image_id}.jpg" for image_id in created_images]
-        if payload.scene_transitions:
-            if len(payload.scene_transitions) != len(scene_prompts) or any(
-                value not in {"cut", "fade"} for value in payload.scene_transitions
-            ):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Scene transitions must contain exactly one cut/fade value per scene.",
-                )
         if image_paths:
             from .documentary_qa import audit_scene_image_sequence
             report_progress(
@@ -6744,7 +6741,8 @@ def _produce_approved_run_media(
                 rendered = render_ai_clips(
                     clip_paths, audio_path=audio_path, music_path=music_matches[0],
                     music_volume=0.16, subtitles=subtitle_lines, transition="fade",
-                    scene_descriptions=scene_prompts,
+                    transitions=payload.scene_transitions or ["fade"] * len(clip_paths),
+                    scene_descriptions=visual_scene_prompts,
                     sound_effects_enabled=payload.sound_effects_enabled,
                     sound_effects_volume=payload.sound_effects_volume,
                     resolution=resolution, fps=payload.fps, quality=payload.quality,
@@ -6807,7 +6805,8 @@ def _produce_approved_run_media(
                     asset_paths=[*image_paths,
                                  *([AI_VIDEO_DIR / f"{video_id}.mp4" for video_id in created_video_clips]),
                                  audio_path, music_matches[0], thumbnail_path,
-                                 *([Path(documentary_qa_report["report_path"])] if documentary_qa_report else [])],
+                                 *([Path(documentary_qa_report["report_path"])] if documentary_qa_report else []),
+                                 *([scene_continuity_report_file] if scene_continuity_report_file else [])],
                     settings={
                         "resolution": resolution,
                         "fps": payload.fps,
@@ -6818,6 +6817,8 @@ def _produce_approved_run_media(
                         "animation_report": animation_report if use_procedural_2d else None,
                         "scene_video_clip_ids": list(created_video_clips),
                         "scene_video_providers": list(created_video_providers),
+                        "scene_transitions": payload.scene_transitions or (["fade"] * len(created_video_clips)),
+                        "scene_continuity_qa": scene_continuity_report,
                         "ai_video_clip_mode": "image-to-video" if created_video_clips else "unavailable_or_not_selected",
                         "character_consistency_mode": (
                             "reference_image_conditioned" if image_health.get("image_consistency_available")
