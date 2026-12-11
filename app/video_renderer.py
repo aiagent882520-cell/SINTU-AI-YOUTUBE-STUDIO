@@ -709,7 +709,8 @@ def render_storyboard(title: str, scenes: list[str], seconds_per_scene: int = 4,
                       subtitles: list[str] | None = None, music_path: Path | None = None,
                       music_volume: float = 0.18, transition: str = "fade", motion: str = "slow-zoom-in",
                       resolution: str = "720x1280", fps: int = 30, quality: str = "high",
-                      sound_effects_enabled: bool = False, sound_effects_volume: float = 0.18) -> dict:
+                      sound_effects_enabled: bool = False, sound_effects_volume: float = 0.18,
+                      progress_callback=None) -> dict:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RendererUnavailable("FFmpeg server par installed nahi hai. Video rendering filhaal unavailable hai.")
@@ -851,7 +852,10 @@ def render_storyboard(title: str, scenes: list[str], seconds_per_scene: int = 4,
             command += ["-t", f"{duration + (1 / fps):.6f}", "-c:v", "libx264", "-preset", preset,
                         "-crf", str(crf), "-pix_fmt", "yuv420p", "-r", str(fps),
                         "-movflags", "+faststart", "-threads", "2", str(temporary_output_path)]
-            completed = render_process.run_render_process(command, capture_output=True, text=True, timeout=RENDER_TIMEOUT_SECONDS, check=False)
+            completed = render_process.run_render_process(
+                command, capture_output=True, text=True, timeout=RENDER_TIMEOUT_SECONDS,
+                check=False, total_duration=duration, progress_callback=progress_callback,
+            )
             if completed.returncode != 0 or not temporary_output_path.is_file():
                 detail = (completed.stderr or "FFmpeg render failed")[-1200:]
                 raise RenderFailed(detail)
