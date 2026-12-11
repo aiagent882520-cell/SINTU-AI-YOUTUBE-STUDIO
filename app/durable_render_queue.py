@@ -321,7 +321,7 @@ def update_progress(item_id: str, lease_token: str, progress: dict) -> bool:
             if isinstance(latest_scene, dict):
                 event["scene_image"] = {
                     key: latest_scene[key]
-                    for key in ("image_id", "provider")
+                    for key in ("image_id", "provider", "reference_image_id", "prompt_sha256")
                     if key in latest_scene
                 }
         if event:
