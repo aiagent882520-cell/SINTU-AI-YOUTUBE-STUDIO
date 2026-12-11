@@ -6289,101 +6289,182 @@ def _produce_approved_run_media(
         )
         report_progress("render", "Final video render and quality verification started.")
         transition_owner_media_stage(run_id, "render", "running", owner_username=owner)
-        animation_report = None
-        if use_procedural_2d:
-            from .documentary_animation import render_documentary_animation_clips
-            with tempfile.TemporaryDirectory(prefix="sintu-approved-documentary-2d-") as animation_temp:
-                animation_clips, animation_report = render_documentary_animation_clips(
-                    scene_prompts, payload.seconds_per_scene, Path(animation_temp),
-                    resolution=resolution, fps=payload.fps,
-                    scene_images=image_paths,
-                    scene_image_providers=created_image_providers,
-                )
-                rendered = render_ai_clips(
-                    animation_clips, audio_path=audio_path, music_path=music_matches[0],
-                    music_volume=0.16, subtitles=subtitle_lines, transition="fade",
-                    scene_descriptions=scene_prompts,
+        # A prior attempt may have completed and verified the MP4 but failed while
+        # building its ZIP. Re-open every provenance file and verify hashes before
+        # deciding to reuse it; never trust queue JSON alone.
+        cached_render = progress_state.get("verified_render")
+        cached_render_valid = False
+        if isinstance(cached_render, dict):
+            try:
+                cached_manifest_rel = cached_render.get("manifest_path")
+                if (not isinstance(cached_manifest_rel, str)
+                        or cached_manifest_rel != f"production_manifests/{run_id}-{Path(str(cached_render.get('filename') or '')).stem}.json"
+                        or Path(cached_manifest_rel).is_absolute()
+                        or ".." in Path(cached_manifest_rel).parts):
+                    raise ValueError("Invalid cached provenance manifest reference.")
+                manifest_path = DATA_DIR / cached_manifest_rel
+                if manifest_path.is_symlink() or not manifest_path.is_file() or not manifest_path.resolve().is_relative_to(DATA_DIR.resolve()):
+                    raise ValueError("Cached provenance manifest is unavailable.")
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if (manifest.get("run_id") != run_id or manifest.get("format_id") != run.get("format_id")
+                        or manifest.get("quality_check", {}).get("verified") is not True):
+                    raise ValueError("Cached render manifest does not match this approved run.")
+                records = [manifest.get("output")] + list(manifest.get("inputs") or [])
+                for record in records:
+                    relative = record.get("path") if isinstance(record, dict) else None
+                    if not isinstance(relative, str) or Path(relative).is_absolute() or ".." in Path(relative).parts:
+                        raise ValueError("Cached render manifest contains an unsafe path.")
+                    candidate = DATA_DIR / relative
+                    if (candidate.is_symlink() or not candidate.is_file()
+                            or not candidate.resolve().is_relative_to(DATA_DIR.resolve())
+                            or candidate.stat().st_size != record.get("size_bytes")
+                            or _sha256_file(candidate) != record.get("sha256")):
+                        raise ValueError("A cached render or provenance input failed integrity verification.")
+                filename = Path(manifest["output"]["path"]).name
+                if filename != cached_render.get("filename") or not re.fullmatch(r"[a-f0-9]{32}\\.mp4", filename):
+                    raise ValueError("Cached render filename does not match its manifest.")
+                render_output_path = DATA_DIR / manifest["output"]["path"]
+                render_manifest_file = manifest_path
+                thumbnail_relative = f"production_thumbnails/{run_id}.jpg"
+                thumbnail_path = DATA_DIR / thumbnail_relative
+                if thumbnail_path.is_symlink() or not thumbnail_path.is_file():
+                    raise ValueError("Cached render thumbnail is missing.")
+                thumbnail_result = {
+                    "path": thumbnail_path, "relative_path": thumbnail_relative,
+                    "width": 1280, "height": 720, "source": "verified MP4 representative frame (local FFmpeg)",
+                }
+                quality_report = manifest["quality_check"]["report"]
+                if not isinstance(quality_report, dict) or quality_report.get("verified") is not True:
+                    raise ValueError("Cached quality report is incomplete.")
+                manifest = dict(manifest)
+                manifest["manifest_path"] = cached_manifest_rel
+                rendered = {
+                    "video_id": Path(filename).stem, "filename": filename,
+                    "url": f"/api/videos/{Path(filename).stem}",
+                    "scenes": len(scene_prompts),
+                    "duration_seconds": len(scene_prompts) * payload.seconds_per_scene,
+                    "resolution": manifest.get("settings", {}).get("resolution", resolution),
+                    "fps": manifest.get("settings", {}).get("fps", payload.fps),
+                    "quality": manifest.get("settings", {}).get("quality", payload.quality),
+                    "video_codec": quality_report.get("video_codec", "H.264 / libx264"),
+                    "pixel_format": quality_report.get("pixel_format"),
+                    "color_range": quality_report.get("color_range"),
+                    "quality_report": quality_report,
+                    "motion_audit": quality_report.get("motion_audit"),
+                    "format": "MP4 / H.264",
+                    "brand_watermark": "SINTU AI YOUTUBE STUDIO",
+                    "note": "Reused after SHA-256 verification of the existing render and provenance inputs.",
+                }
+                animation_report = manifest.get("settings", {}).get("animation_report")
+                documentary_qa_report = quality_report.get("documentary_qa")
+                documentary_qa_file = None
+                cached_render_valid = True
+            except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+                cached_render_valid = False
+                report_progress("render", "Saved render checkpoint failed integrity validation; a fresh render is required.")
+        if not cached_render_valid:
+            animation_report = None
+            if use_procedural_2d:
+                from .documentary_animation import render_documentary_animation_clips
+                with tempfile.TemporaryDirectory(prefix="sintu-approved-documentary-2d-") as animation_temp:
+                    animation_clips, animation_report = render_documentary_animation_clips(
+                        scene_prompts, payload.seconds_per_scene, Path(animation_temp),
+                        resolution=resolution, fps=payload.fps,
+                        scene_images=image_paths,
+                        scene_image_providers=created_image_providers,
+                    )
+                    rendered = render_ai_clips(
+                        animation_clips, audio_path=audio_path, music_path=music_matches[0],
+                        music_volume=0.16, subtitles=subtitle_lines, transition="fade",
+                        scene_descriptions=scene_prompts,
+                        sound_effects_enabled=payload.sound_effects_enabled,
+                        sound_effects_volume=payload.sound_effects_volume,
+                        resolution=resolution, fps=payload.fps, quality=payload.quality,
+                        progress_callback=report_render_progress,
+                    )
+                rendered["animation_mode"] = "scene-aware 2D documentary animation"
+                rendered["animation_provider"] = animation_report["engine"]
+                rendered["animation_report"] = animation_report
+            else:
+                rendered = render_storyboard(
+                    run.get("topic", "SINTU AI Studio Production"), scene_prompts,
+                    payload.seconds_per_scene, image_paths=image_paths, audio_path=audio_path,
+                    music_path=music_matches[0], music_volume=0.16, subtitles=subtitle_lines,
+                    transition="fade", motion="slow-zoom-in", resolution=resolution,
                     sound_effects_enabled=payload.sound_effects_enabled,
                     sound_effects_volume=payload.sound_effects_volume,
-                    resolution=resolution, fps=payload.fps, quality=payload.quality,
+                    fps=payload.fps, quality=payload.quality,
                     progress_callback=report_render_progress,
                 )
-            rendered["animation_mode"] = "scene-aware 2D documentary animation"
-            rendered["animation_provider"] = animation_report["engine"]
-            rendered["animation_report"] = animation_report
-        else:
-            rendered = render_storyboard(
-                run.get("topic", "SINTU AI Studio Production"), scene_prompts,
-                payload.seconds_per_scene, image_paths=image_paths, audio_path=audio_path,
-                music_path=music_matches[0], music_volume=0.16, subtitles=subtitle_lines,
-                transition="fade", motion="slow-zoom-in", resolution=resolution,
-                sound_effects_enabled=payload.sound_effects_enabled,
-                sound_effects_volume=payload.sound_effects_volume,
-                fps=payload.fps, quality=payload.quality,
-                progress_callback=report_render_progress,
-            )
-        render_output_path = OUTPUT_DIR / rendered["filename"]
-        quality_report = rendered.get("quality_report") if isinstance(rendered, dict) else None
-        if not isinstance(quality_report, dict) or quality_report.get("verified") is not True:
-            raise RenderFailed("Renderer did not return a verified quality report; provenance PASS withheld.")
-        documentary_qa_report = None
-        if use_procedural_2d and subtitle_lines:
-            # Independently re-open the final MP4 and inspect actual burned Hindi
-            # glyph pixels; renderer metadata or character counts are not enough.
-            from .documentary_qa import audit_documentary_mp4
-            width, height = (int(value) for value in resolution.split("x"))
+            render_output_path = OUTPUT_DIR / rendered["filename"]
+            quality_report = rendered.get("quality_report") if isinstance(rendered, dict) else None
+            if not isinstance(quality_report, dict) or quality_report.get("verified") is not True:
+                raise RenderFailed("Renderer did not return a verified quality report; provenance PASS withheld.")
+            documentary_qa_report = None
+            if use_procedural_2d and subtitle_lines:
+                # Independently re-open the final MP4 and inspect actual burned Hindi
+                # glyph pixels; renderer metadata or character counts are not enough.
+                from .documentary_qa import audit_documentary_mp4
+                width, height = (int(value) for value in resolution.split("x"))
+                try:
+                    documentary_qa_report = audit_documentary_mp4(
+                        render_output_path,
+                        subtitle_lines,
+                        [payload.seconds_per_scene] * len(scene_prompts),
+                        width,
+                        height,
+                    )
+                except Exception as exc:
+                    raise RenderFailed(f"Independent documentary MP4/subtitle QA failed: {exc}") from exc
+                if documentary_qa_report.get("passed") is not True:
+                    raise RenderFailed("Independent documentary MP4/subtitle pixel QA did not pass.")
+                documentary_qa_file = Path(documentary_qa_report["report_path"])
+                rendered["documentary_qa"] = documentary_qa_report
+                quality_report["documentary_qa"] = documentary_qa_report
+            thumbnail_result = create_video_frame_thumbnail(render_output_path, run_id)
+            thumbnail_path = thumbnail_result["path"]
             try:
-                documentary_qa_report = audit_documentary_mp4(
-                    render_output_path,
-                    subtitle_lines,
-                    [payload.seconds_per_scene] * len(scene_prompts),
-                    width,
-                    height,
+                manifest = write_render_manifest(
+                    data_dir=DATA_DIR,
+                    run_id=run_id,
+                    format_id=run["format_id"],
+                    topic=run.get("topic", ""),
+                    output_path=render_output_path,
+                    asset_paths=[*image_paths, audio_path, music_matches[0], thumbnail_path,
+                                 *([Path(documentary_qa_report["report_path"])] if documentary_qa_report else [])],
+                    settings={
+                        "resolution": resolution,
+                        "fps": payload.fps,
+                        "quality": payload.quality,
+                        "seconds_per_scene": payload.seconds_per_scene,
+                        "scene_count": len(scene_prompts),
+                        "subtitles_burned_in": bool(subtitle_lines),
+                        "animation_report": animation_report if use_procedural_2d else None,
+                        "research_evidence_sha256": research_record["sha256"] if research_record else None,
+                        "research_evidence_status": "STRUCTURAL_TRACEABILITY_VALIDATED_NOT_FACT_VERIFIED" if research_record else None,
+                    },
+                    engines={
+                        "image": created_image_providers[0] if created_image_providers else "SINTU Scene-aware 2D Animation",
+                        "image_providers_by_scene": list(created_image_providers),
+                        "animation": animation_report["engine"] if animation_report else None,
+                        "voice": str(voice_result.get("provider") or "local"),
+                        "music": str(music_result.get("provider") or "local"),
+                        "renderer": "FFmpeg",
+                        "thumbnail": "FFmpeg verified MP4 representative frame",
+                    },
+                    quality_report=quality_report,
                 )
             except Exception as exc:
-                raise RenderFailed(f"Independent documentary MP4/subtitle QA failed: {exc}") from exc
-            if documentary_qa_report.get("passed") is not True:
-                raise RenderFailed("Independent documentary MP4/subtitle pixel QA did not pass.")
-            documentary_qa_file = Path(documentary_qa_report["report_path"])
-            rendered["documentary_qa"] = documentary_qa_report
-            quality_report["documentary_qa"] = documentary_qa_report
-        thumbnail_result = create_video_frame_thumbnail(render_output_path, run_id)
-        thumbnail_path = thumbnail_result["path"]
-        try:
-            manifest = write_render_manifest(
-                data_dir=DATA_DIR,
-                run_id=run_id,
-                format_id=run["format_id"],
-                topic=run.get("topic", ""),
-                output_path=render_output_path,
-                asset_paths=[*image_paths, audio_path, music_matches[0], thumbnail_path,
-                             *([Path(documentary_qa_report["report_path"])] if documentary_qa_report else [])],
-                settings={
-                    "resolution": resolution,
-                    "fps": payload.fps,
-                    "quality": payload.quality,
-                    "seconds_per_scene": payload.seconds_per_scene,
-                    "scene_count": len(scene_prompts),
-                    "subtitles_burned_in": bool(subtitle_lines),
-                    "animation_report": animation_report if use_procedural_2d else None,
-                    "research_evidence_sha256": research_record["sha256"] if research_record else None,
-                    "research_evidence_status": "STRUCTURAL_TRACEABILITY_VALIDATED_NOT_FACT_VERIFIED" if research_record else None,
-                },
-                engines={
-                    "image": created_image_providers[0] if created_image_providers else "SINTU Scene-aware 2D Animation",
-                    "image_providers_by_scene": list(created_image_providers),
-                    "animation": animation_report["engine"] if animation_report else None,
-                    "voice": str(voice_result.get("provider") or "local"),
-                    "music": str(music_result.get("provider") or "local"),
-                    "renderer": "FFmpeg",
-                    "thumbnail": "FFmpeg verified MP4 representative frame",
-                },
-                quality_report=quality_report,
+                (OUTPUT_DIR / rendered["filename"]).unlink(missing_ok=True)
+                raise RenderFailed("Could not persist the render provenance manifest; the MP4 result is withheld.") from exc
+            render_manifest_file = DATA_DIR / manifest["manifest_path"]
+
+        else:
+            report_progress(
+                "render", "Reusing SHA-256-verified MP4; skipping image/voice/music regeneration and FFmpeg render.",
+                render_reused=True,
             )
-        except Exception as exc:
-            (OUTPUT_DIR / rendered["filename"]).unlink(missing_ok=True)
-            raise RenderFailed("Could not persist the render provenance manifest; the MP4 result is withheld.") from exc
-        render_manifest_file = DATA_DIR / manifest["manifest_path"]
+            render_verified = True
         # Once the MP4 and its provenance manifest are verified, a later ZIP/package
         # failure must not delete this expensive, independently verified render.
         render_verified = True
