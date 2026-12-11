@@ -4730,6 +4730,29 @@ def test_rotating_owner_totp_secret_allows_new_code_in_same_time_step(tmp_path, 
 
 
 
+
+def test_reference_image_upload_api_uses_validated_local_storage(tmp_path, monkeypatch):
+    from io import BytesIO
+    from PIL import Image
+
+    client = client_for_test(tmp_path, monkeypatch)
+    captured = {}
+
+    def save(raw):
+        captured["raw"] = raw
+        return {"image_id": "e" * 32, "url": "/api/images/" + "e" * 32,
+                "reference_conditioning": "stored_only_not_yet_conditioned"}
+
+    monkeypatch.setattr(main, "save_reference_image", save)
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), (12, 34, 56)).save(buffer, format="PNG")
+    response = client.post("/api/images/reference", files={"file": ("reference.png", buffer.getvalue(), "image/png")})
+    assert response.status_code == 200
+    assert response.json()["image_id"] == "e" * 32
+    assert response.json()["reference_conditioning"] == "stored_only_not_yet_conditioned"
+    assert captured["raw"].startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+
+
 def test_production_run_youtube_analytics_history_is_owner_scoped(tmp_path, monkeypatch):
     from app import production_runtime as runtime
 
