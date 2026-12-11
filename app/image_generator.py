@@ -118,8 +118,9 @@ def image_status():
 
 
 def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait",
-                   reference_image_id: str | None = None) -> dict:
-    status = image_status()
+                   reference_image_id: str | None = None, _status: dict | None = None) -> dict:
+    # A production run can reuse its single capability snapshot across all scenes.
+    status = _status if isinstance(_status, dict) else image_status()
     if kind not in {"scene", "thumbnail"}:
         raise ValueError("Image kind must be scene or thumbnail.")
     if aspect not in {"portrait", "landscape", "square"}:
