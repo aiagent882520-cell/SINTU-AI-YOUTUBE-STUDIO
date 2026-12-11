@@ -5835,7 +5835,11 @@ def _documentary_voice_requirement_error(format_id: str, voice_health: dict) -> 
 
 
 @app.post("/api/production/runs/{run_id}/produce-media")
-def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, request: Request):
+def produce_approved_run_media(
+    run_id: str,
+    request: Request,
+    payload: ProductionMediaInput = ProductionMediaInput(),
+):
     """Generate local scene images, Hindi voice, original music and a verified MP4 for an approved run."""
     if not re.fullmatch(r"[a-f0-9]{32}", run_id):
         raise HTTPException(status_code=400, detail="Invalid production run ID.")
