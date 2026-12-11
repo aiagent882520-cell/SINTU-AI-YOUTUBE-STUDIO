@@ -6027,6 +6027,18 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         quality_report = rendered.get("quality_report") if isinstance(rendered, dict) else None
         if not isinstance(quality_report, dict) or quality_report.get("verified") is not True:
             raise RenderFailed("Renderer did not return a verified quality report; provenance PASS withheld.")
+        transition_owner_media_stage(
+            run_id, "editing", "running", owner_username=owner,
+        )
+        transition_owner_media_stage(
+            run_id, "editing", "completed", owner_username=owner,
+            evidence=(
+                f"FFmpeg assembled the approved {len(scene_prompts)}-scene timeline; "
+                f"verified MP4 {rendered.get('video_id', '')}, "
+                f"{rendered.get('duration_seconds', 0)}s, {rendered.get('resolution', resolution)}, "
+                f"motion audit {quality_report.get('motion_audit', {}).get('motion_ratio', 'not reported')}."
+            ),
+        )
         documentary_qa_report = None
         if use_procedural_2d and subtitle_lines:
             # Independently re-open the final MP4 and inspect actual burned Hindi
@@ -6128,6 +6140,19 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         )
         delivery_package_file = DATA_DIR / delivery_package["path"]
         package_verified = True
+        if delivery_package.get("captions_included") is not True:
+            raise RenderFailed("Localization stage requires a verified timed Hindi SRT inside the delivery ZIP.")
+        transition_owner_media_stage(
+            run_id, "localization", "running", owner_username=owner,
+        )
+        transition_owner_media_stage(
+            run_id, "localization", "completed", owner_username=owner,
+            evidence=(
+                f"Verified Hindi scene-aligned captions: {len(caption_lines)} cues, "
+                f"{payload.seconds_per_scene}s per cue; timed SRT included in SHA-256-verified delivery ZIP. "
+                f"Burned into MP4: {bool(subtitle_lines)}. No translation languages are claimed."
+            ),
+        )
         package_summary = {
             key: delivery_package[key] for key in (
                 "verified", "path", "filename", "size_bytes", "sha256",
@@ -6145,6 +6170,20 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             "source": thumbnail_result["source"],
         }
         rendered["delivery_package"] = package_summary
+        if (rendered.get("brand_watermark") != "SINTU AI YOUTUBE STUDIO"
+                or not thumbnail_result.get("relative_path")
+                or delivery_package.get("thumbnail_included") is not True):
+            raise RenderFailed("Branding stage requires verified SINTU watermark metadata and a packaged thumbnail.")
+        transition_owner_media_stage(
+            run_id, "branding", "running", owner_username=owner,
+        )
+        transition_owner_media_stage(
+            run_id, "branding", "completed", owner_username=owner,
+            evidence=(
+                "Renderer confirms mandatory SINTU AI YOUTUBE STUDIO watermark; "
+                f"representative thumbnail {thumbnail_result['relative_path']} included in verified delivery ZIP."
+            ),
+        )
         transition_owner_media_stage(
             run_id, "render", "completed", owner_username=owner,
             evidence=f"Verified MP4 {rendered.get('video_id', '')}; provenance manifest {manifest['manifest_path']}; quality report PASS.",
