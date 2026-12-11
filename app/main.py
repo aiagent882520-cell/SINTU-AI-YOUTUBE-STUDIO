@@ -6647,7 +6647,7 @@ def _produce_approved_run_media(
                 from .documentary_animation import render_documentary_animation_clips
                 with tempfile.TemporaryDirectory(prefix="sintu-approved-documentary-2d-") as animation_temp:
                     animation_clips, animation_report = render_documentary_animation_clips(
-                        scene_prompts, payload.seconds_per_scene, Path(animation_temp),
+                        visual_scene_prompts, payload.seconds_per_scene, Path(animation_temp),
                         resolution=resolution, fps=payload.fps,
                         scene_images=image_paths,
                         scene_image_providers=created_image_providers,
@@ -6655,7 +6655,7 @@ def _produce_approved_run_media(
                     rendered = render_ai_clips(
                         animation_clips, audio_path=audio_path, music_path=music_matches[0],
                         music_volume=0.16, subtitles=subtitle_lines, transition="fade",
-                        scene_descriptions=scene_prompts,
+                        scene_descriptions=visual_scene_prompts,
                         sound_effects_enabled=payload.sound_effects_enabled,
                         sound_effects_volume=payload.sound_effects_volume,
                         resolution=resolution, fps=payload.fps, quality=payload.quality,
@@ -6685,7 +6685,7 @@ def _produce_approved_run_media(
                 ]
             else:
                 rendered = render_storyboard(
-                    run.get("topic", "SINTU AI Studio Production"), scene_prompts,
+                    run.get("topic", "SINTU AI Studio Production"), visual_scene_prompts,
                     payload.seconds_per_scene, image_paths=image_paths, audio_path=audio_path,
                     music_path=music_matches[0], music_volume=0.16, subtitles=subtitle_lines,
                     transition="fade", motion="slow-zoom-in", resolution=resolution,
