@@ -92,9 +92,12 @@ def mix_local_production_audio(
         raise AudioMixFailed("Refusing to overwrite an existing or symlinked audio output.")
     with tempfile.TemporaryDirectory(prefix="sintu-audio-mix-") as temporary:
         sfx_path = Path(temporary) / "scene-sound-effects.wav"
-        sfx_result = generate_scene_sound_effects(
-            scene_prompts, [seconds_per_scene] * len(scene_prompts),
-            sfx_path, volume=1.0 if sound_effects_volume > 0 else 0.0,
+        sfx_result = (
+            generate_scene_sound_effects(
+                scene_prompts, [seconds_per_scene] * len(scene_prompts),
+                sfx_path, volume=1.0,
+            )
+            if sound_effects_volume > 0 else None
         )
         command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
                    "-i", str(voice_path), "-stream_loop", "-1", "-i", str(music_path)]
