@@ -971,7 +971,7 @@ def transition_owner_media_stage(
 ) -> dict[str, Any] | None:
     """Advance verified local audio/render/package stages from an authenticated Owner action."""
     if stage_id not in {"audio", "render", "package"}:
-        raise ValueError("Owner media action may only advance render or package stages.")
+        raise ValueError("Owner media action may only advance audio, render or package stages.")
     if status not in {"running", "completed", "paused"}:
         raise ValueError("Unsupported Owner media stage status.")
     if not owner_username or len(owner_username) > 120:
