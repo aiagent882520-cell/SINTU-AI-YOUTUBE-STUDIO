@@ -172,7 +172,7 @@ def _extract_hindi_narration_section(output_text: str) -> str:
     if not isinstance(output_text, str) or not output_text.strip():
         raise ValueError("Approved script output is empty.")
     heading = re.compile(
-        r"^\\s{0,3}#{0,6}\\s*(?:HINDI NARRATION|NARRATION SCRIPT|VOICEOVER SCRIPT)\\s*#*\\s*$",
+        r"^\s{0,3}#{0,6}\s*(?:HINDI NARRATION|NARRATION SCRIPT|VOICEOVER SCRIPT)\s*#*\s*$",
         re.IGNORECASE,
     )
     lines = output_text.splitlines()
@@ -182,12 +182,12 @@ def _extract_hindi_narration_section(output_text: str) -> str:
     narration_lines = []
     for line in lines[start + 1:]:
         stripped = line.strip()
-        if re.match(r"^#{1,6}\\s+", stripped):
+        if re.match(r"^#{1,6}\s+", stripped):
             break
         if stripped:
-            stripped = re.sub(r"^(?:[-*]\\s+|\\d{1,3}[.)]\\s+)", "", stripped)
+            stripped = re.sub(r"^(?:[-*]\s+|\d{1,3}[.)]\s+)", "", stripped)
             narration_lines.append(stripped)
-    narration = "\\n".join(narration_lines).strip()
+    narration = "\n".join(narration_lines).strip()
     if not narration or len(narration) > 4000:
         raise ValueError("Hindi narration must contain 1 to 4000 characters.")
     from .voice_generator import hindi_letter_ratio
@@ -1614,7 +1614,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 + (
                     "Include a section headed exactly HINDI NARRATION containing only the final spoken Hindi "
                     "Devanagari narration, with no scene directions, labels, timestamps or English commentary. "
-                    "Keep it between 1 and 4000 characters and at least 95% Devanagari letters.\\n"
+                    "Keep it between 1 and 4000 characters and at least 95% Devanagari letters.\n"
                     if stage_id == "script"
                     else ""
                 )
