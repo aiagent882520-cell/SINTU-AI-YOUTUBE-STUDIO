@@ -5978,12 +5978,45 @@ def production_media_job_status(job_id: str, request: Request):
     }
 
 
+@app.get("/api/production/media-jobs")
+def list_production_media_jobs(request: Request, limit: int = 50):
+    """Owner-scoped queue feed for the mobile production dashboard."""
+    owner = _production_project_owner(request)
+    try:
+        jobs = durable_render_queue.list_items(
+            owner, project_id_prefix=MEDIA_PROJECT_PREFIX, limit=max(1, min(int(limit), 100))
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {
+        "worker": production_media_worker.status(),
+        "jobs": [
+            {
+                "queue_id": job["id"],
+                "run_id": (job.get("payload") or {}).get("run_id"),
+                "status": job["status"],
+                "attempts": job["attempts"],
+                "max_attempts": job["max_attempts"],
+                "last_error": job.get("last_error"),
+                "result": job.get("result"),
+                "created_at": job["created_at"],
+                "updated_at": job["updated_at"],
+                "cancel_requested": bool(job.get("cancel_requested")),
+            }
+            for job in jobs
+        ],
+    }
+
+
 @app.post("/api/production/media-jobs/{job_id}/cancel")
 def cancel_production_media_job(job_id: str, request: Request):
     owner = _production_project_owner(request)
-    job = durable_render_queue.request_cancel(owner, job_id)
-    if not job or not str(job.get("project_id", "")).startswith(MEDIA_PROJECT_PREFIX):
+    existing = durable_render_queue.get_item(owner, job_id)
+    if not existing or not str(existing.get("project_id", "")).startswith(MEDIA_PROJECT_PREFIX):
         raise HTTPException(status_code=404, detail="Production media job not found.")
+    job = durable_render_queue.request_cancel(owner, job_id)
+    if not job:
+        raise HTTPException(status_code=409, detail="Production media job changed before cancellation could be recorded.")
     return {"queue_id": job_id, "status": job["status"],
             "cancel_requested": bool(job.get("cancel_requested")),
             "detail": "Cancellation recorded; an active local render will unwind before its lease is released."}
