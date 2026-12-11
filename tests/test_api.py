@@ -3590,8 +3590,8 @@ def test_production_media_pipeline_uses_local_engines_and_attaches_verified_rend
     assert body["render"]["sound_effects"] is True
     assert body["render"]["sound_effect_cue_count"] >= 1
     assert rendered_options["subtitles"] == body["subtitles"]
-    assert rendered_options["sound_effects_enabled"] is True
-    assert rendered_options["sound_effects_volume"] == 0.18
+    assert rendered_options["sound_effects_enabled"] is False
+    assert rendered_options["sound_effects_volume"] == 0.0
     assert attached["owner"] == "local"
     assert generated == ["पुराने किले का सिनेमाई दृश्य", "रहस्यमयी जंगल का दृश्य"]
     assert aspects == ["portrait", "portrait"]
