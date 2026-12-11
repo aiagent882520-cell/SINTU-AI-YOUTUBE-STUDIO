@@ -14,7 +14,8 @@ import uuid
 import time
 
 from .image_generator import IMAGE_DIR
-from .comfyui_client import video_workflow_status, generate_video_bytes, ComfyUIUnavailable
+from .comfyui_client import (video_workflow_status, image_to_video_workflow_status,
+                             generate_video_bytes, ComfyUIUnavailable)
 from .policy import paid_upgrades_allowed
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,12 +38,16 @@ def video_status():
     enabled = os.getenv("ENABLE_PAID_MEDIA_GENERATION", "").lower() == "true" and paid_upgrades_allowed()
     key_set = bool(os.getenv("GEMINI_API_KEY"))
     local = video_workflow_status()
+    local_i2v = image_to_video_workflow_status()
+    diagnostics = ("server_reachable", "workflow_valid", "nodes_verified", "missing_nodes", "missing_models", "reason")
     return {
-        "available": local["available"] or (enabled and key_set),
+        "available": local["available"] or local_i2v["available"] or (enabled and key_set),
         "local_available": local["available"],
-        "local_engine": "ComfyUI" if local["available"] else None,
+        "local_image_to_video_available": local_i2v["available"],
+        "local_engine": "ComfyUI" if (local["available"] or local_i2v["available"]) else None,
         "local_workflow_configured": local["workflow_configured"],
-        "local_diagnostics": {key: local.get(key) for key in ("server_reachable", "workflow_valid", "nodes_verified", "missing_nodes", "missing_models", "reason")},
+        "local_image_to_video_diagnostics": {key: local_i2v.get(key) for key in diagnostics},
+        "local_diagnostics": {key: local.get(key) for key in diagnostics},
         "paid_available": enabled and key_set,
         "provider": "Google Gemini API",
         "model": MODEL,
@@ -249,21 +254,35 @@ def generate_video(prompt: str, aspect_ratio: str = "9:16", resolution: str = "7
     if style not in styles:
         raise ValueError("Unsupported video style.")
     full_prompt = f"{styles[style]} {prompt}. Target duration: approximately {duration_seconds} seconds. Create one coherent short clip with intentional subject movement, camera movement, lighting and a clear visual composition. No visible text: no text, no letters, no words, no subtitles, no captions, no logos, no watermarks. The final SINTU AI YOUTUBE STUDIO logo is added later by the renderer."
-    if status["local_available"]:
+    local_ready = (status["local_image_to_video_available"] if reference_image_id
+                   else status["local_available"])
+    if local_ready:
+        reference_path = None
         if reference_image_id:
-            raise VideoUnavailable("Current free ComfyUI workflow supports text-to-video. Remove the reference image or configure an image-to-video workflow connector later.")
+            if not re.fullmatch(r"[a-f0-9]{32}", reference_image_id):
+                raise ValueError("Invalid reference image ID.")
+            reference_path = IMAGE_DIR / f"{reference_image_id}.jpg"
+            if (reference_path.is_symlink() or not reference_path.is_file()
+                    or not reference_path.resolve().is_relative_to(IMAGE_DIR.resolve())):
+                raise FileNotFoundError("Reference image not found or unsafe.")
         short_side = {"360p": 360, "720p": 720, "1080p": 1080, "4k": 2160}[resolution]
         width, height = (short_side, round(short_side * 16 / 9)) if aspect_ratio == "9:16" else (round(short_side * 16 / 9), short_side)
         try:
-            video_bytes = _validate_video(generate_video_bytes(full_prompt, width, height, duration_seconds * 24, 24))
+            video_bytes = _validate_video(generate_video_bytes(
+                full_prompt, width, height, duration_seconds * 24, 24,
+                reference_image_path=reference_path,
+            ))
         except ComfyUIUnavailable as exc:
             raise VideoUnavailable(str(exc)) from None
         video_id, output = _store_video_atomically(video_bytes)
         return {"video_id": video_id, "url": f"/api/ai-videos/{video_id}", "filename": output.name,
                 "format": "MP4", "size_bytes": output.stat().st_size, "duration_seconds": duration_seconds,
                 "aspect_ratio": aspect_ratio, "resolution": resolution, "style": style,
-                "provider": "ComfyUI (local)", "model": "Configured ComfyUI workflow", "requested_duration_seconds": duration_seconds, "local": True,
-                "notice": "Generated locally by your configured ComfyUI video workflow. Review quality and model license."}
+                "provider": "ComfyUI (local)", "model": "Configured ComfyUI image-to-video workflow" if reference_image_id else "Configured ComfyUI text-to-video workflow",
+                "requested_duration_seconds": duration_seconds, "local": True,
+                "task": "image_to_video" if reference_image_id else "text_to_video",
+                "reference_image_used": bool(reference_image_id),
+                "notice": "Generated locally by your configured ComfyUI video workflow. Review motion quality and model license."}
     if not status["paid_available"]:
         raise VideoUnavailable("Free video generation needs a local ComfyUI video workflow. Paid generation remains locked until revenue and approval.")
     user_input = [{"type": "text", "text": full_prompt}]
