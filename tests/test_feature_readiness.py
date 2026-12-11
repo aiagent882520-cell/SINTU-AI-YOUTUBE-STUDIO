@@ -46,3 +46,15 @@ def test_device_and_owner_gates_are_explicit():
     assert by_id["android_application"]["device_required"] is True
     assert by_id["youtube_upload"]["owner_approval_required"] is True
     assert by_id["youtube_upload"]["external_dependencies"]
+
+def test_registered_source_paths_exist_in_checkout():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    missing = {
+        path
+        for feature in FEATURES
+        for path in feature["files"]
+        if not (root / path).exists()
+    }
+    assert not missing, f"Feature register references missing paths: {sorted(missing)}"
