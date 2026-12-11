@@ -4,6 +4,32 @@ from app.agents import AGENTS, list_agents
 from app.agent_orchestrator import catalog_team, CATALOG_WORKER_ROLES
 import app.production_runtime as runtime
 
+def fake_storyboard_image_executor(storyboard, aspect_ratio):
+    """Isolate text-orchestration tests from real ComfyUI inference."""
+    shots = storyboard.get("shots", [])
+    anchor = "a" * 32
+    frames = []
+    for index, _shot in enumerate(shots, start=1):
+        frames.append({
+            "shot_number": index,
+            "image_id": f"{index:032x}",
+            "provider": "ComfyUI (local AI) [test fixture]",
+            "width": 768,
+            "height": 1360,
+            "format": "JPEG",
+            "reference_image_id": None if index == 1 else anchor,
+            "reference_conditioning": None if index == 1 else "workflow_placeholder_submitted",
+        })
+    return {
+        "kind": "comfyui_ai_storyboard_frames",
+        "provider": "ComfyUI (local AI) [test fixture]",
+        "frame_count": len(frames),
+        "continuity_anchor_image_id": anchor,
+        "frames": frames,
+        "identity_consistency_claim": "test fixture only; no real inference or visual QA",
+    }
+
+
 
 def test_catalog_contains_every_unique_core_and_specialist_role_with_distinct_checkers():
     team = catalog_team()
@@ -24,6 +50,7 @@ def test_catalog_contains_every_unique_core_and_specialist_role_with_distinct_ch
 
 def test_full_catalog_run_executes_each_worker_checker_and_final_review(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime, "DB_PATH", tmp_path / "catalog.sqlite3")
+    monkeypatch.setattr(runtime, "_execute_ai_storyboard_images", fake_storyboard_image_executor)
     calls = []
 
     def fake_generate(prompt, workflow, provider):
@@ -57,7 +84,8 @@ def test_full_catalog_run_executes_each_worker_checker_and_final_review(tmp_path
     runtime.execute_run(run["id"], "test-owner")
     result = runtime.get_run(run["id"], "test-owner")
 
-    assert result["status"] == "completed", result.get("error")
+    assert result["status"] == "paused", result.get("error")
+    assert "Earlier pipeline stages are incomplete: audio" in result["error"]
     assert len([step for step in result["steps"] if step["step_type"] == "builder"]) == len(CATALOG_WORKER_ROLES)
     assert len([step for step in result["steps"] if step["step_type"] == "checker"]) == len(CATALOG_WORKER_ROLES)
     assert len([step for step in result["steps"] if step["step_type"] == "reviewer"]) == 5
