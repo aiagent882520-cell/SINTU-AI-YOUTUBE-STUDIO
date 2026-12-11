@@ -6930,6 +6930,26 @@ def _produce_approved_run_media(
                 documentary_qa_file = Path(documentary_qa_report["report_path"])
                 rendered["documentary_qa"] = documentary_qa_report
                 quality_report["documentary_qa"] = documentary_qa_report
+            if isinstance(final_acceptance_report, dict) and documentary_qa_report:
+                final_acceptance_report["subtitle_visual_pixel_qa"] = documentary_qa_report.get("subtitle_pixel_audit")
+                final_acceptance_report["documentary_mp4_qa"] = {
+                    "passed": documentary_qa_report.get("passed"),
+                    "audio_quality": documentary_qa_report.get("audio_quality"),
+                    "visual_scene_audit": documentary_qa_report.get("visual_scene_audit"),
+                }
+                temporary_acceptance = final_acceptance_report_file.with_name(
+                    "." + final_acceptance_report_file.stem + "-" + secrets.token_hex(6) + ".tmp"
+                )
+                try:
+                    temporary_acceptance.write_text(
+                        json.dumps(final_acceptance_report, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                    os.replace(temporary_acceptance, final_acceptance_report_file)
+                finally:
+                    temporary_acceptance.unlink(missing_ok=True)
+                rendered["final_acceptance_qa"] = final_acceptance_report
+                quality_report["final_acceptance_qa"] = final_acceptance_report
             thumbnail_result = create_video_frame_thumbnail(render_output_path, run_id)
             thumbnail_path = thumbnail_result["path"]
             try:
