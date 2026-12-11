@@ -6036,7 +6036,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                 f"FFmpeg assembled the approved {len(scene_prompts)}-scene timeline; "
                 f"verified MP4 {rendered.get('video_id', '')}, "
                 f"{rendered.get('duration_seconds', 0)}s, {rendered.get('resolution', resolution)}, "
-                f"motion audit {quality_report.get('motion_audit', {}).get('motion_ratio', 'not reported')}."
+                f"motion audit {(quality_report.get('motion_audit') or {}).get('motion_ratio', 'not reported')}."
             ),
         )
         documentary_qa_report = None
