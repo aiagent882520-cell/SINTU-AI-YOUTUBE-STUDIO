@@ -447,7 +447,7 @@ def _replace_video_placeholders(value, reference_name):
         return {key: _replace_video_placeholders(item, reference_name) for key, item in value.items()}
     if isinstance(value, list):
         return [_replace_video_placeholders(item, reference_name) for item in value]
-    return reference_name if value == "__SINTU_IMAGE__" else value
+    return reference_name if value in {"__SINTU_IMAGE__", "__SINTU_REFERENCE_IMAGE__"} else value
 
 
 def generate_video_bytes(prompt, width, height, frames, fps=24, timeout_seconds=600,
