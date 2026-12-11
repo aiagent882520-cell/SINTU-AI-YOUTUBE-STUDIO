@@ -201,9 +201,16 @@ def build_pipeline_plan(
         "format_id": clean_format,
         "execution_started": False,
         "execution_allowed": False,
-        "stage_execution_implemented": False,
+        "stage_execution_implemented": True,
         "stage_role_dispatch_integrated": True,
-        "stage_execution_note": "Existing specialist/checker roles advance matching applicable stage checkpoints. The authenticated Owner media action advances verified render and package stages; publishing, analytics and learning executors remain unintegrated, so this is not full 21-stage execution.",
+        "stage_execution_note": (
+            "The queued worker executes assigned specialist/checker roles through the pre-approval creative package. "
+            "After explicit Owner review, the local media endpoint executes generation, audio, edit preparation, "
+            "localization, branding, render and package checkpoints. YouTube publishing remains a separate "
+            "per-upload Owner-authorized action; analytics sync requires a connected channel and learning "
+            "requires verified production and analytics evidence. The 21-stage plan is therefore not a claim "
+            "that every stage auto-executes without its required inputs or approvals."
+        ),
         "free_first": True,
         "paid_auto_activation": False,
         "publishing_enabled": False,
