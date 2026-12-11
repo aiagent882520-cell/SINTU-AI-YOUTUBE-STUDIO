@@ -896,6 +896,9 @@ def transition_owner_media_stage(
             # media checkpoint after a later stage failed. Final render/package
             # completion is guarded by the API and cannot be silently overwritten.
             "completed": {"running"} if stage_id in {"generation", "audio", "editing", "localization", "branding", "render"} else set(),
+            # Pre-approval dispatch may skip a media stage with no text specialist;
+            # an authenticated Owner media job can reopen that deferred checkpoint.
+            "skipped": {"running"} if stage_id in {"generation", "audio", "editing", "localization", "branding"} else set(),
         }
         if status not in transitions.get(stage["status"], set()):
             raise ValueError(f"Invalid Owner media stage transition: {stage['status']} -> {status}.")
@@ -1254,14 +1257,11 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             "mapped=" + json.dumps(role_routing["stages"], ensure_ascii=False)[:3000]
             + "; unmapped=" + json.dumps(role_routing["unmapped_roles"], ensure_ascii=False)[:1000],
         )
-        media_stage_ids = {"generation", "audio", "editing", "localization", "branding"}
         for stage in role_routing["stages"]:
             stage_id = stage["stage_id"]
-            # Media stages must remain resumable for the authenticated post-Owner executor,
-            # even when this format has no text-only specialist assigned to them.
-            if (stage_id in media_stage_ids
-                    or stage_order.get(stage_id, 99) > stage_order.get("quality", 15)
-                    or stage["roles"]
+            # Unassigned pre-approval stages are marked skipped; the authenticated
+            # post-Owner media executor may explicitly reopen its media checkpoints.
+            if (stage_order.get(stage_id, 99) > stage_order.get("quality", 15) or stage["roles"]
                     or (stage_id == "quality" and REVIEWERS)
                     or (stage_id == "research" and research_record)):
                 continue
