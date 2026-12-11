@@ -1013,9 +1013,12 @@ def transition_owner_media_stage(
         transitions = {
             "pending": {"running"},
             "paused": {"running"},
+            "blocked": {"running"},
             "running": {"completed", "paused"},
             "completed": set(),
         }
+        if stage_id == "audio" and stage["status"] == "skipped":
+            transitions["skipped"] = {"running"}
         if status not in transitions.get(stage["status"], set()):
             raise ValueError(f"Invalid Owner media stage transition: {stage['status']} -> {status}.")
         now = _now()
