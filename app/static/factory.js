@@ -135,7 +135,12 @@
           ...(transitionText?{scene_transitions:transitionText.split(",").map(value=>value.trim().toLowerCase()).filter(Boolean)}:{})
         })
       });
-      notice(result.detail||"Verified MP4 and production ZIP ready. Publishing remains disabled.");
+      notice(result.detail||("Media job queued: "+(result.queue_id||"pending")+". Rendering will begin in the local worker; publishing remains disabled."));
+      if(result.status_url){
+        const statusLink=document.createElement("a");statusLink.href=result.status_url;
+        statusLink.textContent="Open media job status";statusLink.rel="noopener";
+        $("factoryNotice").append(document.createTextNode(" "),statusLink);
+      }
       await loadRuns();
       if(result.render?.url || result.render?.video_id){
         const link=document.createElement("a");link.href=result.render.url||("/api/videos/"+encodeURIComponent(result.render.video_id));
