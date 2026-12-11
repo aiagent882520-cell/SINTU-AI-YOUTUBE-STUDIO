@@ -43,6 +43,7 @@ from .agents import list_agents
 from .production_catalog import production_catalog
 from .studio_scope import agent_registry, production_plan, scope_summary
 from . import studio_engine, durable_render_queue, render_process
+from .production_media_worker import production_media_worker, MEDIA_PROJECT_PREFIX
 from .policy import paid_upgrades_allowed, production_actions_allowed, external_publishing_allowed
 from .blender_renderer import BLENDER_DIR, blender_status, render_scene, BlenderUnavailable, BlenderRenderFailed
 from .agent_orchestrator import workflow_team, orchestration_summary
@@ -91,12 +92,15 @@ async def app_lifespan(application: FastAPI):
         recover_interrupted_runs()
         durable_render_queue.recover_expired_leases()
         production_factory_supervisor.start()
+        production_media_worker.configure(_execute_queued_production_media)
+        production_media_worker.start()
         start_flow_auto_import(DATA_DIR, AI_VIDEO_DIR)
         yield
     finally:
         # Always release both workers, including when startup partially fails.
         try:
             production_factory_supervisor.stop()
+            production_media_worker.stop()
         finally:
             stop_flow_auto_import()
 
@@ -5428,6 +5432,7 @@ def production_factory_health(request: Request):
         },
         "engines": engines,
         "background_worker": production_factory_supervisor.status(),
+        "media_worker": production_media_worker.status(),
         "policy": {"free_first": True, "paid_auto_activation": False, "publishing_enabled": False},
         "notice": "Configured means credentials/settings exist; it does not prove a successful external API call. Local engine checks reflect the current host only.",
     }
@@ -5917,10 +5922,79 @@ def produce_approved_run_media(
     request: Request,
     payload: ProductionMediaInput = ProductionMediaInput(),
 ):
-    """Generate local scene images, Hindi voice, original music and a verified MP4 for an approved run."""
+    """Queue Owner-approved local media production; rendering runs outside the HTTP request."""
     if not re.fullmatch(r"[a-f0-9]{32}", run_id):
         raise HTTPException(status_code=400, detail="Invalid production run ID.")
     owner = _production_project_owner(request)
+    run = get_production_run(run_id, owner)
+    if not run:
+        raise HTTPException(status_code=404, detail="Production run not found.")
+    if run.get("status") != "completed" or not isinstance(run.get("result"), dict):
+        raise HTTPException(status_code=409, detail="Production package must pass all builder/checker/reviewer gates first.")
+    if any(stage.get("stage_id") == "package" and stage.get("status") == "completed"
+           for stage in run.get("pipeline_stages", []) if isinstance(stage, dict)):
+        raise HTTPException(status_code=409, detail="This production run already has a completed delivery package. Start a new run for a new media build.")
+    try:
+        payload_data = payload.model_dump()
+    except AttributeError:
+        payload_data = payload.dict()
+    try:
+        job = durable_render_queue.enqueue(
+            owner,
+            MEDIA_PROJECT_PREFIX + run_id,
+            {"run_id": run_id, "media_input": payload_data},
+            max_attempts=2,
+            idempotency_key="production-media:" + run_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    return {
+        "run_id": run_id,
+        "queue_id": job["id"],
+        "queue_status": job["status"],
+        "status_url": f"/api/production/media-jobs/{job['id']}",
+        "cancel_url": f"/api/production/media-jobs/{job['id']}/cancel",
+        "detail": "Media job durably queued. The local worker will execute it after Owner approval and revalidate all evidence gates.",
+        "published": False,
+    }
+
+
+@app.get("/api/production/media-jobs/{job_id}")
+def production_media_job_status(job_id: str, request: Request):
+    owner = _production_project_owner(request)
+    job = durable_render_queue.get_item(owner, job_id)
+    if not job or not str(job.get("project_id", "")).startswith(MEDIA_PROJECT_PREFIX):
+        raise HTTPException(status_code=404, detail="Production media job not found.")
+    return {
+        "queue_id": job["id"],
+        "run_id": (job.get("payload") or {}).get("run_id"),
+        "status": job["status"],
+        "attempts": job["attempts"],
+        "max_attempts": job["max_attempts"],
+        "last_error": job.get("last_error"),
+        "result": job.get("result"),
+        "created_at": job["created_at"],
+        "updated_at": job["updated_at"],
+    }
+
+
+@app.post("/api/production/media-jobs/{job_id}/cancel")
+def cancel_production_media_job(job_id: str, request: Request):
+    owner = _production_project_owner(request)
+    job = durable_render_queue.request_cancel(owner, job_id)
+    if not job or not str(job.get("project_id", "")).startswith(MEDIA_PROJECT_PREFIX):
+        raise HTTPException(status_code=404, detail="Production media job not found.")
+    return {"queue_id": job_id, "status": job["status"],
+            "cancel_requested": bool(job.get("cancel_requested")),
+            "detail": "Cancellation recorded; an active local render will unwind before its lease is released."}
+
+
+def _produce_approved_run_media(
+    run_id: str,
+    owner: str,
+    payload: ProductionMediaInput,
+):
+    """Execute a queued local media job after revalidating Owner/evidence gates."""
     run = get_production_run(run_id, owner)
     if not run:
         raise HTTPException(status_code=404, detail="Production run not found.")
@@ -6294,12 +6368,17 @@ def produce_approved_run_media(
                             path.unlink(missing_ok=True)
 
 
+def _execute_queued_production_media(run_id: str, owner: str, media_input: dict) -> dict:
+    """Typed adapter used only by the durable local media worker."""
+    payload = ProductionMediaInput(**media_input)
+    return _produce_approved_run_media(run_id, owner, payload)
+
+
 @app.get("/api/production/runs/{run_id}/package")
 def download_production_delivery_package(run_id: str, request: Request):
     """Download only the authenticated Owner's verified local production ZIP."""
     if not re.fullmatch(r"[a-f0-9]{32}", run_id):
         raise HTTPException(status_code=400, detail="Invalid production run ID.")
-    owner = _production_project_owner(request)
     run = get_production_run(run_id, owner)
     if not run or not isinstance(run.get("result"), dict):
         raise HTTPException(status_code=404, detail="Production run not found.")
