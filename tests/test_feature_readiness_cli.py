@@ -39,7 +39,7 @@ def test_feature_readiness_cli_writes_parseable_json_with_trailing_newline(tmp_p
     )
     assert result.returncode == 0, result.stderr
     raw = output.read_text(encoding="utf-8")
-    assert raw.endswith("\\n")
+    assert raw.endswith("\n")
     report = json.loads(raw)
     assert report["feature_count"] >= 30
     assert report["completion_percentage"] is None
