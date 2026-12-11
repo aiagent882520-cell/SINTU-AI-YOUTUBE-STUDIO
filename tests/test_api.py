@@ -4750,7 +4750,7 @@ def test_reference_image_upload_api_uses_validated_local_storage(tmp_path, monke
     assert response.status_code == 200
     assert response.json()["image_id"] == "e" * 32
     assert response.json()["reference_conditioning"] == "stored_only_not_yet_conditioned"
-    assert captured["raw"].startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+    assert captured["raw"].startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10]))
 
 
 def test_production_run_youtube_analytics_history_is_owner_scoped(tmp_path, monkeypatch):
