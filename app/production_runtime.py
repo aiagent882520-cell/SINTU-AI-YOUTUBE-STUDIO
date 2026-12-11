@@ -1612,6 +1612,13 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     else ""
                 )
                 + (
+                    "Include a section headed exactly HINDI NARRATION containing only the final spoken Hindi "
+                    "Devanagari narration, with no scene directions, labels, timestamps or English commentary. "
+                    "Keep it between 1 and 4000 characters and at least 95% Devanagari letters.\\n"
+                    if stage_id == "script"
+                    else ""
+                )
+                + (
                     "Include a section headed exactly SCENE PROMPTS, then provide 6 to 12 numbered lines "
                     "(1. prompt, 2. prompt...). Each line must be a standalone, richly detailed, text-free "
                     "visual shot prompt with subject, setting, lighting and camera composition. Do not include "
