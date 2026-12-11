@@ -4,6 +4,32 @@ import pytest
 from app.production_runtime import _approved_structured_handoffs, _checker_payload, _execute_ai_storyboard_images, _review_payload, _structured_stage_artifact
 from app.studio_scope import video_formats
 
+def fake_storyboard_image_executor(storyboard, aspect_ratio):
+    """Isolate text-orchestration tests from real ComfyUI inference."""
+    shots = storyboard.get("shots", [])
+    anchor = "a" * 32
+    frames = []
+    for index, _shot in enumerate(shots, start=1):
+        frames.append({
+            "shot_number": index,
+            "image_id": f"{index:032x}",
+            "provider": "ComfyUI (local AI) [test fixture]",
+            "width": 768,
+            "height": 1360,
+            "format": "JPEG",
+            "reference_image_id": None if index == 1 else anchor,
+            "reference_conditioning": None if index == 1 else "workflow_placeholder_submitted",
+        })
+    return {
+        "kind": "comfyui_ai_storyboard_frames",
+        "provider": "ComfyUI (local AI) [test fixture]",
+        "frame_count": len(frames),
+        "continuity_anchor_image_id": anchor,
+        "frames": frames,
+        "identity_consistency_claim": "test fixture only; no real inference or visual QA",
+    }
+
+
 
 def test_all_sixty_video_formats_have_independent_worker_checker_pairs():
     formats = video_formats()
@@ -207,6 +233,7 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
     import app.production_runtime as runtime
 
     monkeypatch.setattr(runtime, "DB_PATH", tmp_path / "runtime.sqlite3")
+    monkeypatch.setattr(runtime, "_execute_ai_storyboard_images", fake_storyboard_image_executor)
     calls = []
     def fake_generate(prompt, workflow, provider):
         calls.append((prompt, workflow, provider))
@@ -239,7 +266,8 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
     runtime.execute_run(run["id"])
     result = runtime.get_run(run["id"])
 
-    assert result["status"] == "completed", result.get("error")
+    assert result["status"] == "paused", result.get("error")
+    assert "Earlier pipeline stages are incomplete: audio" in result["error"]
     assert result["pipeline_stage_evidence_enforced"] is True
     assert next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "audio")["status"] == "pending"
     assert {"audio", "editing", "localization", "branding"}.issubset(set(result["result"]["pipeline_dispatch"]["deferred_stage_ids"]))
@@ -527,7 +555,8 @@ def test_resumed_run_skips_already_approved_specialist_checkpoints(tmp_path, mon
     runtime.execute_run(run["id"])
     result = runtime.get_run(run["id"])
 
-    assert result["status"] == "completed", result.get("error")
+    assert result["status"] == "paused", result.get("error")
+    assert "Earlier pipeline stages are incomplete: audio" in result["error"]
     assert result["result"]["deliverables"]["Script Writer"] == "Previously approved Hindi narration"
     assert result["result"]["deliverables"]["Voice Artist"] == "Voice direction for the approved narration"
     assert next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "audio")["status"] == "pending"
