@@ -133,8 +133,7 @@ For the bundled workflow, keep `COMFYUI_IMAGE_WORKFLOW_PATH=` blank and set `COM
 
 The local ComfyUI client can upload a bounded PNG, JPEG or WebP reference image
 to ComfyUI's input area and replace the `__SINTU_REFERENCE_IMAGE__` placeholder
-in an API-format image workflow. A reference request is rejected before upload
-unless the selected workflow explicitly declares that placeholder. Uploads are
+in an API-format image workflow. A reference request is rejected before upload unless the selected workflow places that placeholder on a ComfyUI `LoadImage` node, routes the loaded image into an IP-Adapter image input, and connects the IP-Adapter output downstream to a `KSampler`. SINTU validates this graph path; placeholder presence in an unrelated field is not accepted. Uploads are
 limited to 15 MiB and the returned ComfyUI identifier is validated before it
 is inserted into the workflow.
 
