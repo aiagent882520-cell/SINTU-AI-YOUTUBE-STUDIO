@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import shutil
 import subprocess
 import tempfile
@@ -134,6 +135,26 @@ def mix_local_production_audio(
                 or int(mixed_info.get("channels", 0)) != 2
                 or abs(mixed_info["duration_seconds"] - duration) > 0.25):
             raise AudioMixFailed("Final mix failed PCM/48 kHz/stereo/duration verification.")
+        loudness = render_process.run_render_process(
+            [ffmpeg, "-hide_banner", "-nostats", "-i", str(output_path),
+             "-af", "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",
+             "-f", "null", "-"],
+            capture_output=True, text=True, timeout=max(90, duration * 8), check=False,
+        )
+        if loudness.returncode != 0:
+            raise AudioMixFailed("Independent EBU R128 loudness/true-peak analysis failed.")
+        reports = re.findall(r'\\{\\s*"input_i"[\\s\\S]*?\\}', loudness.stderr or "")
+        if not reports:
+            raise AudioMixFailed("FFmpeg did not return machine-readable loudness measurements.")
+        measured = json.loads(reports[-1])
+        integrated_lufs = float(measured["input_i"])
+        true_peak_dbtp = float(measured["input_tp"])
+        if (not math.isfinite(integrated_lufs) or not math.isfinite(true_peak_dbtp)
+                or not -18.0 <= integrated_lufs <= -14.0 or true_peak_dbtp > -1.0):
+            raise AudioMixFailed(
+                f"Audio loudness outside acceptance range: {integrated_lufs:.2f} LUFS, "
+                f"{true_peak_dbtp:.2f} dBTP (target -16 LUFS / -1.5 dBTP)."
+            )
     except Exception:
         output_path.unlink(missing_ok=True)
         raise
@@ -144,7 +165,7 @@ def mix_local_production_audio(
         "sample_rate": 48000,
         "channels": 2,
         "codec": "PCM s16le WAV",
-        "loudness_target": "-16 LUFS, -1.5 dBTP",
+        "loudness_target": "-16 LUFS, -1.5 dBTP",\n        "measured_integrated_lufs": round(integrated_lufs, 2),\n        "measured_true_peak_dbtp": round(true_peak_dbtp, 2),
         "narration_provider": "Local Piper TTS",
         "music_provider": "SINTU Procedural Composer (local, original; not AI music)",
         "sound_effects_provider": "SINTU Procedural Sound Effects (local, original)",
