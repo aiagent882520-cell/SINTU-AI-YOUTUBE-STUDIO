@@ -1269,3 +1269,49 @@ def test_existing_text_planning_stages_are_not_blocked_by_media_executor_guard()
 
     for stage_id in ("research", "fact_check", "strategy", "script", "storyboard", "character_bible"):
         runtime._require_stage_executor(stage_id)
+
+
+def test_owner_verified_audio_executor_can_resume_skipped_audio_stage(tmp_path, monkeypatch):
+    import app.production_runtime as runtime
+
+    monkeypatch.setattr(runtime, "DB_PATH", tmp_path / "runtime.sqlite3")
+    run = runtime.create_run("youtube-shorts", "Hindi audio stage test", "owner")
+    runtime._set_run(
+        run["id"], "completed",
+        result={"pipeline_dispatch": {
+            "completed_stage_ids": ["owner_review"],
+            "skipped_stage_ids": ["audio"],
+            "awaiting_owner_stage_ids": [],
+            "deferred_stage_ids": ["audio", "render", "package"],
+        }},
+    )
+    with runtime._connect() as conn:
+        audio = conn.execute(
+            "SELECT sequence FROM production_pipeline_stages WHERE run_id=? AND stage_id='audio'",
+            (run["id"],),
+        ).fetchone()
+        assert audio is not None
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='completed' WHERE run_id=? AND sequence<?",
+            (run["id"], audio["sequence"]),
+        )
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='skipped' WHERE run_id=? AND stage_id='audio'",
+            (run["id"],),
+        )
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='completed' WHERE run_id=? AND stage_id='owner_review'",
+            (run["id"],),
+        )
+
+    runtime.transition_owner_media_stage(
+        run["id"], "audio", "running", owner_username="owner",
+    )
+    updated = runtime.transition_owner_media_stage(
+        run["id"], "audio", "completed", owner_username="owner",
+        evidence="FFprobe verified local Piper + procedural score/SFX 48 kHz stereo mix.",
+    )
+    stages = {stage["stage_id"]: stage for stage in updated["pipeline_stages"]}
+    assert stages["audio"]["status"] == "completed"
+    assert "audio" in updated["result"]["pipeline_dispatch"]["completed_stage_ids"]
+    assert "audio" not in updated["result"]["pipeline_dispatch"]["skipped_stage_ids"]
