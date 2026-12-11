@@ -29,14 +29,14 @@ def main() -> int:
         if not destination.is_absolute():
             destination = ROOT / destination
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(rendered + "\\n", encoding="utf-8")
+        destination.write_text(rendered + "\n", encoding="utf-8")
         print(f"Feature inventory written: {destination}")
     else:
         print(rendered)
 
     missing = [row for row in report["features"] if not row["source_present"]]
     print(
-        "\\nNOTE: source presence is not runtime or device verification.",
+        "\nNOTE: source presence is not runtime or device verification.",
         file=sys.stderr,
     )
     return 1 if args.strict and missing else 0
