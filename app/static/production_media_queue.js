@@ -55,7 +55,8 @@
         const renderPercent = Number.isFinite(Number(progress.render_percent)) ? Math.max(0, Math.min(100, Number(progress.render_percent))) : null;
         const progressLine = progress.detail
           ? '<p>'+esc(progress.phase || "Working")+': '+esc(progress.detail)+'</p>'
-            + (sceneTotal ? '<small>Scene images: '+esc(sceneProgress)+' / '+esc(sceneTotal)+'</small>' : '')
+            + (sceneTotal ? '<small>Scene images: '+esc(sceneProgress)+' / '+esc(sceneTotal)
+              +(Number(progress.scene_images_reused || 0) ? ' · Reused on retry: '+esc(progress.scene_images_reused) : '')+'</small>' : '')
             + (renderPercent !== null ? '<progress max="100" value="'+renderPercent+'"></progress><small>Render '+renderPercent+'%</small>' : '')
           : '<p class="muted">Progress checkpoints abhi shuru nahi hue.</p>';
         return '<article class="local-draft"><b>'+esc(statusLabel(job.status))+'</b>'
