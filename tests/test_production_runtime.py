@@ -339,6 +339,8 @@ def test_runtime_revises_once_then_continues_after_checker_pass(tmp_path, monkey
     assert stages["script"]["status"] == "completed"
     assert stages["intake"]["status"] == "skipped"
     assert stages["quality"]["status"] == "completed"
+    for media_stage in ("generation", "audio", "editing", "localization", "branding"):
+        assert stages[media_stage]["status"] == "pending"
     assert stages["owner_review"]["status"] == "awaiting_owner"
     assert result["pipeline_stage_execution_implemented"] is False
     assert [step["step_type"] for step in result["steps"][:4]] == ["builder", "checker", "builder", "checker"]
@@ -910,6 +912,8 @@ def test_runtime_dispatches_existing_roles_in_stage_order_and_persists_checkpoin
     assert stages["script"]["status"] == "completed"
     assert stages["intake"]["status"] == "skipped"
     assert stages["quality"]["status"] == "completed"
+    for media_stage in ("generation", "audio", "editing", "localization", "branding"):
+        assert stages[media_stage]["status"] == "pending"
     assert stages["owner_review"]["status"] == "awaiting_owner"
     assert result["pipeline_stage_role_dispatch_integrated"] is True
     assert result["pipeline_stage_execution_implemented"] is False
