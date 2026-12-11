@@ -35,7 +35,7 @@ def _load_project_environment(env_path: Path | None = None) -> bool:
 
 _load_project_environment()
 
-from fastapi import FastAPI, HTTPException, Header, Request, Query, BackgroundTasks
+from fastapi import FastAPI, HTTPException, Header, Request, Query, BackgroundTasks, UploadFile, File
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -55,7 +55,7 @@ from . import access_control
 from .video_renderer import render_storyboard, render_ai_clips, render_mixed_timeline, verify_publishable_mp4, create_video_frame_thumbnail, RendererUnavailable, RenderFailed, OUTPUT_DIR
 from .format_rendering import all_format_render_profiles, format_render_profile
 from .voice_generator import generate_voiceover, voice_status, VoiceUnavailable, VoiceGenerationFailed, AUDIO_DIR
-from .image_generator import generate_image, image_status, ImageUnavailable, ImageGenerationFailed, IMAGE_DIR
+from .image_generator import generate_image, image_status, ImageUnavailable, ImageGenerationFailed, IMAGE_DIR, save_reference_image
 from .music_generator import generate_music, music_status, MusicUnavailable, MusicGenerationFailed
 from .audio_pipeline import mix_local_production_audio, AudioMixUnavailable, AudioMixFailed
 from .video_generator import generate_video, video_status, VideoUnavailable, VideoGenerationFailed, AI_VIDEO_DIR
@@ -120,7 +120,7 @@ _FIREWALL_LIMITER = RequestRateLimiter()
 def _is_media_production_action(path: str) -> bool:
     fixed = {
         "/api/studio/blender/render", "/api/render", "/api/video/generate",
-        "/api/music/generate", "/api/music/upload", "/api/images",
+        "/api/music/generate", "/api/music/upload", "/api/images", "/api/images/reference",
         "/api/voice", "/api/subtitles",
     }
     return (
@@ -5276,6 +5276,22 @@ def create_image(payload: ImageInput, media_token: str = Header(default="", alia
         raise HTTPException(status_code=502, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+
+
+@app.post("/api/images/reference")
+async def upload_reference_image(file: UploadFile = File(...)):
+    """Store a bounded local reference image; this does not imply AI conditioning."""
+    if not production_actions_allowed():
+        raise HTTPException(status_code=503, detail="Production is paused by the SINTU safety gate.")
+    try:
+        raw = await file.read(15 * 1024 * 1024 + 1)
+        return save_reference_image(raw)
+    except ImageGenerationFailed as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    finally:
+        await file.close()
 
 
 @app.get("/api/images/{image_id}")
