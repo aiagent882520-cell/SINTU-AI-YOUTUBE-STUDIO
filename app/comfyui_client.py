@@ -205,6 +205,11 @@ def image_workflow_status():
     return _engine_status("COMFYUI_IMAGE_WORKFLOW_PATH")
 
 
+def image_consistency_workflow_status():
+    """Check an optional IPAdapter/Redux-style workflow with a reference-image input."""
+    return _engine_status("COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH")
+
+
 def video_workflow_status():
     return _engine_status("COMFYUI_VIDEO_WORKFLOW_PATH")
 
@@ -279,17 +284,28 @@ def _validate_generation_request(prompt, width, height, timeout_seconds, *, fram
             raise ComfyUIUnavailable("Video FPS must be an integer from 1 to 60.")
 
 
-def generate_image_bytes(prompt, width, height, timeout_seconds=240):
+def generate_image_bytes(prompt, width, height, timeout_seconds=240, reference_image_path=None):
     _validate_generation_request(prompt, width, height, timeout_seconds)
-    status = image_workflow_status()
+    reference_image = reference_image_path is not None
+    env_name = ("COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH" if reference_image
+                else "COMFYUI_IMAGE_WORKFLOW_PATH")
+    status = image_consistency_workflow_status() if reference_image else image_workflow_status()
     if not status["available"]:
-        raise ComfyUIUnavailable("Free ComfyUI image workflow is not configured. Set COMFYUI_IMAGE_WORKFLOW_PATH to an API-format workflow JSON.")
-    workflow, valid, reason = _load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+        requirement = ("COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH with __SINTU_REFERENCE_IMAGE__"
+                       if reference_image else "COMFYUI_IMAGE_WORKFLOW_PATH")
+        raise ComfyUIUnavailable("Free ComfyUI image workflow is not ready. Set " + requirement + " to a validated API-format workflow JSON.")
+    required = ("__SINTU_PROMPT__", "__SINTU_WIDTH__", "__SINTU_HEIGHT__")
+    if reference_image:
+        required += ("__SINTU_REFERENCE_IMAGE__",)
+    workflow, valid, reason = _load_api_workflow(env_name, required)
     if not valid:
         raise ComfyUIUnavailable(reason or "ComfyUI image workflow is invalid.")
     workflow = _replace_placeholders(workflow, prompt,
         "text, watermark, low quality, distorted, malformed, extra limbs",
         width, height, secrets.randbelow(2**31 - 1), status.get("selected_checkpoint"))
+    if reference_image:
+        reference_name = _upload_reference_image(status["base_url"], reference_image_path)
+        workflow = _replace_video_placeholders(workflow, reference_name)
     base = status["base_url"]
     try:
         submitted = json.loads(_request(base + "/prompt", json.dumps({"prompt": workflow, "client_id": secrets.token_hex(12)}).encode(), 30))
