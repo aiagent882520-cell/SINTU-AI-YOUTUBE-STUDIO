@@ -63,7 +63,7 @@ class ProductionRunSupervisor:
                 "last_error": self._last_error,
                 "last_recovered_expired_runs": self._last_recovered_count,
                 "last_observed_queue_depth": self._last_queue_depth,
-                "runs_claimed_by_supervisor": self._runs_claimed,
+                "runs_executor_calls_completed": self._runs_claimed,
                 "unexpected_executor_errors": self._runs_failed_unexpectedly,
             }
 
