@@ -28,7 +28,7 @@ _STAGE_DEFINITIONS = (
     ("visual_development", "Art direction, scene prompts, locations, props and visual references", "visuals", ("image", "3d", "painting"), "automatic"),
     ("quality", "Independent creative-package, factual traceability and policy checks", "quality", ("quality_check", "analysis", "browser_testing"), "automatic"),
     ("owner_review", "Owner approval of the creative package before local media generation", "approval", (), "owner_required"),
-    ("generation", "Actual scene image, clip and animation generation", "generation", ("image", "video_generation", "animation"), "automatic"),
+    ("generation", "AI scene-image generation or visual-engine handoff; procedural 2D clips are produced during render", "generation", ("image", "video_generation", "animation"), "automatic"),
     ("audio", "Actual Hindi voice, music, ambience and sound-effect generation", "audio", ("text_to_speech", "audio", "licensed_music", "sound_effects"), "automatic"),
     ("editing", "Edit timeline and audio-mix preparation for final render", "editing", ("video_editing", "video", "transcode"), "automatic"),
     ("localization", "Subtitle/caption preparation and language asset generation", "localization", ("speech_to_text", "text_to_speech", "text"), "automatic"),
