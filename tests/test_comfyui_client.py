@@ -700,3 +700,51 @@ def test_comfyui_media_output_rejects_empty_or_invalid_payloads():
             except comfyui_client.ComfyUIUnavailable as exc:
                 assert media_kind in str(exc)
     assert comfyui_client._require_output_bytes(b"valid-media", "image") == b"valid-media"
+
+
+def test_bundled_sd15_image_workflow_has_connected_generation_pipeline():
+    from pathlib import Path
+
+    workflow_path = Path(__file__).resolve().parents[1] / "workflows" / "comfyui" / "sd15_image_api.json"
+    workflow = json.loads(workflow_path.read_text(encoding="utf-8"))
+
+    expected_types = {
+        "1": "CheckpointLoaderSimple",
+        "2": "CLIPTextEncode",
+        "3": "CLIPTextEncode",
+        "4": "EmptyLatentImage",
+        "5": "KSampler",
+        "6": "VAEDecode",
+        "7": "SaveImage",
+    }
+    assert {node_id: node["class_type"] for node_id, node in workflow.items()} == expected_types
+    assert workflow["1"]["inputs"]["ckpt_name"] == "__SINTU_CHECKPOINT__"
+    assert workflow["2"]["inputs"]["text"] == "__SINTU_PROMPT__"
+    assert workflow["3"]["inputs"]["text"] == "__SINTU_NEGATIVE__"
+    assert workflow["4"]["inputs"]["width"] == "__SINTU_WIDTH__"
+    assert workflow["4"]["inputs"]["height"] == "__SINTU_HEIGHT__"
+    assert workflow["5"]["inputs"]["model"] == ["1", 0]
+    assert workflow["5"]["inputs"]["positive"] == ["2", 0]
+    assert workflow["5"]["inputs"]["negative"] == ["3", 0]
+    assert workflow["5"]["inputs"]["latent_image"] == ["4", 0]
+    assert workflow["6"]["inputs"]["samples"] == ["5", 0]
+    assert workflow["7"]["inputs"]["images"] == ["6", 0]
+
+
+def test_bundled_sd15_workflow_replaces_checkpoint_and_dimensions():
+    from pathlib import Path
+
+    workflow_path = Path(__file__).resolve().parents[1] / "workflows" / "comfyui" / "sd15_image_api.json"
+    workflow, valid, reason = comfyui_client._load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+    if not valid:
+        raise AssertionError(reason)
+    result = comfyui_client._replace_placeholders(
+        workflow, "cinematic documentary frame", "bad anatomy", 512, 768, 1234,
+        "sd15-realistic.safetensors",
+    )
+    assert result["1"]["inputs"]["ckpt_name"] == "sd15-realistic.safetensors"
+    assert result["2"]["inputs"]["text"] == "cinematic documentary frame"
+    assert result["3"]["inputs"]["text"] == "bad anatomy"
+    assert result["4"]["inputs"]["width"] == 512
+    assert result["4"]["inputs"]["height"] == 768
+    assert result["5"]["inputs"]["seed"] == 1234
