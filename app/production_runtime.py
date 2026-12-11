@@ -127,12 +127,12 @@ def init_runtime_db() -> None:
         ).fetchall()
         for legacy in legacy_runs:
             for sequence, (stage_id, _name, department, _capabilities, approval) in enumerate(_STAGE_DEFINITIONS, 1):
-                if legacy["status"] == "completed" and sequence < 16:
-                    stage_status = "skipped"
-                    issues = ["Legacy run predates stage-level tracking; no per-stage evidence is available."]
-                elif legacy["status"] == "completed" and sequence == 16:
+                if legacy["status"] == "completed" and stage_id == "owner_review":
                     stage_status = "awaiting_owner"
                     issues = ["Legacy run requires explicit Owner approval before local media generation."]
+                elif legacy["status"] == "completed" and sequence < 16:
+                    stage_status = "skipped"
+                    issues = ["Legacy run predates stage-level tracking; no per-stage evidence is available."]
                 else:
                     stage_status = "pending"
                     issues = []
@@ -653,7 +653,8 @@ def get_run(run_id: str, owner_username: str | None = None) -> dict[str, Any] | 
     has_dispatch = bool(
         isinstance(result.get("result"), dict) and result["result"].get("pipeline_dispatch")
     )
-    result["pipeline_stage_execution_implemented"] = has_dispatch
+    # Role dispatch exists, but the complete 21-stage lifecycle is not yet implemented.
+    result["pipeline_stage_execution_implemented"] = False
     result["pipeline_stage_evidence_enforced"] = True
     result["pipeline_stage_role_dispatch_integrated"] = has_dispatch
     result["pipeline_stage_execution_scope"] = (
