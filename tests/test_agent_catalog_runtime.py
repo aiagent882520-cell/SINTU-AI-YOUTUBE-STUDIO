@@ -34,7 +34,7 @@ def test_full_catalog_run_executes_each_worker_checker_and_final_review(tmp_path
         elif is_gate:
             output = json.dumps({"decision": "PASS", "evidence": ["role output checked against its mission"],
                                  "issues": [], "revision_instructions": []})
-        elif "storyboard" in prompt.lower() or "scene prompts" in prompt.lower():
+        elif any(f"role: {name}" in prompt.lower() for name in ("filmmaking director", "film director", "creative director", "documentary producer", "music video director", "storyboard", "shot planner", "scene order agent", "cinematographer", "camera movement planner")):
             output = "# SCENE PROMPTS\n" + "\n".join(
                 f"{i}. Cinematic test shot {i}: subject, setting, lighting and camera composition."
                 for i in range(1, 7)
