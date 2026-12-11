@@ -5952,6 +5952,13 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             voice_provider=voice_result["provider"],
             music_volume=0.16, sound_effects_volume=payload.sound_effects_volume,
         )
+        if (audio_mix_result.get("verified") is not True
+                or audio_mix_result.get("codec") != "PCM s16le WAV"
+                or audio_mix_result.get("sample_rate") != 48000
+                or audio_mix_result.get("channels") != 2
+                or not isinstance(audio_mix_result.get("measured_integrated_lufs"), (int, float))
+                or not isinstance(audio_mix_result.get("measured_true_peak_dbtp"), (int, float))):
+            raise RenderFailed("Final audio mix did not provide verified PCM/48 kHz/stereo and EBU R128 measurements.")
         audio_mix_result["url"] = f"/api/audio/{audio_mix_result['audio_mix_id']}"
         try:
             transition_owner_media_stage(run_id, "render", "running", owner_username=owner)
