@@ -50,10 +50,13 @@ def mix_local_production_audio(
     seconds_per_scene: int,
     output_path: Path,
     *,
+    voice_provider: str,
     music_volume: float = 0.16,
     sound_effects_volume: float = 0.18,
 ) -> dict:
     """Mix verified narration, free procedural score and original scene cues to 48 kHz stereo WAV."""
+    if voice_provider != "Piper TTS":
+        raise AudioMixFailed("Final production mix accepts only a previously verified local Piper TTS narration.")
     ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:
         raise AudioMixUnavailable("Local FFmpeg and FFprobe are required for final audio mix QA.")
@@ -68,6 +71,8 @@ def mix_local_production_audio(
         raise ValueError("Each audio scene description must contain 1–3000 characters.")
 
     voice_path, music_path, output_path = Path(voice_path), Path(music_path), Path(output_path)
+    if voice_path.suffix.lower() != ".wav" or music_path.suffix.lower() != ".wav":
+        raise AudioMixFailed("Local production narration and procedural score must be WAV files.")
     voice_info = _probe_audio(voice_path, ffprobe)
     _probe_audio(music_path, ffprobe)
     duration = len(scene_prompts) * seconds_per_scene
