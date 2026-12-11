@@ -1,0 +1,37 @@
+name: SINTU source codebook PDF
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/master-feature-readiness-audit
+  pull_request:
+    paths:
+      - "scripts/export_source_pdf.py"
+      - ".github/workflows/source-codebook.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  export-source-pdf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact repository revision
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PDF dependency
+        run: python -m pip install --disable-pip-version-check reportlab
+      - name: Export tracked source code
+        run: python scripts/export_source_pdf.py --output SINTU_SOURCE_CODEBOOK.pdf
+      - name: Upload PDF artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sintu-source-codebook-pdf
+          path: SINTU_SOURCE_CODEBOOK.pdf
+          if-no-files-found: error
+          retention-days: 14
