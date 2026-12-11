@@ -50,8 +50,10 @@ class ProductionRunSupervisor:
 
     def status(self) -> dict:
         """Return secret-free worker liveness and operational counters."""
+        # Read the property before acquiring the counter lock: is_running uses the
+        # same lock, and the lock is intentionally not re-entrant.
+        thread_alive = self.is_running
         with self._lock:
-            thread_alive = self._thread is not None and self._thread.is_alive()
             return {
                 "running": thread_alive,
                 "mode": "single in-process worker with persistent SQLite queue",
