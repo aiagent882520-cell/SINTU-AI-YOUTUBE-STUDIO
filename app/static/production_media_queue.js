@@ -53,11 +53,26 @@
         const sceneProgress = Number(progress.scene_completed || 0);
         const sceneTotal = Number(progress.scene_total || 0);
         const renderPercent = Number.isFinite(Number(progress.render_percent)) ? Math.max(0, Math.min(100, Number(progress.render_percent))) : null;
+        const assetLine = progress.asset_type
+          ? '<small>'+esc(progress.asset_type === "voice" ? "Voice" : progress.asset_type === "music" ? "Music" : progress.asset_type)
+            + ': '+esc(progress.asset_completed || 0)+' / '+esc(progress.asset_total || 1)
+            +(progress.asset_reused ? ' · Retry se reused' : '')+'</small>' : '';
+        const history = Array.isArray(job.progress_history) ? job.progress_history.slice(-6) : [];
+        const timeline = history.length
+          ? '<details class="media-progress-history"><summary>Recent activity ('+history.length+')</summary><ol>'
+            + history.map(event => '<li><b>'+esc(event.phase || "stage")+'</b> · '+esc(event.detail || "")
+              +(event.scene_completed && event.scene_total ? ' <small>Scene '+esc(event.scene_completed)+'/'+esc(event.scene_total)+'</small>' : '')
+              +(event.scene_image && event.scene_image.image_id ? ' <small>Image '+esc(String(event.scene_image.image_id).slice(0,8))+' · '+esc(event.scene_image.provider || "provider unavailable")+'</small>' : '')
+              +(event.asset_type ? ' <small>'+esc(event.asset_type)+' '+esc(event.asset_completed || 0)+'/'+esc(event.asset_total || 1)+(event.asset_reused ? ' · reused' : '')+'</small>' : '')
+              +(event.render_percent !== undefined ? ' <small>Render '+esc(event.render_percent)+'%</small>' : '')
+              +'</li>').join("")+'</ol></details>' : '';
         const progressLine = progress.detail
           ? '<p>'+esc(progress.phase || "Working")+': '+esc(progress.detail)+'</p>'
             + (sceneTotal ? '<small>Scene images: '+esc(sceneProgress)+' / '+esc(sceneTotal)
               +(Number(progress.scene_images_reused || 0) ? ' · Reused on retry: '+esc(progress.scene_images_reused) : '')+'</small>' : '')
+            + assetLine
             + (renderPercent !== null ? '<progress max="100" value="'+renderPercent+'"></progress><small>Render '+renderPercent+'%</small>' : '')
+            + timeline
           : '<p class="muted">Progress checkpoints abhi shuru nahi hue.</p>';
         return '<article class="local-draft"><b>'+esc(statusLabel(job.status))+'</b>'
           +'<p>Run: '+esc(job.run_id || "—")+'</p>'
