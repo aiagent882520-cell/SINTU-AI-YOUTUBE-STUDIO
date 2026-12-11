@@ -5948,6 +5948,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         audio_mix_result = mix_local_production_audio(
             voice_source_path, music_matches[0], scene_prompts,
             payload.seconds_per_scene, audio_mix_path,
+            voice_provider=voice_result["provider"],
             music_volume=0.16, sound_effects_volume=payload.sound_effects_volume,
         )
         audio_mix_result["url"] = f"/api/audio/{audio_mix_result['audio_mix_id']}"
