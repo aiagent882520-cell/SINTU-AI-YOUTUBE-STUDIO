@@ -59,7 +59,7 @@ from .music_generator import generate_music, music_status, MusicUnavailable, Mus
 from .video_generator import generate_video, video_status, VideoUnavailable, VideoGenerationFailed, AI_VIDEO_DIR
 from .media_provenance import write_render_manifest, create_delivery_package
 from .publishing_quality_gate import PublishingQualityError, require_publishable_provenance
-from .production_runtime import create_run as create_production_run, get_run as get_production_run, list_runs as list_production_runs, execute_run as execute_production_run, attach_render_result, recover_interrupted_runs, request_cancel as cancel_production_run, list_run_events as list_production_run_events, transition_pipeline_stage, transition_owner_media_stage, record_youtube_analytics_snapshot, list_youtube_analytics_snapshots, validate_publishable_render_binding
+from .production_runtime import create_run as create_production_run, get_run as get_production_run, list_runs as list_production_runs, execute_run as execute_production_run, attach_render_result, recover_interrupted_runs, request_cancel as cancel_production_run, list_run_events as list_production_run_events, transition_pipeline_stage, transition_owner_media_stage, record_youtube_analytics_snapshot, list_youtube_analytics_snapshots, validate_publishable_render_binding, _extract_hindi_narration_section, _execute_local_hindi_narration
 from .production_factory_worker import supervisor as production_factory_supervisor
 from .earning_system import router as earning_router, sync_youtube_estimate
 from .security import RequestRateLimiter, client_address_allowed, same_origin_request
@@ -5887,12 +5887,19 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         raise HTTPException(status_code=400, detail="Each scene prompt must contain 1 to 3000 characters.")
     narration = (payload.narration or "").strip()
     if not narration:
-        narration = next((value for key, value in deliverables.items()
-                          if "script" in key.lower() and isinstance(value, str) and value.strip()), "")
-    if not narration:
-        raise HTTPException(status_code=400, detail="Hindi narration is required; add narration or a Script Writer deliverable.")
-    if len(narration) > 4000:
-        raise HTTPException(status_code=400, detail="Hindi narration must not exceed 4000 characters.")
+        approved_script = next((value for key, value in deliverables.items()
+                                 if "script" in key.lower() and isinstance(value, str) and value.strip()), "")
+        if not approved_script:
+            raise HTTPException(status_code=400, detail="Hindi narration is required; add narration or a Script Writer deliverable.")
+        try:
+            narration = _extract_hindi_narration_section(approved_script)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="Approved Script Writer deliverable needs a valid HINDI NARRATION section: " + str(exc),
+            ) from None
+    if not narration or len(narration) > 4000:
+        raise HTTPException(status_code=400, detail="Hindi narration must contain 1 to 4000 characters.")
     resolution = payload.resolution or profile["default_resolution"]
     if resolution not in {"720x1280", "1080x1920", "1080x1080", "1280x720", "1920x1080"}:
         raise HTTPException(status_code=400, detail="Unsupported output resolution profile.")
@@ -5933,9 +5940,15 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                     )
                 created_images.append(image_result["image_id"])
                 created_image_providers.append(provider)
-        voice_result = generate_voiceover(narration)
+        voice_result = _execute_local_hindi_narration(
+            "# HINDI NARRATION\\n" + narration,
+            voice="male",
+        )
         audio_id = voice_result["audio_id"]
-        music_result = generate_music(
+        # Keep this Owner media route local/free regardless of optional paid-provider
+        # environment settings. This is procedural ambient synthesis, not AI music.
+        from .music_generator import _generate_procedural
+        music_result = _generate_procedural(
             "Original instrumental background score; no vocals; cinematic documentary ambience",
             max(5, min(360, len(scene_prompts) * payload.seconds_per_scene)),
         )
