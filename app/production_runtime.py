@@ -546,6 +546,7 @@ def complete_owner_evidence_stage(
         if incomplete:
             raise ValueError("Earlier pipeline stages are incomplete: " + ", ".join(incomplete[:5]))
         if stage["status"] == "completed":
+            conn.commit()
             return get_run(run_id, owner_username)
         if stage["status"] not in {"pending", "awaiting_owner", "paused"}:
             raise ValueError("Evidence checkpoint is not in a completable state.")
@@ -647,10 +648,15 @@ def get_run(run_id: str, owner_username: str | None = None) -> dict[str, Any] | 
         stage = dict(item)
         stage["issues"] = json.loads(stage.pop("issues_json") or "[]")
         result["pipeline_stages"].append(stage)
-    result["pipeline_stage_execution_implemented"] = False
-    result["pipeline_stage_evidence_enforced"] = True
-    result["pipeline_stage_role_dispatch_integrated"] = bool(
+    has_dispatch = bool(
         isinstance(result.get("result"), dict) and result["result"].get("pipeline_dispatch")
+    )
+    result["pipeline_stage_execution_implemented"] = has_dispatch
+    result["pipeline_stage_evidence_enforced"] = True
+    result["pipeline_stage_role_dispatch_integrated"] = has_dispatch
+    result["pipeline_stage_execution_scope"] = (
+        "specialist/checker creative-package execution plus Owner-authorized local media and evidence-gated publishing/analytics checkpoints"
+        if has_dispatch else "pipeline ledger only; no execution dispatch recorded"
     )
     result["steps"] = []
     for item in steps:
