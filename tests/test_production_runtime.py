@@ -216,7 +216,7 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
                       '"issues":[],"revision_instructions":[]}')
         elif "you are the sintu owner agent" in prompt.lower():
             output = "READY: all feature and final reviewer gates passed; waiting for human owner approval."
-        elif "storyboard" in prompt.lower() or "scene prompts" in prompt.lower():
+        elif any(f"role: {name}" in prompt.lower() for name in ("filmmaking director", "film director", "creative director", "documentary producer", "music video director", "storyboard", "shot planner", "scene order agent", "cinematographer", "camera movement planner")):
             output = "# SCENE PROMPTS\n" + "\n".join(
                 f"{i}. Cinematic test shot {i}: subject, setting, lighting and camera composition."
                 for i in range(1, 7)
