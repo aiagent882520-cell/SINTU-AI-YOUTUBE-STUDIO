@@ -1908,6 +1908,26 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             _pause_active_pipeline_stage(run_id, owner_username, worker_token,
                                          locals().get("active_pipeline_stage"), str(exc))
             set_run(run_id, "blocked", error=str(exc))
+    except ValueError as exc:
+        if _cancellation_requested(run_id, owner_username, worker_token):
+            _finish_cancel(run_id, owner_username, worker_token)
+        elif str(exc).startswith("Earlier pipeline stages are incomplete:"):
+            _pause_active_pipeline_stage(
+                run_id, owner_username, worker_token,
+                locals().get("active_pipeline_stage"), str(exc),
+            )
+            set_run(
+                run_id, "paused", current_role="Deferred local media execution",
+                error=(
+                    "Production planning and specialist review are saved, but quality/Owner review "
+                    "cannot advance until earlier media stages have verified executors. " + str(exc)
+                ),
+            )
+        else:
+            _pause_active_pipeline_stage(run_id, owner_username, worker_token,
+                                         locals().get("active_pipeline_stage"),
+                                         f"Runtime error: {type(exc).__name__}")
+            set_run(run_id, "failed", error=f"Production runtime error: {type(exc).__name__}: {str(exc)[:240]}")
     except Exception as exc:
         if _cancellation_requested(run_id, owner_username, worker_token):
             _finish_cancel(run_id, owner_username, worker_token)
