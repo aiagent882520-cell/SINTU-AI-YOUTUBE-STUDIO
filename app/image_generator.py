@@ -136,9 +136,9 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait",
         if (reference_path.is_symlink() or not reference_path.is_file()
                 or not reference_path.resolve().is_relative_to(IMAGE_DIR.resolve())):
             raise FileNotFoundError("Character reference image not found or unsafe.")
-        if not status.get("image_consistency_available"):
+        if not status.get("comfyui_available") or not status.get("image_consistency_available"):
             reason = (status.get("image_consistency_diagnostics") or {}).get("reason")
-            raise ImageUnavailable("Reference-conditioned character consistency workflow is not ready: " + str(reason or "Configure COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH."))
+            raise ImageUnavailable("Reference-conditioned character consistency requires both the base ComfyUI image workflow and COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH: " + str(reason or "Configure both local workflows."))
     generation_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE", "auto").strip().lower()
     if generation_mode not in {"auto", "ai", "procedural", "wikimedia"}:
         raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")
