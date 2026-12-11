@@ -1228,6 +1228,7 @@ checkVoiceService();
 
 let referenceImageId = null;
 $("referenceImageFile").addEventListener("change", () => {
+  referenceImageId = null;
   const file = $("referenceImageFile").files?.[0];
   $("referenceImagePreview").hidden = !file;
   if (file) {
