@@ -1584,7 +1584,11 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 ],
                 "unmapped_worker_roles": role_routing["unmapped_roles"],
                 "deferred_worker_roles": role_routing.get("deferred_roles", []),
-                "deferred_stage_ids": ["render", "package", "publishing", "analytics_earnings", "learning"],
+                "deferred_stage_ids": [
+                    "generation", "audio", "editing", "localization", "branding",
+                    "render", "package", "publishing", "analytics_earnings", "learning",
+                ],
+                "post_owner_media_executor": "/api/production/runs/{run_id}/produce-media",
                 "full_21_stage_execution": False,
             },
             "publishing_approval_required": True,
