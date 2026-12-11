@@ -6226,21 +6226,35 @@ def _produce_approved_run_media(
     try:
         if is_documentary or not use_procedural_2d:
             report_progress("generation", "Scene image generation started.", scene_total=len(scene_prompts), scene_completed=0)
+            reference_conditioning = bool(image_health.get("image_consistency_available"))
+            report_progress(
+                "generation",
+                "Character identity conditioning: " + ("reference-image workflow enabled." if reference_conditioning else "shared character-bible prompt only; reference-image workflow not configured."),
+                character_consistency_mode="reference_image" if reference_conditioning else "prompt_anchor_only",
+            )
             for scene_number, prompt in enumerate(visual_scene_prompts, start=1):
+                character_reference_id = created_images[0] if reference_conditioning and created_images else None
+                image_prompt_hash = hashlib.sha256(
+                    (prompt + "\nreference_image_id=" + str(character_reference_id or "")).encode("utf-8")
+                ).hexdigest()
                 cached = cached_scene_images[scene_number - 1] if scene_number <= len(cached_scene_images) else None
                 cached_id = cached.get("image_id") if isinstance(cached, dict) else None
                 cached_provider = cached.get("provider") if isinstance(cached, dict) else None
                 cached_prompt_hash = cached.get("prompt_sha256") if isinstance(cached, dict) else None
+                cached_reference_id = cached.get("reference_image_id") if isinstance(cached, dict) else None
                 cached_image_path = IMAGE_DIR / f"{cached_id}.jpg" if isinstance(cached_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_id) else None
                 if (cached_image_path is not None and cached_image_path.is_file() and not cached_image_path.is_symlink()
-                        and cached_prompt_hash == visual_prompt_hashes[scene_number - 1]
+                        and cached_prompt_hash == image_prompt_hash
+                        and cached_reference_id == character_reference_id
                         and isinstance(cached_provider, str) and cached_provider.strip()):
                     image_id, provider = cached_id, cached_provider.strip()
                     reused_scene_images += 1
                 else:
                     width, height = (int(value) for value in resolution.split("x"))
                     aspect = "portrait" if height > width else ("square" if height == width else "landscape")
-                    image_result = generate_image(prompt, "scene", aspect)
+                    image_result = generate_image(
+                        prompt, "scene", aspect, reference_image_id=character_reference_id,
+                    )
                     image_id = image_result["image_id"]
                     provider = str(image_result.get("provider", "")).strip()
                 if is_documentary and provider != "ComfyUI (local AI)":
@@ -6257,7 +6271,11 @@ def _produce_approved_run_media(
                     scene_images=[
                         {
                             "image_id": image_id_value, "provider": provider_value,
-                            "prompt_sha256": visual_prompt_hashes[index],
+                            "prompt_sha256": hashlib.sha256(
+                                (visual_scene_prompts[index] + "\\nreference_image_id=" +
+                                 str(created_images[0] if image_health.get("image_consistency_available") and index > 0 else "")).encode("utf-8")
+                            ).hexdigest(),
+                            "reference_image_id": created_images[0] if image_health.get("image_consistency_available") and index > 0 else None,
                         }
                         for index, (image_id_value, provider_value) in enumerate(zip(created_images, created_image_providers))
                     ],
