@@ -52,9 +52,11 @@
         const progress = job.progress || {};
         const sceneProgress = Number(progress.scene_completed || 0);
         const sceneTotal = Number(progress.scene_total || 0);
+        const renderPercent = Number.isFinite(Number(progress.render_percent)) ? Math.max(0, Math.min(100, Number(progress.render_percent))) : null;
         const progressLine = progress.detail
           ? '<p>'+esc(progress.phase || "Working")+': '+esc(progress.detail)+'</p>'
             + (sceneTotal ? '<small>Scene images: '+esc(sceneProgress)+' / '+esc(sceneTotal)+'</small>' : '')
+            + (renderPercent !== null ? '<progress max="100" value="'+renderPercent+'"></progress><small>Render '+renderPercent+'%</small>' : '')
           : '<p class="muted">Progress checkpoints abhi shuru nahi hue.</p>';
         return '<article class="local-draft"><b>'+esc(statusLabel(job.status))+'</b>'
           +'<p>Run: '+esc(job.run_id || "—")+'</p>'
