@@ -6390,6 +6390,7 @@ def _produce_approved_run_media(
                 clip_path = AI_VIDEO_DIR / f"{cached_video_id}.mp4" if isinstance(cached_video_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_video_id) else None
                 cached_video_valid = False
                 if (clip_path is not None and clip_path.is_file() and not clip_path.is_symlink()
+                        and clip_path.resolve().is_relative_to(AI_VIDEO_DIR.resolve())
                         and cached_video_provider == "ComfyUI (local)"
                         and cached_video_prompt_hash == clip_prompt_hash
                         and cached_video_reference_id == image_id
