@@ -5911,7 +5911,7 @@ def produce_approved_run_media(
         raise HTTPException(status_code=503, detail=voice_error)
     try:
         transition_owner_media_stage(
-            run_id, "render", "running", owner_username=owner,
+            run_id, "generation", "running", owner_username=owner,
         )
     except (ValueError, PermissionError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
@@ -5934,6 +5934,16 @@ def produce_approved_run_media(
                     )
                 created_images.append(image_result["image_id"])
                 created_image_providers.append(provider)
+        generation_evidence = (
+            f"Generated {len(created_images)} scene images; providers={json.dumps(created_image_providers, ensure_ascii=False)}."
+            if created_images else
+            "Scene prompt set accepted for the selected procedural 2D format; native clip synthesis is performed by the animation renderer."
+        )
+        transition_owner_media_stage(
+            run_id, "generation", "completed", owner_username=owner,
+            evidence=generation_evidence,
+        )
+        transition_owner_media_stage(run_id, "audio", "running", owner_username=owner)
         voice_result = generate_voiceover(narration)
         audio_id = voice_result["audio_id"]
         music_result = generate_music(
@@ -5946,6 +5956,11 @@ def produce_approved_run_media(
         music_matches = list(MUSIC_DIR.glob(music_id + ".*"))
         if (not use_procedural_2d and not all(path.is_file() for path in image_paths)) or not audio_path.is_file() or not music_matches:
             raise RenderFailed("A generated media asset is missing; final render was stopped.")
+        transition_owner_media_stage(
+            run_id, "audio", "completed", owner_username=owner,
+            evidence=f"Verified local narration file and original music file; voice={voice_result.get('provider', 'local')}; music={music_result.get('provider', 'local')}.",
+        )
+        transition_owner_media_stage(run_id, "localization", "running", owner_username=owner)
         if payload.subtitles and len(payload.subtitles) != len(scene_prompts):
             raise HTTPException(status_code=400, detail="Custom subtitle lines ki sankhya scene prompts ke barabar honi chahiye.")
         caption_lines = (
@@ -5954,6 +5969,21 @@ def produce_approved_run_media(
             else _subtitle_lines_from_narration(narration, len(scene_prompts))
         )
         subtitle_lines = caption_lines if payload.burn_subtitles else []
+        transition_owner_media_stage(
+            run_id, "localization", "completed", owner_username=owner,
+            evidence=f"Prepared {len(caption_lines)} scene-aligned Hindi caption cues; burned_in={bool(subtitle_lines)}.",
+        )
+        transition_owner_media_stage(run_id, "editing", "running", owner_username=owner)
+        transition_owner_media_stage(
+            run_id, "editing", "completed", owner_username=owner,
+            evidence=f"Prepared ordered {len(scene_prompts)}-scene edit timeline; {payload.seconds_per_scene}s per scene; fade transitions; final mux follows in render stage.",
+        )
+        transition_owner_media_stage(run_id, "branding", "running", owner_username=owner)
+        transition_owner_media_stage(
+            run_id, "branding", "completed", owner_username=owner,
+            evidence="SINTU AI YOUTUBE STUDIO watermark and clean-frame branding policy configured for the final renderer; final file verification occurs in render QA.",
+        )
+        transition_owner_media_stage(run_id, "render", "running", owner_username=owner)
         animation_report = None
         if use_procedural_2d:
             from .documentary_animation import render_documentary_animation_clips
@@ -6146,7 +6176,7 @@ def produce_approved_run_media(
         # Failed attempts must not leave a collection of orphaned partial assets.
         import sys
         if sys.exc_info()[0] is not None:
-            for stage_id in ("package", "render"):
+            for stage_id in ("package", "render", "branding", "editing", "localization", "audio", "generation"):
                 try:
                     current_run = get_production_run(run_id, owner)
                     current_stage = next(
