@@ -35,7 +35,7 @@ def collect(root):
             if path.is_symlink() or not path.is_file():
                 omitted.append(name + ": not a regular file"); continue
             data = path.read_bytes(); source = data.decode("utf-8")
-            if "\0" in source or any(m in source for m in PRIVATE_MARKERS):
+            if "\0" in source or any(line.lstrip().startswith(m) for line in source.splitlines() for m in PRIVATE_MARKERS):
                 omitted.append(name + ": binary or private-key marker"); continue
             included.append((name,data))
         except (OSError,UnicodeDecodeError) as exc:
