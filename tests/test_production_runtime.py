@@ -340,7 +340,7 @@ def test_runtime_revises_once_then_continues_after_checker_pass(tmp_path, monkey
     assert stages["intake"]["status"] == "skipped"
     assert stages["quality"]["status"] == "completed"
     for media_stage in ("generation", "audio", "editing", "localization", "branding"):
-        assert stages[media_stage]["status"] == "pending"
+        assert stages[media_stage]["status"] == "skipped"
     assert stages["owner_review"]["status"] == "awaiting_owner"
     assert result["pipeline_stage_execution_implemented"] is False
     assert [step["step_type"] for step in result["steps"][:4]] == ["builder", "checker", "builder", "checker"]
@@ -913,7 +913,7 @@ def test_runtime_dispatches_existing_roles_in_stage_order_and_persists_checkpoin
     assert stages["intake"]["status"] == "skipped"
     assert stages["quality"]["status"] == "completed"
     for media_stage in ("generation", "audio", "editing", "localization", "branding"):
-        assert stages[media_stage]["status"] == "pending"
+        assert stages[media_stage]["status"] == "skipped"
     assert stages["owner_review"]["status"] == "awaiting_owner"
     assert result["pipeline_stage_role_dispatch_integrated"] is True
     assert result["pipeline_stage_execution_implemented"] is False
@@ -1125,3 +1125,43 @@ def test_publish_link_requires_exact_owner_run_render_and_completed_package():
         }}},
     }
     assert validate_publishable_render_binding(unverified_render, video_id) is False
+
+
+def test_owner_media_executor_can_reopen_a_skipped_media_checkpoint(tmp_path, monkeypatch):
+    import app.production_runtime as runtime
+
+    monkeypatch.setattr(runtime, "DB_PATH", tmp_path / "runtime.sqlite3")
+    run = runtime.create_run("youtube-shorts", "reopen deferred media checkpoint", "owner")
+    runtime._set_run(
+        run["id"], "completed",
+        result={"pipeline_dispatch": {
+            "mode": "existing_specialist_checker_roles",
+            "completed_stage_ids": [],
+            "skipped_stage_ids": ["generation"],
+            "awaiting_owner_stage_ids": ["owner_review"],
+            "deferred_stage_ids": ["generation", "audio", "editing", "localization", "branding", "render", "package"],
+            "full_21_stage_execution": False,
+        }},
+    )
+    with runtime._connect() as conn:
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='completed' WHERE run_id=? AND sequence<16",
+            (run["id"],),
+        )
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='skipped' WHERE run_id=? AND stage_id='generation'",
+            (run["id"],),
+        )
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='awaiting_owner' WHERE run_id=? AND stage_id='owner_review'",
+            (run["id"],),
+        )
+    runtime.transition_pipeline_stage(
+        run["id"], "owner_review", "completed", owner_username="owner",
+        evidence="Owner explicitly approved the creative package", owner_approved=True,
+    )
+    updated = runtime.transition_owner_media_stage(
+        run["id"], "generation", "running", owner_username="owner",
+    )
+    stages = {stage["stage_id"]: stage for stage in updated["pipeline_stages"]}
+    assert stages["generation"]["status"] == "running"
