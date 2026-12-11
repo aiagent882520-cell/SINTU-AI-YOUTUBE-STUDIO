@@ -9,6 +9,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from . import render_process
 from .sound_effects import generate_scene_sound_effects
 
 
@@ -23,7 +24,7 @@ class AudioMixFailed(RuntimeError):
 def _probe_audio(path: Path, ffprobe: str) -> dict:
     if path.is_symlink() or not path.is_file() or path.stat().st_size < 44:
         raise AudioMixFailed("Audio input is missing, empty, or not a safe regular file.")
-    result = subprocess.run(
+    result = render_process.run_render_process(
         [ffprobe, "-v", "error", "-show_entries",
          "format=duration:stream=codec_type,codec_name,sample_rate,channels",
          "-of", "json", str(path)],
@@ -68,7 +69,7 @@ def mix_local_production_audio(
 
     voice_path, music_path, output_path = Path(voice_path), Path(music_path), Path(output_path)
     voice_info = _probe_audio(voice_path, ffprobe)
-    music_info = _probe_audio(music_path, ffprobe)
+    _probe_audio(music_path, ffprobe)
     duration = len(scene_prompts) * seconds_per_scene
     if voice_info["duration_seconds"] > duration + 0.25:
         raise AudioMixFailed(
@@ -110,7 +111,7 @@ def mix_local_production_audio(
             "-t", f"{duration:.3f}", str(output_path),
         ]
         try:
-            completed = subprocess.run(
+            completed = render_process.run_render_process(
                 command, capture_output=True, text=True, timeout=max(90, duration * 8), check=False
             )
         except (OSError, subprocess.TimeoutExpired):
