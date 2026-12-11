@@ -55,7 +55,7 @@ from . import access_control
 from .video_renderer import render_storyboard, render_ai_clips, render_mixed_timeline, verify_publishable_mp4, create_video_frame_thumbnail, RendererUnavailable, RenderFailed, OUTPUT_DIR
 from .format_rendering import all_format_render_profiles, format_render_profile
 from .voice_generator import generate_voiceover, voice_status, VoiceUnavailable, VoiceGenerationFailed, AUDIO_DIR
-from .image_generator import generate_image, image_status, ImageUnavailable, ImageGenerationFailed, IMAGE_DIR, save_reference_image
+from .image_generator import generate_image, image_status, ImageUnavailable, ImageGenerationFailed, IMAGE_DIR, MAX_IMAGE_BYTES, save_reference_image
 from .music_generator import generate_music, music_status, MusicUnavailable, MusicGenerationFailed
 from .audio_pipeline import mix_local_production_audio, AudioMixUnavailable, AudioMixFailed
 from .video_generator import generate_video, video_status, VideoUnavailable, VideoGenerationFailed, AI_VIDEO_DIR
@@ -5286,7 +5286,11 @@ async def upload_reference_image(file: UploadFile = File(...)):
     if not production_actions_allowed():
         raise HTTPException(status_code=503, detail="Production is paused by the SINTU safety gate.")
     try:
-        raw = await file.read(15 * 1024 * 1024 + 1)
+        if file.size is not None and file.size > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Reference image exceeds the 15 MiB upload limit.")
+        raw = await file.read(MAX_IMAGE_BYTES + 1)
+        if len(raw) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Reference image exceeds the 15 MiB upload limit.")
         return save_reference_image(raw)
     except ImageGenerationFailed as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
