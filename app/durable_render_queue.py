@@ -299,9 +299,19 @@ def update_progress(item_id: str, lease_token: str, progress: dict) -> bool:
         event = {
             key: progress[key]
             for key in ("phase", "detail", "updated_at", "render_percent",
-                        "scene_completed", "scene_total", "render_reused")
+                        "scene_completed", "scene_total", "render_reused",
+                        "asset_type", "asset_completed", "asset_total", "asset_reused")
             if key in progress
         }
+        scene_images = progress.get("scene_images")
+        if isinstance(scene_images, list) and scene_images:
+            latest_scene = scene_images[-1]
+            if isinstance(latest_scene, dict):
+                event["scene_image"] = {
+                    key: latest_scene[key]
+                    for key in ("image_id", "provider")
+                    if key in latest_scene
+                }
         if event:
             history.append(event)
             history = history[-100:]
