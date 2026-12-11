@@ -1884,7 +1884,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 ],
                 "unmapped_worker_roles": role_routing["unmapped_roles"],
                 "deferred_worker_roles": role_routing.get("deferred_roles", []),
-                "deferred_stage_ids": ["render", "package", "publishing", "analytics_earnings", "learning"],
+                "deferred_stage_ids": ["audio", "editing", "localization", "branding", "render", "package", "publishing", "analytics_earnings", "learning"],
                 "full_21_stage_execution": False,
             },
             "publishing_approval_required": True,
