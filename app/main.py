@@ -6135,10 +6135,15 @@ def _produce_approved_run_media(
     except (ValueError, PermissionError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     created_images, created_image_providers = [], []
-    reused_scene_images = 0
+    created_video_clips, created_video_providers = [], []
+    reused_scene_images = reused_video_clips = 0
     cached_scene_images = progress_state.get("scene_images")
     if not isinstance(cached_scene_images, list):
         cached_scene_images = []
+    cached_scene_video_clips = progress_state.get("scene_video_clips")
+    if not isinstance(cached_scene_video_clips, list):
+        cached_scene_video_clips = []
+    video_capability = video_status()
     audio_id = music_id = None
     render_output_path = render_manifest_file = delivery_package_file = thumbnail_path = None
     documentary_qa_file = None
@@ -6185,8 +6190,62 @@ def _produce_approved_run_media(
                 "generation", "Preparing the selected scene-aware procedural 2D animation.",
                 scene_total=len(scene_prompts), scene_completed=len(scene_prompts),
             )
+        # Generate real image-conditioned motion clips only when a separately
+        # validated local ComfyUI I2V workflow is configured. Never label a still
+        # image/zoom render as an AI-generated video clip.
+        if (created_images and len(created_images) == len(scene_prompts)
+                and video_capability.get("local_image_to_video_available")):
+            report_progress(
+                "generation", "Local image-to-video clip generation started.",
+                video_scene_total=len(scene_prompts), video_scene_completed=0,
+                video_clip_mode="ComfyUI image-to-video",
+            )
+            clip_resolution = "1080p" if resolution in {"1080x1920", "1920x1080"} else "720p"
+            clip_aspect = "9:16" if resolution in {"720x1280", "1080x1920"} else "16:9"
+            for scene_number, (prompt, image_id) in enumerate(zip(scene_prompts, created_images), start=1):
+                cached_clip = cached_scene_video_clips[scene_number - 1] if scene_number <= len(cached_scene_video_clips) else None
+                cached_video_id = cached_clip.get("video_id") if isinstance(cached_clip, dict) else None
+                cached_video_provider = cached_clip.get("provider") if isinstance(cached_clip, dict) else None
+                clip_path = AI_VIDEO_DIR / f"{cached_video_id}.mp4" if isinstance(cached_video_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_video_id) else None
+                if (clip_path is not None and clip_path.is_file() and not clip_path.is_symlink()
+                        and isinstance(cached_video_provider, str) and cached_video_provider.strip()):
+                    video_id = cached_video_id
+                    video_provider = cached_video_provider.strip()
+                    reused_video_clips += 1
+                else:
+                    clip_result = generate_video(
+                        prompt, aspect_ratio=clip_aspect, resolution=clip_resolution,
+                        style="documentary" if is_documentary else "cinematic",
+                        reference_image_id=image_id,
+                        duration_seconds=max(3, min(10, payload.seconds_per_scene)),
+                    )
+                    video_id = clip_result.get("video_id")
+                    video_provider = str(clip_result.get("provider") or "").strip()
+                    if (not isinstance(video_id, str) or not re.fullmatch(r"[a-f0-9]{32}", video_id)
+                            or video_provider != "ComfyUI (local)"):
+                        raise RenderFailed("Image-to-video engine returned an invalid or non-local clip.")
+                created_video_clips.append(video_id)
+                created_video_providers.append(video_provider)
+                report_progress(
+                    "generation", f"Scene {scene_number}/{len(scene_prompts)} AI motion clip ready.",
+                    video_scene_total=len(scene_prompts), video_scene_completed=scene_number,
+                    video_clips_reused=reused_video_clips,
+                    scene_video_clips=[
+                        {"video_id": clip_id, "provider": provider}
+                        for clip_id, provider in zip(created_video_clips, created_video_providers)
+                    ],
+                )
+        elif created_images:
+            reason = (video_capability.get("local_image_to_video_diagnostics") or {}).get("reason")
+            report_progress(
+                "generation",
+                "AI image-to-video unavailable; retaining still-image storyboard mode. " + str(reason or "Configure a local ComfyUI I2V workflow."),
+                video_scene_total=len(scene_prompts), video_scene_completed=0,
+                video_clip_mode="unavailable; still-image mode only",
+            )
         generation_evidence = (
-            f"Generated {len(created_images)} scene images; providers={json.dumps(created_image_providers, ensure_ascii=False)}."
+            f"Generated {len(created_images)} scene images; providers={json.dumps(created_image_providers, ensure_ascii=False)}; "
+            f"AI video clips={len(created_video_clips)}; clip providers={json.dumps(created_video_providers, ensure_ascii=False)}."
             if created_images else
             "Scene prompt set accepted for the selected procedural 2D format; native clip synthesis is performed by the animation renderer."
         )
