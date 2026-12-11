@@ -5998,7 +5998,6 @@ def list_production_media_jobs(request: Request, limit: int = 50):
                 "attempts": job["attempts"],
                 "max_attempts": job["max_attempts"],
                 "last_error": job.get("last_error"),
-                "result": job.get("result"),
                 "created_at": job["created_at"],
                 "updated_at": job["updated_at"],
                 "cancel_requested": bool(job.get("cancel_requested")),
