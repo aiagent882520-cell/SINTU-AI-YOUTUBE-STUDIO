@@ -26,6 +26,50 @@ def client_for_test(tmp_path, monkeypatch):
     return TestClient(main.app)
 
 
+
+def patch_local_production_audio(monkeypatch):
+    """Provide real file-shaped local fixtures for the strict Piper/mixer route contract."""
+    import app.music_generator as music_generator
+
+    def fake_narration(_script, voice="male"):
+        audio_id = "b" * 32
+        path = main.AUDIO_DIR / f"{audio_id}.wav"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"test-piper-wav")
+        return {
+            "audio_id": audio_id, "filename": path.name,
+            "url": f"/api/audio/{audio_id}", "provider": "Piper TTS",
+            "voice": "Piper TTS", "format": "WAV", "voice_name": "Pratham",
+            "speaker": voice,
+        }
+
+    def fake_music(_prompt, _duration):
+        music_id = "c" * 32
+        path = main.MUSIC_DIR / f"{music_id}.wav"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"test-procedural-wav")
+        return {
+            "music_id": music_id, "filename": path.name,
+            "provider": "SINTU Procedural Composer",
+        }
+
+    def fake_mix(_voice, _music, scenes, seconds, output_path, **kwargs):
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"test-verified-audio-master")
+        return {
+            "audio_mix_id": output_path.stem, "filename": output_path.name,
+            "duration_seconds": len(scenes) * seconds, "sample_rate": 48000,
+            "channels": 2, "codec": "PCM s16le WAV", "verified": True,
+            "measured_integrated_lufs": -16.0, "measured_true_peak_dbtp": -1.5,
+            "sound_effect_cue_count": len(scenes),
+            "narration_provider": "Local Piper TTS",
+            "music_provider": "SINTU Procedural Composer (local, original; not AI music)",
+        }
+
+    monkeypatch.setattr(main, "_execute_local_hindi_narration", fake_narration)
+    monkeypatch.setattr(music_generator, "_generate_procedural", fake_music)
+    monkeypatch.setattr(main, "mix_local_production_audio", fake_mix)
+
 def write_test_quality_manifest(tmp_path, output_path):
     import hashlib
     run_id = hashlib.sha256(str(output_path).encode("utf-8")).hexdigest()[:32]
@@ -3487,9 +3531,7 @@ def test_production_media_pipeline_uses_local_engines_and_attaches_verified_rend
         aspects.append(aspect)
         return {"image_id": str(len(generated)).zfill(32), "url": "/api/images/" + str(len(generated)).zfill(32)}
     monkeypatch.setattr(main, "generate_image", fake_image)
-    monkeypatch.setattr(main, "generate_voiceover", lambda text: {
-        "audio_id": "b" * 32, "filename": "b" * 32 + ".wav", "url": "/api/audio/" + "b" * 32
-    })
+    patch_local_production_audio(monkeypatch)
     monkeypatch.setattr(main, "generate_music", lambda prompt, duration: {
         "music_id": "c" * 32, "url": "/api/music/" + "c" * 32
     })
@@ -3535,6 +3577,7 @@ def test_production_media_pipeline_uses_local_engines_and_attaches_verified_rend
 
     response = client.post(f"/api/production/runs/{run_id}/produce-media", json={
         "scene_prompts": ["पुराने किले का सिनेमाई दृश्य", "रहस्यमयी जंगल का दृश्य"],
+        "narration": "भारत के प्राचीन किलों में इतिहास की अनेक कहानियाँ छिपी हैं।",
         "seconds_per_scene": 5, "resolution": "720x1280"
     })
     assert response.status_code == 200, response.text
@@ -3545,11 +3588,11 @@ def test_production_media_pipeline_uses_local_engines_and_attaches_verified_rend
     assert body["render"]["brand_watermark"] == "SINTU AI YOUTUBE STUDIO"
     assert body["render"]["subtitles_burned_in"] is True
     assert len(body["subtitles"]) == 2
-    assert body["render"]["sound_effects"] is True
-    assert body["render"]["sound_effect_cue_count"] >= 1
+    assert body["render"]["sound_effects"] is False
+    assert body["render"]["audio_mix"]["sound_effect_cue_count"] >= 1
     assert rendered_options["subtitles"] == body["subtitles"]
-    assert rendered_options["sound_effects_enabled"] is True
-    assert rendered_options["sound_effects_volume"] == 0.18
+    assert rendered_options["sound_effects_enabled"] is False
+    assert rendered_options["sound_effects_volume"] == 0.0
     assert attached["owner"] == "local"
     assert generated == ["पुराने किले का सिनेमाई दृश्य", "रहस्यमयी जंगल का दृश्य"]
     assert aspects == ["portrait", "portrait"]
@@ -3581,9 +3624,7 @@ def test_production_media_pipeline_uses_approved_storyboard_when_scene_prompts_o
         generated.append(prompt)
         return {"image_id": str(len(generated)).zfill(32), "url": "/api/images/" + str(len(generated)).zfill(32)}
     monkeypatch.setattr(main, "generate_image", fake_image)
-    monkeypatch.setattr(main, "generate_voiceover", lambda text: {
-        "audio_id": "b" * 32, "filename": "b" * 32 + ".wav", "url": "/api/audio/" + "b" * 32
-    })
+    patch_local_production_audio(monkeypatch)
     monkeypatch.setattr(main, "generate_music", lambda prompt, duration: {
         "music_id": "c" * 32, "url": "/api/music/" + "c" * 32
     })
@@ -3622,7 +3663,7 @@ def test_production_media_pipeline_uses_approved_storyboard_when_scene_prompts_o
     })
     monkeypatch.setattr(main, "write_render_manifest", lambda **kwargs: {"manifest_path": "production_manifests/test.json"})
 
-    response = client.post(f"/api/production/runs/{run_id}/produce-media", json={})
+    response = client.post(f"/api/production/runs/{run_id}/produce-media", json={"narration": "भारत की रहस्यमयी जगहों में इतिहास और प्रकृति की अनोखी कहानियाँ छिपी हैं।"})
     assert response.status_code == 200, response.text
     assert generated == [
         "प्राचीन किले का वाइड सिनेमाई दृश्य, सुबह की धुंध, धीमा कैमरा पुश-इन",
@@ -4687,6 +4728,29 @@ def test_rotating_owner_totp_secret_allows_new_code_in_same_time_step(tmp_path, 
     })
     assert rotated.status_code == 200
 
+
+
+
+def test_reference_image_upload_api_uses_validated_local_storage(tmp_path, monkeypatch):
+    from io import BytesIO
+    from PIL import Image
+
+    client = client_for_test(tmp_path, monkeypatch)
+    captured = {}
+
+    def save(raw):
+        captured["raw"] = raw
+        return {"image_id": "e" * 32, "url": "/api/images/" + "e" * 32,
+                "reference_conditioning": "stored_only_not_yet_conditioned"}
+
+    monkeypatch.setattr(main, "save_reference_image", save)
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), (12, 34, 56)).save(buffer, format="PNG")
+    response = client.post("/api/images/reference", files={"file": ("reference.png", buffer.getvalue(), "image/png")})
+    assert response.status_code == 200
+    assert response.json()["image_id"] == "e" * 32
+    assert response.json()["reference_conditioning"] == "stored_only_not_yet_conditioned"
+    assert captured["raw"].startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10]))
 
 
 def test_production_run_youtube_analytics_history_is_owner_scoped(tmp_path, monkeypatch):

@@ -1,4 +1,5 @@
 from pathlib import Path
+import uuid
 import os
 import base64
 import hashlib
@@ -34,7 +35,7 @@ def _load_project_environment(env_path: Path | None = None) -> bool:
 
 _load_project_environment()
 
-from fastapi import FastAPI, HTTPException, Header, Request, Query, BackgroundTasks
+from fastapi import FastAPI, HTTPException, Header, Request, Query, BackgroundTasks, UploadFile, File
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -54,12 +55,13 @@ from . import access_control
 from .video_renderer import render_storyboard, render_ai_clips, render_mixed_timeline, verify_publishable_mp4, create_video_frame_thumbnail, RendererUnavailable, RenderFailed, OUTPUT_DIR
 from .format_rendering import all_format_render_profiles, format_render_profile
 from .voice_generator import generate_voiceover, voice_status, VoiceUnavailable, VoiceGenerationFailed, AUDIO_DIR
-from .image_generator import generate_image, image_status, ImageUnavailable, ImageGenerationFailed, IMAGE_DIR
+from .image_generator import generate_image, image_status, ImageUnavailable, ImageGenerationFailed, IMAGE_DIR, MAX_IMAGE_BYTES, save_reference_image
 from .music_generator import generate_music, music_status, MusicUnavailable, MusicGenerationFailed
+from .audio_pipeline import mix_local_production_audio, AudioMixUnavailable, AudioMixFailed
 from .video_generator import generate_video, video_status, VideoUnavailable, VideoGenerationFailed, AI_VIDEO_DIR
 from .media_provenance import write_render_manifest, create_delivery_package
 from .publishing_quality_gate import PublishingQualityError, require_publishable_provenance
-from .production_runtime import create_run as create_production_run, get_run as get_production_run, list_runs as list_production_runs, execute_run as execute_production_run, attach_render_result, recover_interrupted_runs, request_cancel as cancel_production_run, list_run_events as list_production_run_events, transition_pipeline_stage, transition_owner_media_stage, record_youtube_analytics_snapshot, list_youtube_analytics_snapshots, validate_publishable_render_binding
+from .production_runtime import create_run as create_production_run, get_run as get_production_run, list_runs as list_production_runs, execute_run as execute_production_run, attach_render_result, recover_interrupted_runs, request_cancel as cancel_production_run, list_run_events as list_production_run_events, transition_pipeline_stage, transition_owner_media_stage, record_youtube_analytics_snapshot, list_youtube_analytics_snapshots, validate_publishable_render_binding, _extract_hindi_narration_section, _execute_local_hindi_narration
 from .production_factory_worker import supervisor as production_factory_supervisor
 from .earning_system import router as earning_router, sync_youtube_estimate
 from .security import RequestRateLimiter, client_address_allowed, same_origin_request
@@ -118,7 +120,7 @@ _FIREWALL_LIMITER = RequestRateLimiter()
 def _is_media_production_action(path: str) -> bool:
     fixed = {
         "/api/studio/blender/render", "/api/render", "/api/video/generate",
-        "/api/music/generate", "/api/music/upload", "/api/images",
+        "/api/music/generate", "/api/music/upload", "/api/images", "/api/images/reference",
         "/api/voice", "/api/subtitles",
     }
     return (
@@ -713,6 +715,7 @@ class ImageInput(BaseModel):
     prompt: str = Field(min_length=1, max_length=3000)
     kind: str = Field(default="scene", max_length=20)
     aspect: str = Field(default="portrait", max_length=20)
+    reference_image_id: str | None = Field(default=None, max_length=32)
 
 class VoiceInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
@@ -5264,13 +5267,35 @@ def create_image(payload: ImageInput, media_token: str = Header(default="", alia
         if not expected or not hmac.compare_digest(media_token, expected):
             raise HTTPException(status_code=403, detail="Valid media access token required for the optional paid image provider.")
     try:
-        return generate_image(payload.prompt, payload.kind, payload.aspect)
+        return (generate_image(payload.prompt, payload.kind, payload.aspect)
+                if payload.reference_image_id is None else
+                generate_image(payload.prompt, payload.kind, payload.aspect, payload.reference_image_id))
     except ImageUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except ImageGenerationFailed as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+
+
+@app.post("/api/images/reference")
+async def upload_reference_image(file: UploadFile = File(...)):
+    """Store a bounded local reference image; this does not imply AI conditioning."""
+    if not production_actions_allowed():
+        raise HTTPException(status_code=503, detail="Production is paused by the SINTU safety gate.")
+    try:
+        if file.size is not None and file.size > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Reference image exceeds the 15 MiB upload limit.")
+        raw = await file.read(MAX_IMAGE_BYTES + 1)
+        if len(raw) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Reference image exceeds the 15 MiB upload limit.")
+        return save_reference_image(raw)
+    except ImageGenerationFailed as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    finally:
+        await file.close()
 
 
 @app.get("/api/images/{image_id}")
@@ -5882,19 +5907,6 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         raise HTTPException(status_code=400, detail=scene_count_error)
     if any(not item or len(item) > 3000 for item in scene_prompts):
         raise HTTPException(status_code=400, detail="Each scene prompt must contain 1 to 3000 characters.")
-    narration = (payload.narration or "").strip()
-    if not narration:
-        narration = next((value for key, value in deliverables.items()
-                          if "script" in key.lower() and isinstance(value, str) and value.strip()), "")
-    if not narration:
-        raise HTTPException(status_code=400, detail="Hindi narration is required; add narration or a Script Writer deliverable.")
-    if len(narration) > 4000:
-        raise HTTPException(status_code=400, detail="Hindi narration must not exceed 4000 characters.")
-    resolution = payload.resolution or profile["default_resolution"]
-    if resolution not in {"720x1280", "1080x1920", "1080x1080", "1280x720", "1920x1080"}:
-        raise HTTPException(status_code=400, detail="Unsupported output resolution profile.")
-    if payload.fps not in {24, 30, 60} or payload.quality not in {"standard", "high", "maximum"}:
-        raise HTTPException(status_code=400, detail="Unsupported FPS or render quality.")
     is_documentary = run.get("format_id") in DOCUMENTARY_FORMAT_IDS
     image_health = image_status()
     image_error = _documentary_image_requirement_error(image_health) if is_documentary else None
@@ -5905,18 +5917,74 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
     voice_error = _documentary_voice_requirement_error(run.get("format_id", ""), voice_status())
     if voice_error:
         raise HTTPException(status_code=503, detail=voice_error)
-    try:
-        transition_owner_media_stage(
-            run_id, "render", "running", owner_username=owner,
-        )
-    except (ValueError, PermissionError) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from None
+
+    narration = (payload.narration or "").strip()
+    if not narration:
+        approved_script = next((value for key, value in deliverables.items()
+                                 if "script" in key.lower() and isinstance(value, str) and value.strip()), "")
+        if not approved_script:
+            raise HTTPException(status_code=400, detail="Hindi narration is required; add narration or a Script Writer deliverable.")
+        try:
+            narration = _extract_hindi_narration_section(approved_script)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="Approved Script Writer deliverable needs a valid HINDI NARRATION section: " + str(exc),
+            ) from None
+    if not narration or len(narration) > 4000:
+        raise HTTPException(status_code=400, detail="Hindi narration must contain 1 to 4000 characters.")
+    resolution = payload.resolution or profile["default_resolution"]
+    if resolution not in {"720x1280", "1080x1920", "1080x1080", "1280x720", "1920x1080"}:
+        raise HTTPException(status_code=400, detail="Unsupported output resolution profile.")
+    if payload.fps not in {24, 30, 60} or payload.quality not in {"standard", "high", "maximum"}:
+        raise HTTPException(status_code=400, detail="Unsupported FPS or render quality.")
     created_images, created_image_providers = [], []
     audio_id = music_id = None
+    audio_mix_path = None
     render_output_path = render_manifest_file = delivery_package_file = thumbnail_path = None
     documentary_qa_file = None
     package_verified = False
     try:
+        try:
+            transition_owner_media_stage(run_id, "audio", "running", owner_username=owner)
+        except (ValueError, PermissionError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        voice_result = _execute_local_hindi_narration(
+            " # HINDI NARRATION\n" + narration,
+            voice="male",
+        )
+        audio_id = voice_result["audio_id"]
+        # Keep this Owner media route local/free regardless of optional paid-provider
+        # environment settings. This is procedural ambient synthesis, not AI music.
+        from .music_generator import _generate_procedural
+        music_result = _generate_procedural(
+            "Original instrumental background score; no vocals; cinematic documentary ambience",
+            max(5, min(360, len(scene_prompts) * payload.seconds_per_scene)),
+        )
+        music_id = music_result["music_id"]
+        voice_source_path = AUDIO_DIR / voice_result["filename"]
+        music_matches = list(MUSIC_DIR.glob(music_id + ".*"))
+        if not voice_source_path.is_file() or not music_matches:
+            raise RenderFailed("A generated narration or background-score asset is missing.")
+        audio_mix_path = AUDIO_DIR / f"{uuid.uuid4().hex}.wav"
+        audio_mix_result = mix_local_production_audio(
+            voice_source_path, music_matches[0], scene_prompts,
+            payload.seconds_per_scene, audio_mix_path,
+            voice_provider=voice_result["provider"],
+            music_volume=0.16, sound_effects_volume=(payload.sound_effects_volume if payload.sound_effects_enabled else 0.0),
+        )
+        if (audio_mix_result.get("verified") is not True
+                or audio_mix_result.get("codec") != "PCM s16le WAV"
+                or audio_mix_result.get("sample_rate") != 48000
+                or audio_mix_result.get("channels") != 2
+                or not isinstance(audio_mix_result.get("measured_integrated_lufs"), (int, float))
+                or not isinstance(audio_mix_result.get("measured_true_peak_dbtp"), (int, float))):
+            raise RenderFailed("Final audio mix did not provide verified PCM/48 kHz/stereo and EBU R128 measurements.")
+        audio_mix_result["url"] = f"/api/audio/{audio_mix_result['audio_mix_id']}"
+        try:
+            transition_owner_media_stage(run_id, "render", "running", owner_username=owner)
+        except (ValueError, PermissionError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
         if is_documentary or not use_procedural_2d:
             for scene_number, prompt in enumerate(scene_prompts, start=1):
                 width, height = (int(value) for value in resolution.split("x"))
@@ -5930,18 +5998,10 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                     )
                 created_images.append(image_result["image_id"])
                 created_image_providers.append(provider)
-        voice_result = generate_voiceover(narration)
-        audio_id = voice_result["audio_id"]
-        music_result = generate_music(
-            "Original instrumental background score; no vocals; cinematic documentary ambience",
-            max(5, min(360, len(scene_prompts) * payload.seconds_per_scene)),
-        )
-        music_id = music_result["music_id"]
         image_paths = [IMAGE_DIR / f"{image_id}.jpg" for image_id in created_images]
-        audio_path = AUDIO_DIR / voice_result["filename"]
-        music_matches = list(MUSIC_DIR.glob(music_id + ".*"))
-        if (not use_procedural_2d and not all(path.is_file() for path in image_paths)) or not audio_path.is_file() or not music_matches:
-            raise RenderFailed("A generated media asset is missing; final render was stopped.")
+        audio_path = audio_mix_path
+        if (not use_procedural_2d and not all(path.is_file() for path in image_paths)) or not audio_path.is_file():
+            raise RenderFailed("A generated scene image or verified final audio mix is missing.")
         if payload.subtitles and len(payload.subtitles) != len(scene_prompts):
             raise HTTPException(status_code=400, detail="Custom subtitle lines ki sankhya scene prompts ke barabar honi chahiye.")
         caption_lines = (
@@ -5961,11 +6021,11 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                     scene_image_providers=created_image_providers,
                 )
                 rendered = render_ai_clips(
-                    animation_clips, audio_path=audio_path, music_path=music_matches[0],
-                    music_volume=0.16, subtitles=subtitle_lines, transition="fade",
+                    animation_clips, audio_path=audio_path, music_path=None,
+                    music_volume=0.0, subtitles=subtitle_lines, transition="fade",
                     scene_descriptions=scene_prompts,
-                    sound_effects_enabled=payload.sound_effects_enabled,
-                    sound_effects_volume=payload.sound_effects_volume,
+                    sound_effects_enabled=False,
+                    sound_effects_volume=0.0,
                     resolution=resolution, fps=payload.fps, quality=payload.quality,
                 )
             rendered["animation_mode"] = "scene-aware 2D documentary animation"
@@ -5975,13 +6035,15 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             rendered = render_storyboard(
                 run.get("topic", "SINTU AI Studio Production"), scene_prompts,
                 payload.seconds_per_scene, image_paths=image_paths, audio_path=audio_path,
-                music_path=music_matches[0], music_volume=0.16, subtitles=subtitle_lines,
+                music_path=None, music_volume=0.0, subtitles=subtitle_lines,
                 transition="fade", motion="slow-zoom-in", resolution=resolution,
-                sound_effects_enabled=payload.sound_effects_enabled,
-                sound_effects_volume=payload.sound_effects_volume,
+                sound_effects_enabled=False,
+                sound_effects_volume=0.0,
                 fps=payload.fps, quality=payload.quality,
             )
         render_output_path = OUTPUT_DIR / rendered["filename"]
+        rendered["audio"] = "verified final mix: Piper narration + procedural music + procedural SFX"
+        rendered["audio_mix"] = audio_mix_result
         quality_report = rendered.get("quality_report") if isinstance(rendered, dict) else None
         if not isinstance(quality_report, dict) or quality_report.get("verified") is not True:
             raise RenderFailed("Renderer did not return a verified quality report; provenance PASS withheld.")
@@ -6086,6 +6148,43 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         )
         delivery_package_file = DATA_DIR / delivery_package["path"]
         package_verified = True
+        # Commit media-stage completion only after the render and its delivery
+        # package both exist; failed attempts keep their checkpoints resumable.
+        transition_owner_media_stage(
+            run_id, "audio", "completed", owner_username=owner,
+            evidence=(
+                f"Verified local Piper narration + original procedural score + "
+                f"{audio_mix_result['sound_effect_cue_count']} procedural SFX cues; "
+                f"48 kHz stereo PCM WAV, {audio_mix_result['duration_seconds']}s; "
+                f"measured {audio_mix_result['measured_integrated_lufs']} LUFS / "
+                f"{audio_mix_result['measured_true_peak_dbtp']} dBTP."
+            ),
+        )
+        transition_owner_media_stage(
+            run_id, "editing", "running", owner_username=owner,
+        )
+        transition_owner_media_stage(
+            run_id, "editing", "completed", owner_username=owner,
+            evidence=(
+                f"FFmpeg assembled the approved {len(scene_prompts)}-scene timeline; "
+                f"verified MP4 {rendered.get('video_id', '')}, "
+                f"{rendered.get('duration_seconds', 0)}s, {rendered.get('resolution', resolution)}, "
+                f"motion audit {(quality_report.get('motion_audit') or {}).get('motion_ratio', 'not reported')}."
+            ),
+        )
+        if delivery_package.get("captions_included") is not True:
+            raise RenderFailed("Localization stage requires a verified timed Hindi SRT inside the delivery ZIP.")
+        transition_owner_media_stage(
+            run_id, "localization", "running", owner_username=owner,
+        )
+        transition_owner_media_stage(
+            run_id, "localization", "completed", owner_username=owner,
+            evidence=(
+                f"Verified Hindi scene-aligned captions: {len(caption_lines)} cues, "
+                f"{payload.seconds_per_scene}s per cue; timed SRT included in SHA-256-verified delivery ZIP. "
+                f"Burned into MP4: {bool(subtitle_lines)}. No translation languages are claimed."
+            ),
+        )
         package_summary = {
             key: delivery_package[key] for key in (
                 "verified", "path", "filename", "size_bytes", "sha256",
@@ -6103,6 +6202,20 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             "source": thumbnail_result["source"],
         }
         rendered["delivery_package"] = package_summary
+        if (rendered.get("brand_watermark") != "SINTU AI YOUTUBE STUDIO"
+                or not thumbnail_result.get("relative_path")
+                or delivery_package.get("thumbnail_included") is not True):
+            raise RenderFailed("Branding stage requires verified SINTU watermark metadata and a packaged thumbnail.")
+        transition_owner_media_stage(
+            run_id, "branding", "running", owner_username=owner,
+        )
+        transition_owner_media_stage(
+            run_id, "branding", "completed", owner_username=owner,
+            evidence=(
+                "Renderer confirms mandatory SINTU AI YOUTUBE STUDIO watermark; "
+                f"representative thumbnail {thumbnail_result['relative_path']} included in verified delivery ZIP."
+            ),
+        )
         transition_owner_media_stage(
             run_id, "render", "completed", owner_username=owner,
             evidence=f"Verified MP4 {rendered.get('video_id', '')}; provenance manifest {manifest['manifest_path']}; quality report PASS.",
@@ -6118,7 +6231,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         return {
             "run_id": run_id, "status": updated["status"],
             "generated_images": created_images, "voiceover": voice_result,
-            "background_music": music_result, "subtitles": caption_lines,
+            "background_music": music_result, "audio_mix": audio_mix_result, "subtitles": caption_lines,
             "captions_burned_in": bool(subtitle_lines),
             "delivery_package": package_summary,
             "delivery_package_url": f"/api/production/runs/{run_id}/package",
@@ -6132,7 +6245,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         }
     except (ImageUnavailable, VoiceUnavailable, MusicUnavailable, RendererUnavailable, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
-    except (ImageGenerationFailed, VoiceGenerationFailed, MusicGenerationFailed, RenderFailed) as exc:
+    except (ImageGenerationFailed, VoiceGenerationFailed, MusicGenerationFailed, RenderFailed, AudioMixFailed) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     except OSError:
         raise HTTPException(status_code=503, detail="Local production delivery storage is unavailable; render/package checkpoint was paused.") from None
@@ -6142,7 +6255,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         # Failed attempts must not leave a collection of orphaned partial assets.
         import sys
         if sys.exc_info()[0] is not None:
-            for stage_id in ("package", "render"):
+            for stage_id in ("package", "render", "branding", "localization", "editing", "audio"):
                 try:
                     current_run = get_production_run(run_id, owner)
                     current_stage = next(
@@ -6158,7 +6271,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                 except Exception:
                     pass
             if not package_verified:
-                for artifact in (render_output_path, render_manifest_file, delivery_package_file, thumbnail_path, documentary_qa_file):
+                for artifact in (audio_mix_path, render_output_path, render_manifest_file, delivery_package_file, thumbnail_path, documentary_qa_file):
                     try:
                         if (artifact is not None and not artifact.is_symlink() and artifact.is_file()
                                 and artifact.resolve().is_relative_to(DATA_DIR.resolve())):

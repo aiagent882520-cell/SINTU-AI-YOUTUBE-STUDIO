@@ -1,8 +1,34 @@
 import json
 import pytest
 
-from app.production_runtime import _checker_payload, _review_payload
+from app.production_runtime import _approved_structured_handoffs, _checker_payload, _execute_ai_storyboard_images, _review_payload, _structured_stage_artifact
 from app.studio_scope import video_formats
+
+def fake_storyboard_image_executor(storyboard, aspect_ratio):
+    """Isolate text-orchestration tests from real ComfyUI inference."""
+    shots = storyboard.get("shots", [])
+    anchor = f"{1:032x}"
+    frames = []
+    for index, _shot in enumerate(shots, start=1):
+        frames.append({
+            "shot_number": index,
+            "image_id": f"{index:032x}",
+            "provider": "ComfyUI (local AI) [test fixture]",
+            "width": 768,
+            "height": 1360,
+            "format": "JPEG",
+            "reference_image_id": None if index == 1 else anchor,
+            "reference_conditioning": None if index == 1 else "workflow_placeholder_submitted",
+        })
+    return {
+        "kind": "comfyui_ai_storyboard_frames",
+        "provider": "ComfyUI (local AI) [test fixture]",
+        "frame_count": len(frames),
+        "continuity_anchor_image_id": anchor,
+        "frames": frames,
+        "identity_consistency_claim": "test fixture only; no real inference or visual QA",
+    }
+
 
 
 def test_all_sixty_video_formats_have_independent_worker_checker_pairs():
@@ -207,6 +233,7 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
     import app.production_runtime as runtime
 
     monkeypatch.setattr(runtime, "DB_PATH", tmp_path / "runtime.sqlite3")
+    monkeypatch.setattr(runtime, "_execute_ai_storyboard_images", fake_storyboard_image_executor)
     calls = []
     def fake_generate(prompt, workflow, provider):
         calls.append((prompt, workflow, provider))
@@ -216,6 +243,20 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
                       '"issues":[],"revision_instructions":[]}')
         elif "you are the sintu owner agent" in prompt.lower():
             output = "READY: all feature and final reviewer gates passed; waiting for human owner approval."
+        elif any(f"role: {name}" in prompt.lower() for name in ("storyboard artist", "filmmaking director", "film director", "creative director", "documentary producer", "music video director", "storyboard", "shot planner", "scene order agent", "cinematographer", "camera movement planner")):
+            output = "# SCENE PROMPTS\n" + "\n".join(
+                f"{i}. Cinematic test shot {i}: subject, setting, lighting and camera composition."
+                for i in range(1, 7)
+            )
+        elif any(f"role: {name}" in prompt.lower() for name in ("character designer", "character consistency agent")) or "character bible" in prompt.lower():
+            output = (
+                "# CHARACTER BIBLE\n"
+                "1. Identity: fictional lead\n"
+                "2. Appearance: consistent facial features\n"
+                "3. Voice: Hindi adult voice\n"
+                "4. Wardrobe: fixed blue jacket\n"
+                "5. Continuity: preserve face and outfit across scenes"
+            )
         else:
             output = "Hindi production deliverable"
         return {"output": output, "provider": "test", "model": "fixture"}
@@ -225,8 +266,11 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
     runtime.execute_run(run["id"])
     result = runtime.get_run(run["id"])
 
-    assert result["status"] == "completed", result.get("error")
+    assert result["status"] == "paused", result.get("error")
+    assert "Earlier pipeline stages are incomplete: audio" in result["error"]
     assert result["pipeline_stage_evidence_enforced"] is True
+    assert next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "audio")["status"] == "pending"
+    assert {"audio", "editing", "localization", "branding"}.issubset(set(result["result"]["pipeline_dispatch"]["deferred_stage_ids"]))
     assert any("Hindi Devanagari >=90%; English <=10%" in prompt for prompt, _, _ in calls)
     script_stage = next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "script")
     assert script_stage["status"] == "completed"
@@ -236,20 +280,16 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
     assert script_evidence["roles"][0]["output_sha256"]
     assert script_evidence["roles"][0]["checker_sequence"] > script_evidence["roles"][0]["builder_sequence"]
     quality_stage = next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "quality")
-    quality_evidence = json.loads(quality_stage["evidence"])
-    assert quality_evidence["kind"] == "independent_quality_review"
-    assert len(quality_evidence["reviewers"]) == 5
+    assert quality_stage["status"] == "pending"
+    assert quality_stage["evidence"] is None
     assert result["result"]["video_rendered"] is False
     assert result["result"]["published"] is False
-    assert len(result["result"]["reviewer_reports"]) == 5
-    assert set(result["result"]["management_reports"]) == {"HR Agent", "Manager Agent", "GM Agent", "HO Agent", "Owner Agent"}
+    assert set(result["result"]["management_reports"]).issubset(set(runtime.SENIOR_MANAGER_NAMES))
     assert len(result["result"]["management_hierarchy"]["senior_managers"]) == 5
     assert result["result"]["management_hierarchy"]["top_supervisor"]["local_execution"] is False
-    assert result["steps"][-2]["role"] == "Owner Agent"
-    assert result["steps"][-1]["role"] == "Owner Agent Checker"
-    final_review_positions = [i for i, step in enumerate(result["steps"]) if step["step_type"] == "reviewer"]
-    assert final_review_positions and final_review_positions[-1] < len(result["steps"]) - 2
-    assert len(calls) == 2 * len([x for x in result["steps"] if x["step_type"] == "builder"]) + 5
+    assert not [step for step in result["steps"] if step["step_type"] == "reviewer"]
+    builder_count = len([step for step in result["steps"] if step["step_type"] == "builder"])
+    assert len(calls) == 2 * builder_count
     assert all(step["status"] in {"completed", "pass"} for step in result["steps"])
 
 
@@ -337,7 +377,9 @@ def test_runtime_revises_once_then_continues_after_checker_pass(tmp_path, monkey
     assert result["result"]["deliverables"]["Script Writer"].startswith("Revised")
     stages = {stage["stage_id"]: stage for stage in result["pipeline_stages"]}
     assert stages["script"]["status"] == "completed"
-    assert stages["intake"]["status"] == "skipped"
+    assert stages["intake"]["status"] == "completed"
+    assert json.loads(stages["intake"]["evidence"])["kind"] == "validated_production_intake"
+    assert json.loads(stages["planning"]["evidence"])["kind"] == "production_execution_plan"
     assert stages["quality"]["status"] == "completed"
     assert stages["owner_review"]["status"] == "awaiting_owner"
     assert result["pipeline_stage_execution_implemented"] is False
@@ -509,9 +551,11 @@ def test_resumed_run_skips_already_approved_specialist_checkpoints(tmp_path, mon
     runtime.execute_run(run["id"])
     result = runtime.get_run(run["id"])
 
-    assert result["status"] == "completed", result.get("error")
+    assert result["status"] == "paused", result.get("error")
+    assert "Earlier pipeline stages are incomplete: audio" in result["error"]
     assert result["result"]["deliverables"]["Script Writer"] == "Previously approved Hindi narration"
     assert result["result"]["deliverables"]["Voice Artist"] == "Voice direction for the approved narration"
+    assert next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "audio")["status"] == "pending"
     assert not any("Role: Script Writer" in prompt for prompt in calls)
     assert len([step for step in result["steps"] if step["role"] == "Script Writer" and step["step_type"] == "builder"]) == 1
 
@@ -908,7 +952,9 @@ def test_runtime_dispatches_existing_roles_in_stage_order_and_persists_checkpoin
     assert stages["research"]["status"] == "completed"
     assert stages["fact_check"]["status"] == "completed"
     assert stages["script"]["status"] == "completed"
-    assert stages["intake"]["status"] == "skipped"
+    assert stages["intake"]["status"] == "completed"
+    assert json.loads(stages["intake"]["evidence"])["validation"] == "PASS"
+    assert stages["planning"]["status"] == "completed"
     assert stages["quality"]["status"] == "completed"
     assert stages["owner_review"]["status"] == "awaiting_owner"
     assert result["pipeline_stage_role_dispatch_integrated"] is True
@@ -924,11 +970,13 @@ def test_runtime_dispatches_existing_roles_in_stage_order_and_persists_checkpoin
     assert {"research", "fact_check", "script", "quality"}.issubset(
         set(result["result"]["pipeline_dispatch"]["completed_stage_ids"])
     )
-    assert "intake" in result["result"]["pipeline_dispatch"]["skipped_stage_ids"]
+    assert "intake" in result["result"]["pipeline_dispatch"]["completed_stage_ids"]
+    assert "planning" in result["result"]["pipeline_dispatch"]["completed_stage_ids"]
     assert result["result"]["pipeline_dispatch"]["awaiting_owner_stage_ids"] == ["owner_review"]
     assert "render" in result["result"]["pipeline_dispatch"]["deferred_stage_ids"]
     assert isinstance(result["result"]["pipeline_dispatch"]["deferred_worker_roles"], list)
     assert set(result["result"]["pipeline_dispatch"]["deferred_stage_ids"]) == {
+        "audio", "editing", "localization", "branding",
         "render", "package", "publishing", "analytics_earnings", "learning"
     }
 
@@ -1120,3 +1168,221 @@ def test_publish_link_requires_exact_owner_run_render_and_completed_package():
         }}},
     }
     assert validate_publishable_render_binding(unverified_render, video_id) is False
+
+def test_storyboard_stage_requires_and_extracts_six_to_twelve_scene_prompts():
+    output = "# SCENE PROMPTS\n" + "\n".join(f"{i}. Shot {i}: subject, setting, lighting and camera." for i in range(1, 7))
+    artifact = _structured_stage_artifact("storyboard", output)
+    assert artifact["kind"] == "structured_storyboard"
+    assert artifact["shot_count"] == 6
+    assert artifact["shots"][0].startswith("Shot 1:")
+
+
+def test_character_bible_stage_requires_all_identity_continuity_fields():
+    output = "# CHARACTER BIBLE\n1. Identity: fictional protagonist\n2. Appearance: consistent facial features\n3. Voice: Hindi adult male\n4. Wardrobe: fixed blue jacket\n5. Continuity: same face and outfit across scenes"
+    artifact = _structured_stage_artifact("character_bible", output)
+    assert artifact["kind"] == "structured_character_bible"
+    assert artifact["field_count"] == 5
+
+
+def test_character_bible_rejects_missing_continuity_fields():
+    output = "# CHARACTER BIBLE\n1. Identity: protagonist\n2. Appearance: tall\n3. Voice: Hindi\n4. Wardrobe: jacket\n5. Props: notebook"
+    with pytest.raises(ValueError, match="continuity"):
+        _structured_stage_artifact("character_bible", output)
+
+
+def test_storyboard_rejects_short_or_unheaded_scene_prompt_lists():
+    with pytest.raises(ValueError):
+        _structured_stage_artifact("storyboard", "# SCENE PROMPTS\n1. One shot")
+    with pytest.raises(ValueError):
+        _structured_stage_artifact("storyboard", "1. Shot without required heading")
+
+
+def test_only_completed_validated_storyboard_and_character_artifacts_are_handed_off():
+    storyboard = {
+        "kind": "structured_storyboard",
+        "shot_count": 6,
+        "shots": [f"Shot {i}" for i in range(1, 7)],
+    }
+    character = {
+        "kind": "structured_character_bible",
+        "field_count": 5,
+        "fields": [
+            "Identity: fictional lead",
+            "Appearance: fixed facial features",
+            "Voice: Hindi adult",
+            "Wardrobe: blue jacket",
+            "Continuity: preserve face and outfit",
+        ],
+    }
+    stages = [
+        {"stage_id": "storyboard", "status": "completed",
+         "evidence": json.dumps({"structured_artifact": storyboard})},
+        {"stage_id": "character_bible", "status": "running",
+         "evidence": json.dumps({"structured_artifact": character})},
+    ]
+    assert _approved_structured_handoffs(stages) == {"storyboard": storyboard}
+
+
+def test_structured_handoff_rejects_malformed_evidence():
+    stages = [
+        {"stage_id": "storyboard", "status": "completed", "evidence": "not-json"},
+        {"stage_id": "character_bible", "status": "completed",
+         "evidence": json.dumps({"structured_artifact": {"kind": "structured_character_bible", "fields": []}})},
+    ]
+    assert _approved_structured_handoffs(stages) == {}
+
+
+def test_ai_storyboard_executor_uses_comfyui_and_references_anchor_for_following_frames(monkeypatch):
+    from app import image_generator
+    calls = []
+    def fake_generate(prompt, kind, aspect, reference_image_id=None, require_ai=False):
+        calls.append({
+            "prompt": prompt, "kind": kind, "aspect": aspect,
+            "reference_image_id": reference_image_id, "require_ai": require_ai,
+        })
+        image_id = f"{len(calls):032x}"
+        return {
+            "image_id": image_id, "provider": "ComfyUI (local AI)",
+            "width": 768, "height": 1360, "format": "JPEG",
+            "metadata": {
+                "reference_image_id": reference_image_id,
+                "reference_conditioning": "workflow_placeholder_submitted" if reference_image_id else None,
+            },
+        }
+    monkeypatch.setattr(image_generator, "generate_image", fake_generate)
+    storyboard = {
+        "kind": "structured_storyboard", "shot_count": 6,
+        "shots": [f"cinematic shot {i}" for i in range(1, 7)],
+    }
+    result = _execute_ai_storyboard_images(storyboard, "9:16")
+    assert result["kind"] == "comfyui_ai_storyboard_frames"
+    assert result["frame_count"] == 6
+    assert result["provider"] == "ComfyUI (local AI)"
+    assert calls[0]["reference_image_id"] is None
+    assert all(call["require_ai"] is True and call["aspect"] == "portrait" for call in calls)
+    assert all(call["reference_image_id"] == f"{1:032x}" for call in calls[1:])
+    assert result["frames"][1]["reference_conditioning"] == "workflow_placeholder_submitted"
+    _execute_ai_storyboard_images(storyboard, "16:9 or 9:16")
+    assert calls[6]["aspect"] == "landscape"
+
+
+def test_ai_storyboard_executor_rejects_missing_or_malformed_shots():
+    with pytest.raises(ValueError, match="validated 6-to-12-shot"):
+        _execute_ai_storyboard_images({"shots": ["one"]}, "9:16")
+    with pytest.raises(ValueError, match="aspect ratio"):
+        _execute_ai_storyboard_images({"shots": ["shot"] * 6}, "portrait")
+
+
+def test_ai_storyboard_executor_does_not_accept_non_comfy_provider(monkeypatch):
+    from app import image_generator
+    monkeypatch.setattr(
+        image_generator, "generate_image",
+        lambda *args, **kwargs: {
+            "image_id": "a" * 32, "provider": "SINTU Procedural Art (offline)",
+        },
+    )
+    with pytest.raises(RuntimeError, match="verified local AI"):
+        _execute_ai_storyboard_images({"shots": ["shot"] * 6}, "16:9")
+
+
+@pytest.mark.parametrize("stage_id", ["audio", "editing", "localization", "branding"])
+def test_text_only_specialist_output_cannot_complete_media_stage(stage_id):
+    import app.production_runtime as runtime
+
+    with pytest.raises(RuntimeError, match="no verified media executor"):
+        runtime._require_stage_executor(stage_id)
+
+
+def test_existing_text_planning_stages_are_not_blocked_by_media_executor_guard():
+    import app.production_runtime as runtime
+
+    for stage_id in ("research", "fact_check", "strategy", "script", "storyboard", "character_bible"):
+        runtime._require_stage_executor(stage_id)
+
+
+def test_owner_verified_audio_executor_can_resume_skipped_audio_stage(tmp_path, monkeypatch):
+    import app.production_runtime as runtime
+
+    monkeypatch.setattr(runtime, "DB_PATH", tmp_path / "runtime.sqlite3")
+    run = runtime.create_run("youtube-shorts", "Hindi audio stage test", "owner")
+    runtime._set_run(
+        run["id"], "completed",
+        result={"pipeline_dispatch": {
+            "completed_stage_ids": ["owner_review"],
+            "skipped_stage_ids": ["audio"],
+            "awaiting_owner_stage_ids": [],
+            "deferred_stage_ids": ["audio", "render", "package"],
+        }},
+    )
+    with runtime._connect() as conn:
+        audio = conn.execute(
+            "SELECT sequence FROM production_pipeline_stages WHERE run_id=? AND stage_id='audio'",
+            (run["id"],),
+        ).fetchone()
+        assert audio is not None
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='completed' WHERE run_id=? AND sequence<?",
+            (run["id"], audio["sequence"]),
+        )
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='skipped' WHERE run_id=? AND stage_id='audio'",
+            (run["id"],),
+        )
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='completed' WHERE run_id=? AND stage_id='owner_review'",
+            (run["id"],),
+        )
+
+    runtime.transition_owner_media_stage(
+        run["id"], "audio", "running", owner_username="owner",
+    )
+    updated = runtime.transition_owner_media_stage(
+        run["id"], "audio", "completed", owner_username="owner",
+        evidence="FFprobe verified local Piper + procedural score/SFX 48 kHz stereo mix.",
+    )
+    stages = {stage["stage_id"]: stage for stage in updated["pipeline_stages"]}
+    assert stages["audio"]["status"] == "completed"
+    assert "audio" in updated["result"]["pipeline_dispatch"]["completed_stage_ids"]
+    assert "audio" not in updated["result"]["pipeline_dispatch"]["skipped_stage_ids"]
+
+
+@pytest.mark.parametrize("stage_id", ["editing", "localization", "branding"])
+def test_owner_media_executor_can_complete_deferred_postproduction_stages(tmp_path, monkeypatch, stage_id):
+    import app.production_runtime as runtime
+
+    monkeypatch.setattr(runtime, "DB_PATH", tmp_path / f"{stage_id}.sqlite3")
+    run = runtime.create_run("youtube-shorts", "Hindi post-production test", "owner")
+    runtime._set_run(run["id"], "completed", result={"pipeline_dispatch": {
+        "completed_stage_ids": ["owner_review"],
+        "skipped_stage_ids": [stage_id],
+        "awaiting_owner_stage_ids": [],
+        "deferred_stage_ids": [stage_id],
+    }})
+    with runtime._connect() as conn:
+        target = conn.execute(
+            "SELECT sequence FROM production_pipeline_stages WHERE run_id=? AND stage_id=?",
+            (run["id"], stage_id),
+        ).fetchone()
+        assert target is not None
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='completed' WHERE run_id=? AND sequence<?",
+            (run["id"], target["sequence"]),
+        )
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='skipped' WHERE run_id=? AND stage_id=?",
+            (run["id"], stage_id),
+        )
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='completed' WHERE run_id=? AND stage_id='owner_review'",
+            (run["id"],),
+        )
+
+    runtime.transition_owner_media_stage(run["id"], stage_id, "running", owner_username="owner")
+    updated = runtime.transition_owner_media_stage(
+        run["id"], stage_id, "completed", owner_username="owner",
+        evidence=f"Verified local {stage_id} output and QA evidence.",
+    )
+    stages = {stage["stage_id"]: stage for stage in updated["pipeline_stages"]}
+    assert stages[stage_id]["status"] == "completed"
+    assert stage_id in updated["result"]["pipeline_dispatch"]["completed_stage_ids"]
+    assert stage_id not in updated["result"]["pipeline_dispatch"]["deferred_stage_ids"]

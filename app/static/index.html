@@ -224,6 +224,11 @@
       <label for="imageAspect">Aspect ratio</label>
       <select id="imageAspect"><option value="portrait">Portrait 2:3 (Shorts scene)</option><option value="landscape">Landscape 3:2 (YouTube thumbnail)</option><option value="square">Square 1:1</option></select>
       <p class="muted">Thumbnail ke liye landscape select karein. AI image mein text galat ho sakta hai; final thumbnail text editor mein add karein.</p>
+      <label for="referenceImageFile">Character / visual reference (PNG, JPEG, WebP · max 15 MiB)</label>
+      <input id="referenceImageFile" type="file" accept="image/png,image/jpeg,image/webp">
+      <div class="actions"><button id="uploadReferenceButton" type="button">Upload reference image</button><button id="clearReferenceButton" type="button" class="secondary">Clear reference</button></div>
+      <p id="referenceImageNotice" class="muted" role="status" aria-live="polite">No reference image selected. Reference conditioning requires a compatible local ComfyUI workflow.</p>
+      <img id="referenceImagePreview" alt="Selected reference image preview" hidden style="display:block;width:100%;max-height:220px;object-fit:contain;border-radius:10px">
       <div class="actions"><button id="imageButton" type="button">Generate AI Image</button></div>
       <p id="imageNotice" class="muted" role="status" aria-live="polite">Image service status checking…</p>
       <div id="imageResult" hidden><img id="generatedImage" alt="Generated SINTU AI artwork" style="display:block;width:100%;height:auto;border-radius:12px"><p><a id="imageDownload" download="sintu-ai-image.jpg">Download image</a></p><p id="imageAssetId" class="muted"></p></div>

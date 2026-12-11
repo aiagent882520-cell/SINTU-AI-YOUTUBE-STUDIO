@@ -43,6 +43,216 @@ REVIEWERS = [
 ]
 
 
+def _extract_numbered_section(text: str, heading: str, *, minimum: int, maximum: int) -> list[str]:
+    """Extract a bounded Markdown section as non-empty numbered deliverable lines."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Structured deliverable is empty.")
+    heading_pattern = re.compile(r"^\s{0,3}#{0,6}\s*" + re.escape(heading) + r"\s*#*\s*$", re.IGNORECASE)
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if heading_pattern.match(line)), None)
+    if start is None:
+        raise ValueError(f"Required section {heading!r} is missing.")
+    items = []
+    for line in lines[start + 1:]:
+        stripped = line.strip()
+        if re.match(r"^#{1,6}\s+", stripped):
+            break
+        match = re.match(r"^(?:[-*]\s+|\d{1,2}[.)]\s+)(.+)$", stripped)
+        if match and match.group(1).strip():
+            items.append(match.group(1).strip())
+    if not minimum <= len(items) <= maximum:
+        raise ValueError(f"Section {heading!r} requires {minimum} to {maximum} numbered items; found {len(items)}.")
+    return items
+
+
+def _structured_stage_artifact(stage_id: str, output_text: str) -> dict[str, Any]:
+    """Validate storyboard/character-bible content before it can complete a stage."""
+    if stage_id == "storyboard":
+        shots = _extract_numbered_section(output_text, "SCENE PROMPTS", minimum=6, maximum=12)
+        return {"kind": "structured_storyboard", "shot_count": len(shots), "shots": shots}
+    if stage_id == "character_bible":
+        fields = _extract_numbered_section(output_text, "CHARACTER BIBLE", minimum=5, maximum=12)
+        required = ("identity", "appearance", "voice", "wardrobe", "continuity")
+        normalized = " ".join(fields).casefold()
+        missing = [field for field in required if field not in normalized]
+        if missing:
+            raise ValueError("Character bible is missing required continuity fields: " + ", ".join(missing))
+        return {"kind": "structured_character_bible", "field_count": len(fields), "fields": fields}
+    raise ValueError(f"No structured artifact validator exists for stage {stage_id!r}.")
+
+def _approved_structured_handoffs(pipeline_stages: list[dict[str, Any]]) -> dict[str, Any]:
+    """Expose only completed, validated storyboard and character-bible artifacts downstream."""
+    approved: dict[str, Any] = {}
+    expected = {
+        "storyboard": "structured_storyboard",
+        "character_bible": "structured_character_bible",
+    }
+    for stage in pipeline_stages:
+        stage_id = stage.get("stage_id")
+        kind = expected.get(stage_id)
+        if not kind or stage.get("status") != "completed":
+            continue
+        raw = stage.get("evidence")
+        try:
+            evidence = json.loads(raw) if isinstance(raw, str) else raw
+        except (TypeError, ValueError):
+            continue
+        artifact = evidence.get("structured_artifact") if isinstance(evidence, dict) else None
+        if not isinstance(artifact, dict) or artifact.get("kind") != kind:
+            continue
+        if stage_id == "storyboard":
+            shots = artifact.get("shots")
+            if not isinstance(shots, list) or not 6 <= len(shots) <= 12 or artifact.get("shot_count") != len(shots):
+                continue
+            if not all(isinstance(item, str) and item.strip() for item in shots):
+                continue
+        else:
+            fields = artifact.get("fields")
+            if not isinstance(fields, list) or not 5 <= len(fields) <= 12 or artifact.get("field_count") != len(fields):
+                continue
+            normalized = " ".join(item for item in fields if isinstance(item, str)).casefold()
+            if not all(term in normalized for term in ("identity", "appearance", "voice", "wardrobe", "continuity")):
+                continue
+        approved[stage_id] = artifact
+    return approved
+
+
+def _execute_ai_storyboard_images(storyboard: dict[str, Any], aspect_ratio: str) -> dict[str, Any]:
+    """Generate storyboard frames through local ComfyUI only; never use procedural art."""
+    shots = storyboard.get("shots") if isinstance(storyboard, dict) else None
+    if not isinstance(shots, list) or not 6 <= len(shots) <= 12:
+        raise ValueError("AI scene generation requires a validated 6-to-12-shot storyboard.")
+    ratio_match = re.search(r"(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)", aspect_ratio) if isinstance(aspect_ratio, str) else None
+    if not ratio_match:
+        raise ValueError("Production format aspect ratio is invalid or unsupported.")
+    width_ratio, height_ratio = float(ratio_match.group(1)), float(ratio_match.group(2))
+    if width_ratio <= 0 or height_ratio <= 0:
+        raise ValueError("Production format aspect ratio must be positive.")
+    aspect = "portrait" if width_ratio < height_ratio else "landscape" if width_ratio > height_ratio else "square"
+    from .image_generator import generate_image
+    generated = []
+    continuity_reference_id = None
+    for index, prompt in enumerate(shots, start=1):
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt.strip()) > 3000:
+            raise ValueError(f"Storyboard shot {index} is empty or exceeds the image prompt limit.")
+        image = generate_image(
+            prompt.strip(), kind="scene", aspect=aspect,
+            reference_image_id=continuity_reference_id, require_ai=True,
+        )
+        if image.get("provider") != "ComfyUI (local AI)":
+            raise RuntimeError("Scene generation did not return a verified local AI provider result.")
+        if not isinstance(image.get("image_id"), str) or not re.fullmatch(r"[a-f0-9]{32}", image["image_id"]):
+            raise RuntimeError("ComfyUI scene generation returned no valid saved image identifier.")
+        if continuity_reference_id is None:
+            continuity_reference_id = image["image_id"]
+        else:
+            metadata = image.get("metadata") if isinstance(image.get("metadata"), dict) else {}
+            if (metadata.get("reference_image_id") != continuity_reference_id
+                    or metadata.get("reference_conditioning") != "workflow_placeholder_submitted"):
+                raise RuntimeError("ComfyUI did not confirm the required reference-image conditioning handoff.")
+        generated.append({
+            "shot_number": index, "image_id": image["image_id"],
+            "provider": image["provider"], "width": image.get("width"),
+            "height": image.get("height"), "format": image.get("format"),
+            "reference_image_id": image.get("metadata", {}).get("reference_image_id"),
+            "reference_conditioning": image.get("metadata", {}).get("reference_conditioning"),
+        })
+    return {
+        "kind": "comfyui_ai_storyboard_frames",
+        "provider": "ComfyUI (local AI)",
+        "frame_count": len(generated),
+        "continuity_anchor_image_id": continuity_reference_id,
+        "frames": generated,
+        "identity_consistency_claim": "reference image submitted to workflow for frames after the anchor; visual identity QA still required",
+    }
+
+
+def _extract_hindi_narration_section(output_text: str) -> str:
+    """Extract only an explicitly headed Hindi narration block from an approved script."""
+    if not isinstance(output_text, str) or not output_text.strip():
+        raise ValueError("Approved script output is empty.")
+    heading = re.compile(
+        r"^\s{0,3}#{0,6}\s*(?:HINDI NARRATION|NARRATION SCRIPT|VOICEOVER SCRIPT)\s*#*\s*$",
+        re.IGNORECASE,
+    )
+    lines = output_text.splitlines()
+    start = next((index for index, line in enumerate(lines) if heading.match(line)), None)
+    if start is None:
+        raise ValueError("Approved script must contain a clearly headed HINDI NARRATION section.")
+    narration_lines = []
+    for line in lines[start + 1:]:
+        stripped = line.strip()
+        if re.match(r"^#{1,6}\s+", stripped):
+            break
+        if stripped:
+            stripped = re.sub(r"^(?:[-*]\s+|\d{1,3}[.)]\s+)", "", stripped)
+            narration_lines.append(stripped)
+    narration = "\n".join(narration_lines).strip()
+    if not narration or len(narration) > 4000:
+        raise ValueError("Hindi narration must contain 1 to 4000 characters.")
+    from .voice_generator import hindi_letter_ratio
+    if hindi_letter_ratio(narration) < 0.95:
+        raise ValueError("Hindi narration must be at least 95% Devanagari letters.")
+    return narration
+
+
+def _execute_local_hindi_narration(
+    approved_script: str,
+    *,
+    voice: str = "male",
+    audio_dir: Path | None = None,
+    generate_fn=None,
+) -> dict[str, Any]:
+    """Create and verify a real Piper WAV asset; never accept eSpeak or paid-provider output."""
+    from . import voice_generator
+    narration = _extract_hindi_narration_section(approved_script)
+    generator = generate_fn or voice_generator.generate_voiceover
+    result = generator(narration, voice=voice)
+    audio_id = result.get("audio_id") if isinstance(result, dict) else None
+    target_dir = Path(audio_dir or voice_generator.AUDIO_DIR).expanduser()
+    candidate = target_dir / f"{audio_id}.wav" if isinstance(audio_id, str) and re.fullmatch(r"[a-f0-9]{32}", audio_id) else None
+    try:
+        if (not isinstance(result, dict) or result.get("voice") != "Piper TTS"
+                or result.get("provider") != "Local TTS" or result.get("format") != "WAV"
+                or result.get("filename") != f"{audio_id}.wav"
+                or candidate is None or candidate.is_symlink() or not candidate.is_file()
+                or not candidate.resolve().is_relative_to(target_dir.resolve())):
+            raise RuntimeError("Hindi narration requires a real, saved Piper TTS WAV; fallback or remote audio is not accepted.")
+        voice_generator._validate_audio_file(candidate, "wav")
+        return {
+            "kind": "verified_local_piper_hindi_narration",
+            "provider": "Piper TTS",
+            "audio_id": audio_id,
+            "filename": candidate.name,
+            "size_bytes": candidate.stat().st_size,
+            "voice_name": result.get("voice_name"),
+            "speaker": result.get("speaker"),
+            "narration_characters": len(narration),
+            "hindi_letter_ratio": 1.0 if not narration else voice_generator.hindi_letter_ratio(narration),
+            "audio_url": result.get("url"),
+            "stage_scope": "narration_only; music, sound effects and final mix remain separate requirements",
+        }
+    except Exception:
+        if candidate is not None and not candidate.is_symlink() and candidate.is_file():
+            try:
+                if candidate.resolve().is_relative_to(target_dir.resolve()):
+                    candidate.unlink()
+            except OSError:
+                pass
+        raise
+
+_TEXT_ONLY_STAGE_IDS = frozenset({"audio", "editing", "localization", "branding"})
+
+
+def _require_stage_executor(stage_id: str) -> None:
+    """Prevent text-only specialist output from masquerading as executed media work."""
+    if stage_id in _TEXT_ONLY_STAGE_IDS:
+        raise RuntimeError(
+            f"Production stage '{stage_id}' has no verified media executor yet; "
+            "a passing text deliverable cannot complete this stage."
+        )
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -569,6 +779,7 @@ def get_run(run_id: str, owner_username: str | None = None) -> dict[str, Any] | 
         stage["issues"] = json.loads(stage.pop("issues_json") or "[]")
         result["pipeline_stages"].append(stage)
     result["pipeline_stage_execution_implemented"] = False
+    result["pipeline_stage_execution_scope"] = ["intake", "planning", "existing_specialist_checker_handoffs", "validated_storyboard_and_character_bible_artifacts", "comfyui_ai_scene_generation_with_reference_handoff", "independent_quality_review", "owner_review_gate"]
     result["pipeline_stage_evidence_enforced"] = True
     result["pipeline_stage_role_dispatch_integrated"] = bool(
         isinstance(result.get("result"), dict) and result["result"].get("pipeline_dispatch")
@@ -758,9 +969,9 @@ def transition_owner_media_stage(
     evidence: str | None = None,
     issues: list[str] | None = None,
 ) -> dict[str, Any] | None:
-    """Advance the synchronous local render/package stages from an authenticated Owner action."""
-    if stage_id not in {"render", "package"}:
-        raise ValueError("Owner media action may only advance render or package stages.")
+    """Advance verified local audio/render/package stages from an authenticated Owner action."""
+    if stage_id not in {"audio", "editing", "localization", "branding", "render", "package"}:
+        raise ValueError("Owner media action may only advance verified audio, editing, localization, branding, render or package stages.")
     if status not in {"running", "completed", "paused"}:
         raise ValueError("Unsupported Owner media stage status.")
     if not owner_username or len(owner_username) > 120:
@@ -802,9 +1013,12 @@ def transition_owner_media_stage(
         transitions = {
             "pending": {"running"},
             "paused": {"running"},
+            "blocked": {"running"},
             "running": {"completed", "paused"},
             "completed": set(),
         }
+        if stage_id in {"audio", "editing", "localization", "branding"} and stage["status"] == "skipped":
+            transitions["skipped"] = {"running"}
         if status not in transitions.get(stage["status"], set()):
             raise ValueError(f"Invalid Owner media stage transition: {stage['status']} -> {status}.")
         now = _now()
@@ -1164,7 +1378,8 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
         )
         for stage in role_routing["stages"]:
             stage_id = stage["stage_id"]
-            if (stage_order.get(stage_id, 99) > 15 or stage["roles"]
+            if (stage_id in {"intake", "planning"}
+                    or stage_order.get(stage_id, 99) > 15 or stage["roles"]
                     or (stage_id == "quality" and REVIEWERS)
                     or (stage_id == "research" and research_record)):
                 continue
@@ -1179,6 +1394,10 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             current_run = get_run(run_id, owner_username)
             return next((row["status"] for row in (current_run or {}).get("pipeline_stages", []) if row["stage_id"] == stage_id), None)
         def start_pipeline_stage(stage_id):
+            # Text specialists may draft these deliverables, but the pipeline stage
+            # stays pending until its independent media executor produces evidence.
+            if stage_id in _TEXT_ONLY_STAGE_IDS:
+                return
             current_status = stage_status(stage_id)
             if current_status in {"pending", "paused"}:
                 transition_pipeline_stage(
@@ -1186,11 +1405,60 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     worker_token=worker_token,
                 )
         def complete_pipeline_stage(stage_id, evidence=None):
-            if stage_status(stage_id) != "running":
+            # Never fail the whole creative run merely because a media executor
+            # is deferred; equally, never let a text handoff mark that stage complete.
+            if stage_id in _TEXT_ONLY_STAGE_IDS or stage_status(stage_id) != "running":
                 return
             current_run = get_run(run_id, owner_username) or {}
             current_steps = current_run.get("steps", [])
-            if stage_id == "quality":
+            if stage_id == "intake":
+                evidence_payload = {
+                    "kind": "validated_production_intake",
+                    "run_id": run_id,
+                    "format_id": run["format_id"],
+                    "topic_sha256": hashlib.sha256(run["topic"].encode("utf-8")).hexdigest(),
+                    "topic_characters": len(run["topic"]),
+                    "format_contract": {
+                        "name": selected.get("name"),
+                        "aspect_ratio": selected.get("aspect_ratio"),
+                        "recommended_resolution": selected.get("recommended_resolution"),
+                    },
+                    "validation": "PASS",
+                    "external_side_effects": False,
+                }
+            elif stage_id == "planning":
+                evidence_payload = {
+                    "kind": "production_execution_plan",
+                    "run_id": run_id,
+                    "format_id": run["format_id"],
+                    "topic_sha256": hashlib.sha256(run["topic"].encode("utf-8")).hexdigest(),
+                    "deliverable_contract": [
+                        "research_and_fact_check", "script_and_storyboard",
+                        "character_and_visual_development", "scene_generation",
+                        "voice_and_audio", "edit_and_localize",
+                        "brand_and_quality_review", "owner_review", "render_and_package",
+                    ],
+                    "approval_gates": ["owner_review", "publishing", "paid_provider_activation"],
+                    "execution_policy": "free_first_no_external_publish",
+                    "format_contract": {
+                        "name": selected.get("name"),
+                        "aspect_ratio": selected.get("aspect_ratio"),
+                        "recommended_resolution": selected.get("recommended_resolution"),
+                    },
+                    "external_side_effects": False,
+                }
+            elif stage_id == "generation":
+                approved_artifacts = _approved_structured_handoffs(current_run.get("pipeline_stages", []))
+                storyboard = approved_artifacts.get("storyboard")
+                if storyboard is None:
+                    raise ValueError("AI scene generation is blocked until a completed, validated storyboard exists.")
+                evidence_payload = _execute_ai_storyboard_images(
+                    storyboard, selected.get("aspect_ratio", "")
+                )
+                evidence_payload["stage_id"] = "generation"
+                evidence_payload["storyboard_shot_count"] = storyboard.get("shot_count")
+                evidence_payload["external_side_effects"] = False
+            elif stage_id == "quality":
                 reviewer_evidence = []
                 for reviewer, report in review_results.items():
                     if report.get("decision") != "PASS" or not report.get("raw_output"):
@@ -1221,6 +1489,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     "human_fact_check_required": True,
                 }
             else:
+                _require_stage_executor(stage_id)
                 stage_roles = next(
                     (item.get("roles", []) for item in role_routing["stages"] if item["stage_id"] == stage_id),
                     [],
@@ -1261,11 +1530,35 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     "stage_id": stage_id,
                     "roles": role_evidence,
                 }
+                if stage_id in {"storyboard", "character_bible"}:
+                    artifact_role = next(
+                        (item["role"] for item in reversed(role_evidence) if item.get("role")),
+                        None,
+                    )
+                    artifact_step = next(
+                        (item for item in reversed(current_steps)
+                         if item.get("role") == artifact_role
+                         and item.get("step_type") == "builder"
+                         and item.get("status") == "completed"
+                         and isinstance(item.get("output_text"), str)),
+                        None,
+                    )
+                    if artifact_step is None:
+                        raise ValueError(f"Stage {stage_id} has no approved builder output for its structured artifact.")
+                    evidence_payload["structured_artifact"] = _structured_stage_artifact(
+                        stage_id, artifact_step["output_text"]
+                    )
             transition_pipeline_stage(
                 run_id, stage_id, "completed", owner_username=owner_username or "local",
                 worker_token=worker_token,
                 evidence=json.dumps(evidence_payload, ensure_ascii=False, sort_keys=True),
             )
+        # Deterministic local executors validate intake and materialize an auditable
+        # plan. They do not claim research, media generation, rendering or publishing.
+        for builtin_stage in ("intake", "planning"):
+            start_pipeline_stage(builtin_stage)
+            complete_pipeline_stage(builtin_stage)
+
         existing_steps = run.get("steps", [])
         deliverables: dict[str, str] = {}
         management_reports: dict[str, str] = {}
@@ -1313,17 +1606,33 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 + research_context_instruction
                 + "Previously approved specialist and management deliverables (actual prior-agent handoffs): "
                   + json.dumps({**deliverables, **management_reports}, ensure_ascii=False) + "\n"
+                + "Validated upstream storyboard and character continuity contracts (only completed stages): "
+                  + json.dumps(_approved_structured_handoffs((get_run(run_id, owner_username) or {}).get("pipeline_stages", [])), ensure_ascii=False) + "\n"
                 + (
                     "You are a senior management agent. Review completed specialist deliverables and earlier management reports; identify missing hand-offs, contradictions, risks and release blockers. Do not claim media was rendered or uploaded.\n"
                     "Current production evidence: " + json.dumps({**deliverables, **management_reports}, ensure_ascii=False) + "\n"
                     if role in SENIOR_MANAGER_NAMES else ""
                 )
                 + (
+                    "Include a section headed exactly CHARACTER BIBLE with 5 to 12 numbered fields covering "
+                    "identity, appearance, voice, wardrobe and continuity. Use concrete reusable descriptions; "
+                    "do not infer a real person identity or clone a voice without consent.\n"
+                    if stage_id == "character_bible"
+                    else ""
+                )
+                + (
+                    "Include a section headed exactly HINDI NARRATION containing only the final spoken Hindi "
+                    "Devanagari narration, with no scene directions, labels, timestamps or English commentary. "
+                    "Keep it between 1 and 4000 characters and at least 95% Devanagari letters.\n"
+                    if stage_id == "script"
+                    else ""
+                )
+                + (
                     "Include a section headed exactly SCENE PROMPTS, then provide 6 to 12 numbered lines "
                     "(1. prompt, 2. prompt...). Each line must be a standalone, richly detailed, text-free "
                     "visual shot prompt with subject, setting, lighting and camera composition. Do not include "
                     "subtitles, words, labels or logos.\n"
-                    if any(term in role.lower() for term in ("ai video generator", "filmmaking director", "storyboard"))
+                    if stage_id == "storyboard"
                     else ""
                 )
                 + "Use free/open-source tools by default. Do not claim external research, rendering or publishing occurred."
@@ -1395,6 +1704,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 "Persisted documentary research ledger structurally validated; source contents still require human fact-check.",
             )
         if REVIEWERS:
+            active_pipeline_stage = "quality"
             start_pipeline_stage("quality")
         review_results = {}
         for reviewer in REVIEWERS:
@@ -1575,7 +1885,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 ],
                 "unmapped_worker_roles": role_routing["unmapped_roles"],
                 "deferred_worker_roles": role_routing.get("deferred_roles", []),
-                "deferred_stage_ids": ["render", "package", "publishing", "analytics_earnings", "learning"],
+                "deferred_stage_ids": ["audio", "editing", "localization", "branding", "render", "package", "publishing", "analytics_earnings", "learning"],
                 "full_21_stage_execution": False,
             },
             "publishing_approval_required": True,
@@ -1599,6 +1909,55 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             _pause_active_pipeline_stage(run_id, owner_username, worker_token,
                                          locals().get("active_pipeline_stage"), str(exc))
             set_run(run_id, "blocked", error=str(exc))
+    except ValueError as exc:
+        if _cancellation_requested(run_id, owner_username, worker_token):
+            _finish_cancel(run_id, owner_username, worker_token)
+        elif str(exc).startswith("Earlier pipeline stages are incomplete:"):
+            _pause_active_pipeline_stage(
+                run_id, owner_username, worker_token,
+                locals().get("active_pipeline_stage"), str(exc),
+            )
+            paused_run = get_run(run_id, owner_username) or {}
+            stage_rows = paused_run.get("pipeline_stages", [])
+            partial_result = {
+                "deliverables": locals().get("deliverables", {}),
+                "reviewer_reports": locals().get("review_results", {}),
+                "management_reports": locals().get("management_reports", {}),
+                "management_hierarchy": management_hierarchy(),
+                "pipeline_dispatch": {
+                    "mode": "existing_specialist_checker_roles",
+                    "completed_stage_ids": [
+                        stage["stage_id"] for stage in stage_rows if stage["status"] == "completed"
+                    ],
+                    "skipped_stage_ids": [
+                        stage["stage_id"] for stage in stage_rows if stage["status"] == "skipped"
+                    ],
+                    "awaiting_owner_stage_ids": [
+                        stage["stage_id"] for stage in stage_rows if stage["status"] == "awaiting_owner"
+                    ],
+                    "deferred_stage_ids": [
+                        stage["stage_id"] for stage in stage_rows
+                        if stage["status"] not in {"completed", "skipped"}
+                    ],
+                    "full_21_stage_execution": False,
+                },
+                "video_rendered": False,
+                "published": False,
+                "note": "Text deliverables and reviewer reports are retained; deferred media stages are not marked complete.",
+            }
+            set_run(
+                run_id, "paused", current_role="Deferred local media execution",
+                error=(
+                    "Production planning and specialist review are saved, but quality/Owner review "
+                    "cannot advance until earlier media stages have verified executors. " + str(exc)
+                ),
+                result=partial_result,
+            )
+        else:
+            _pause_active_pipeline_stage(run_id, owner_username, worker_token,
+                                         locals().get("active_pipeline_stage"),
+                                         f"Runtime error: {type(exc).__name__}")
+            set_run(run_id, "failed", error=f"Production runtime error: {type(exc).__name__}: {str(exc)[:240]}")
     except Exception as exc:
         if _cancellation_requested(run_id, owner_username, worker_token):
             _finish_cancel(run_id, owner_username, worker_token)

@@ -1226,20 +1226,65 @@ $("subtitleButton").addEventListener("click", async () => {
 checkVoiceService();
 
 
+let referenceImageId = null;
+$("referenceImageFile").addEventListener("change", () => {
+  referenceImageId = null;
+  const file = $("referenceImageFile").files?.[0];
+  $("referenceImagePreview").hidden = !file;
+  if (file) {
+    if (file.size > 15 * 1024 * 1024) {
+      $("referenceImageNotice").textContent = "Reference image 15 MiB se chhavi nahi honi chahiye.";
+      $("referenceImagePreview").hidden = true;
+      return;
+    }
+    $("referenceImagePreview").src = URL.createObjectURL(file);
+    $("referenceImageNotice").textContent = "Image selected. Upload it to save a local reference asset.";
+  }
+});
+$("uploadReferenceButton").addEventListener("click", async () => {
+  const file = $("referenceImageFile").files?.[0];
+  if (!file) { $("referenceImageNotice").textContent = "Pehle PNG, JPEG ya WebP image select karein."; return; }
+  if (file.size <= 0 || file.size > 15 * 1024 * 1024) {
+    $("referenceImageNotice").textContent = "Reference image non-empty aur 15 MiB ya usse chhoti honi chahiye."; return;
+  }
+  $("uploadReferenceButton").disabled = true;
+  $("referenceImageNotice").textContent = "Reference image securely validate aur save ho rahi hai…";
+  try {
+    const form = new FormData(); form.append("file", file, file.name);
+    const response = await fetch("/api/images/reference", {method: "POST", body: form});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || "Reference upload failed");
+    referenceImageId = result.image_id;
+    $("referenceImageNotice").textContent = "Reference saved locally · ID: " + referenceImageId + ". " + result.notice;
+  } catch (error) { $("referenceImageNotice").textContent = error.message; }
+  finally { $("uploadReferenceButton").disabled = false; }
+});
+$("clearReferenceButton").addEventListener("click", () => {
+  referenceImageId = null;
+  $("referenceImageFile").value = "";
+  $("referenceImagePreview").hidden = true;
+  $("referenceImagePreview").removeAttribute("src");
+  $("referenceImageNotice").textContent = "Reference cleared for the next generation request. Previously uploaded local asset is retained in the library.";
+});
+
 async function checkImageService() {
   try {
     const info = await request("/api/images/capabilities");
     window.SINTU_IMAGE_LOCAL_AVAILABLE=!!info.local_available;
+    window.SINTU_IMAGE_AI_AVAILABLE=!!info.ai_available;
     const diagnostic = info.local_diagnostics || {};
     const issues = [
       ...(diagnostic.missing_nodes || []).map(node => "Missing node: " + node),
       ...(diagnostic.missing_models || []).map(item => "Missing model (" + item.node_type + "." + item.input + "): " + item.configured)
     ];
     const detail = issues.length ? issues.join(" · ") : (diagnostic.reason || "");
-    $("imageNotice").textContent = info.local_available
-      ? "Ready: free local ComfyUI image workflow · no API key or media token."
-      : info.available ? "Ready: optional paid image provider. Local ComfyUI: " + (detail || "not ready.")
-      : "Free local image engine not ready. " + (detail || "Configure COMFYUI_IMAGE_WORKFLOW_PATH and start ComfyUI.");
+    $("imageNotice").textContent = info.ai_available
+      ? "Ready: local ComfyUI generative AI. No paid API required."
+      : info.local_available
+        ? "Offline procedural illustrations are available, but they are NOT generative AI. ComfyUI: " + (detail || "not ready.")
+        : info.available ? "Optional image provider available. Local ComfyUI: " + (detail || "not ready.")
+        : "Image engine not ready. " + (detail || "Configure COMFYUI_IMAGE_WORKFLOW_PATH and start ComfyUI.");
+    $("imageButton").textContent = info.ai_available ? "Generate AI Image" : "Generate Offline Illustration";
     $("imageButton").disabled = !info.available;
   } catch (error) {
     $("imageNotice").textContent = "Image service status unavailable.";
@@ -1254,6 +1299,7 @@ $("imageButton").addEventListener("click", async () => {
   const kind = $("imageKind").value;
   const aspect = $("imageAspect").value;
   if (!prompt) { $("imageNotice").textContent = "Pehle image prompt likhein."; return; }
+  if (referenceImageId && !window.SINTU_IMAGE_AI_AVAILABLE) { $("imageNotice").textContent = "Reference-conditioned generation ke liye local ComfyUI AI workflow ready hona zaroori hai. Offline procedural art reference ko use nahi karta."; return; }
   if (kind === "thumbnail" && aspect !== "landscape") {
     $("imageNotice").textContent = "YouTube thumbnail ke liye landscape aspect ratio chunein."; return;
   }
@@ -1264,13 +1310,13 @@ $("imageButton").addEventListener("click", async () => {
     const result = await request("/api/images", {
       method: "POST",
       headers: window.SINTU_IMAGE_LOCAL_AVAILABLE ? {} : {"X-Media-Token": $("mediaToken").value},
-      body: JSON.stringify({prompt, kind, aspect})
+      body: JSON.stringify({prompt, kind, aspect, ...(referenceImageId ? {reference_image_id: referenceImageId} : {})})
     });
     $("generatedImage").src = result.url;
     $("imageAssetId").textContent = "Image ID: " + result.image_id + " · Har scene image ID ko comma-separated order mein paste karein.";
     if (kind !== "thumbnail") queueTimelineAsset("image", result.image_id, prompt);
     $("imageDownload").href = result.url;
-    $("imageNotice").textContent = result.width + " × " + result.height + " · " + result.format + " · " + Math.ceil(result.size_bytes / 1024) + " KB";
+    $("imageNotice").textContent = result.provider + " · " + result.width + " × " + result.height + " · " + result.format + " · " + Math.ceil(result.size_bytes / 1024) + " KB";
     $("imageResult").hidden = false;
   } catch (error) { $("imageNotice").textContent = error.message; }
   finally { $("imageButton").disabled = false; }

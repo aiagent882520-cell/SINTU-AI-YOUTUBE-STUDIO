@@ -1,3 +1,4 @@
+import pytest
 from io import BytesIO
 
 from fastapi.testclient import TestClient
@@ -128,3 +129,48 @@ def test_image_generation_removes_asset_when_provenance_write_fails(tmp_path, mo
     assert list(tmp_path.glob("*.jpg")) == []
     assert list(tmp_path.glob("*.source.json")) == []
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_image_api_forwards_saved_reference_image_id(monkeypatch):
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
+    captured = {}
+    def fake_generate(prompt, kind, aspect, reference_image_id=None):
+        captured["reference_image_id"] = reference_image_id
+        return {"provider": "ComfyUI (local AI)", "reference_image_id": reference_image_id}
+
+    monkeypatch.setattr(main, "generate_image", fake_generate)
+    response = TestClient(main.app).post(
+        "/api/images",
+        json={
+            "prompt": "Consistent character in a new scene",
+            "kind": "scene",
+            "aspect": "portrait",
+            "reference_image_id": "e" * 32,
+        },
+    )
+    assert response.status_code == 200
+    assert captured["reference_image_id"] == "e" * 32
+    assert response.json()["reference_image_id"] == "e" * 32
+
+
+def test_require_ai_rejects_procedural_fallback_when_comfyui_is_unavailable(monkeypatch):
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "auto")
+    monkeypatch.setattr(
+        image_generator,
+        "image_status",
+        lambda: {
+            "comfyui_available": False,
+            "local_available": True,
+            "local_diagnostics": {"reason": "ComfyUI server is offline"},
+            "enabled_by_admin": False,
+            "provider_configured": False,
+            "access_token_configured": False,
+            "model": "unused",
+        },
+    )
+    def forbidden_fallback(*args, **kwargs):
+        raise AssertionError("procedural fallback must not run in AI-only mode")
+    monkeypatch.setattr(image_generator, "generate_procedural_scene_bytes", forbidden_fallback)
+    with pytest.raises(image_generator.ImageUnavailable, match="real local AI"):
+        image_generator.generate_image("A cinematic scene", require_ai=True)
