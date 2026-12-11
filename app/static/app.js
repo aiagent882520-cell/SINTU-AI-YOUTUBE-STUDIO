@@ -1271,16 +1271,20 @@ async function checkImageService() {
   try {
     const info = await request("/api/images/capabilities");
     window.SINTU_IMAGE_LOCAL_AVAILABLE=!!info.local_available;
+    window.SINTU_IMAGE_AI_AVAILABLE=!!info.ai_available;
     const diagnostic = info.local_diagnostics || {};
     const issues = [
       ...(diagnostic.missing_nodes || []).map(node => "Missing node: " + node),
       ...(diagnostic.missing_models || []).map(item => "Missing model (" + item.node_type + "." + item.input + "): " + item.configured)
     ];
     const detail = issues.length ? issues.join(" · ") : (diagnostic.reason || "");
-    $("imageNotice").textContent = info.local_available
-      ? "Ready: free local ComfyUI image workflow · no API key or media token."
-      : info.available ? "Ready: optional paid image provider. Local ComfyUI: " + (detail || "not ready.")
-      : "Free local image engine not ready. " + (detail || "Configure COMFYUI_IMAGE_WORKFLOW_PATH and start ComfyUI.");
+    $("imageNotice").textContent = info.ai_available
+      ? "Ready: local ComfyUI generative AI. No paid API required."
+      : info.local_available
+        ? "Offline procedural illustrations are available, but they are NOT generative AI. ComfyUI: " + (detail || "not ready.")
+        : info.available ? "Optional image provider available. Local ComfyUI: " + (detail || "not ready.")
+        : "Image engine not ready. " + (detail || "Configure COMFYUI_IMAGE_WORKFLOW_PATH and start ComfyUI.");
+    $("imageButton").textContent = info.ai_available ? "Generate AI Image" : "Generate Offline Illustration";
     $("imageButton").disabled = !info.available;
   } catch (error) {
     $("imageNotice").textContent = "Image service status unavailable.";
@@ -1295,6 +1299,7 @@ $("imageButton").addEventListener("click", async () => {
   const kind = $("imageKind").value;
   const aspect = $("imageAspect").value;
   if (!prompt) { $("imageNotice").textContent = "Pehle image prompt likhein."; return; }
+  if (referenceImageId && !window.SINTU_IMAGE_AI_AVAILABLE) { $("imageNotice").textContent = "Reference-conditioned generation ke liye local ComfyUI AI workflow ready hona zaroori hai. Offline procedural art reference ko use nahi karta."; return; }
   if (kind === "thumbnail" && aspect !== "landscape") {
     $("imageNotice").textContent = "YouTube thumbnail ke liye landscape aspect ratio chunein."; return;
   }
@@ -1311,7 +1316,7 @@ $("imageButton").addEventListener("click", async () => {
     $("imageAssetId").textContent = "Image ID: " + result.image_id + " · Har scene image ID ko comma-separated order mein paste karein.";
     if (kind !== "thumbnail") queueTimelineAsset("image", result.image_id, prompt);
     $("imageDownload").href = result.url;
-    $("imageNotice").textContent = result.width + " × " + result.height + " · " + result.format + " · " + Math.ceil(result.size_bytes / 1024) + " KB";
+    $("imageNotice").textContent = result.provider + " · " + result.width + " × " + result.height + " · " + result.format + " · " + Math.ceil(result.size_bytes / 1024) + " KB";
     $("imageResult").hidden = false;
   } catch (error) { $("imageNotice").textContent = error.message; }
   finally { $("imageButton").disabled = false; }
