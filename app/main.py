@@ -5950,7 +5950,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             voice_source_path, music_matches[0], scene_prompts,
             payload.seconds_per_scene, audio_mix_path,
             voice_provider=voice_result["provider"],
-            music_volume=0.16, sound_effects_volume=payload.sound_effects_volume,
+            music_volume=0.16, sound_effects_volume=(payload.sound_effects_volume if payload.sound_effects_enabled else 0.0),
         )
         if (audio_mix_result.get("verified") is not True
                 or audio_mix_result.get("codec") != "PCM s16le WAV"
