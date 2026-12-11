@@ -804,7 +804,10 @@ def transition_owner_media_stage(
             "pending": {"running"},
             "paused": {"running"},
             "running": {"completed", "paused"},
-            "completed": set(),
+            # An explicit authenticated Owner retry may regenerate an earlier
+            # media checkpoint after a later stage failed. Final render/package
+            # completion is guarded by the API and cannot be silently overwritten.
+            "completed": {"running"} if stage_id in {"generation", "audio", "editing", "localization", "branding"} else set(),
         }
         if status not in transitions.get(stage["status"], set()):
             raise ValueError(f"Invalid Owner media stage transition: {stage['status']} -> {status}.")
