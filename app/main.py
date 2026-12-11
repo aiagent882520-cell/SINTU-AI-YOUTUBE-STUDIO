@@ -6372,6 +6372,7 @@ def _produce_approved_run_media(
                 "generation", "Local image-to-video clip generation started.",
                 video_scene_total=len(scene_prompts), video_scene_completed=0,
                 video_clip_mode="ComfyUI image-to-video",
+                scene_transition_mode="owner_defined_per_scene" if payload.scene_transitions else "default_fade",
             )
             clip_resolution = "1080p" if resolution in {"1080x1920", "1920x1080"} else "720p"
             clip_aspect = "9:16" if resolution in {"720x1280", "1080x1920"} else "16:9"
