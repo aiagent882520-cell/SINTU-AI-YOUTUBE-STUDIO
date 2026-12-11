@@ -206,3 +206,14 @@ The Owner-approved production media route now extracts only the explicit `HINDI 
 Before video rendering, `app/audio_pipeline.py` creates an independent audio master from Piper narration, the procedural score, and original scene-triggered procedural sound effects. FFmpeg normalizes the mix to a -16 LUFS target / -1.5 dBTP ceiling and writes PCM 16-bit, 48 kHz, stereo WAV. FFprobe must verify the output codec, sample rate, channels and exact scene-timeline duration. Narration longer than the timeline is rejected rather than silently truncated. The final video renderer receives this verified mix as one audio master, avoiding duplicate music/SFX generation.
 
 The authenticated Owner media action can now complete the `audio` pipeline stage only after this mix has passed independent FFprobe checks. The MP4 render and delivery package remain separate stages. This is local narration + procedural score/SFX, not a trained AI music generator or a fully automated 21-stage audio department.
+
+
+## Owner-verified post-production stage evidence
+
+The Owner media action advances post-production checkpoints only after actual artifacts exist:
+
+- **Editing:** the FFmpeg timeline render must return a verified MP4 and quality report.
+- **Localization:** the delivery ZIP must contain the timed Hindi SRT; the checkpoint records cue count, timing, and whether captions were burned into the MP4. No translation languages are claimed unless separately present.
+- **Branding:** the renderer must report the mandatory `SINTU AI YOUTUBE STUDIO` watermark and the verified delivery ZIP must contain the representative thumbnail.
+
+The generic specialist run leaves audio, editing, localization and branding pending. A text-only specialist/checker handoff cannot mark those media stages complete. The authenticated Owner media action is the only path that advances them, and each completed transition requires evidence. This does not mean that full multitrack editing, translation, or autonomous thumbnail design is implemented; the current localization executor produces Hindi timed captions, and branding verification covers the existing watermark plus thumbnail artifact.
