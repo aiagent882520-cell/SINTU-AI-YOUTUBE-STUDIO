@@ -148,9 +148,12 @@ def mix_local_production_audio(
         report_end = report_text.find("}", input_index) + 1 if input_index >= 0 else 0
         if report_start < 0 or report_end <= report_start:
             raise AudioMixFailed("FFmpeg did not return machine-readable loudness measurements.")
-        measured = json.loads(report_text[report_start:report_end])
-        integrated_lufs = float(measured["input_i"])
-        true_peak_dbtp = float(measured["input_tp"])
+        try:
+            measured = json.loads(report_text[report_start:report_end])
+            integrated_lufs = float(measured["input_i"])
+            true_peak_dbtp = float(measured["input_tp"])
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+            raise AudioMixFailed("FFmpeg EBU R128 report contains invalid loudness measurements.") from None
         if (not math.isfinite(integrated_lufs) or not math.isfinite(true_peak_dbtp)
                 or not -18.0 <= integrated_lufs <= -14.0 or true_peak_dbtp > -1.0):
             raise AudioMixFailed(
