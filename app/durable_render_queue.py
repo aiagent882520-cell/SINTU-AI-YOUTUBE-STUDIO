@@ -57,6 +57,7 @@ def ensure_schema() -> None:
             "last_error": "TEXT",
             "idempotency_key": "TEXT",
             "cancel_requested": "INTEGER NOT NULL DEFAULT 0",
+            "progress_json": "TEXT NOT NULL DEFAULT '{}'",
         }
         for name, declaration in migrations.items():
             if name not in columns:
@@ -71,6 +72,7 @@ def _decode(row: sqlite3.Row | None) -> dict | None:
         return None
     item = dict(row)
     item["payload"] = json.loads(item.pop("payload_json"))
+    item["progress"] = json.loads(item.pop("progress_json", "{}") or "{}")
     encoded = item.pop("result_json", None)
     item["result"] = json.loads(encoded) if encoded else None
     return item
@@ -272,6 +274,30 @@ def fail(item_id: str, lease_token: str, error: str, *, retry_base_seconds: int 
             (status, available, str(error)[:2000], now, item_id, lease_token),
         )
     return status
+
+
+def update_progress(item_id: str, lease_token: str, progress: dict) -> bool:
+    """Merge a bounded progress checkpoint while the caller still owns the live lease."""
+    ensure_schema()
+    if not isinstance(progress, dict):
+        raise ValueError("progress must be an object")
+    now = _stamp()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT progress_json FROM studio_render_queue WHERE id=? AND status='running' AND lease_token=? AND lease_expires_at>?",
+            (item_id, lease_token, now),
+        ).fetchone()
+        if row is None:
+            return False
+        current = json.loads(row["progress_json"] or "{}")
+        current.update(progress)
+        encoded = json.dumps(current, ensure_ascii=False, sort_keys=True)
+        changed = conn.execute(
+            "UPDATE studio_render_queue SET progress_json=?,updated_at=? WHERE id=? AND status='running' AND lease_token=? AND lease_expires_at>?",
+            (encoded, now, item_id, lease_token, now),
+        )
+        return changed.rowcount == 1
 
 
 def get_item(owner: str, item_id: str) -> dict | None:
