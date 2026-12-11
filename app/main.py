@@ -5928,7 +5928,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         except (ValueError, PermissionError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
         voice_result = _execute_local_hindi_narration(
-            "# HINDI NARRATION\\n" + narration,
+            " # HINDI NARRATION\n" + narration,
             voice="male",
         )
         audio_id = voice_result["audio_id"]
