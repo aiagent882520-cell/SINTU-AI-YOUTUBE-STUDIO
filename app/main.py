@@ -6202,6 +6202,7 @@ def _produce_approved_run_media(
         # validated local ComfyUI I2V workflow is configured. Never label a still
         # image/zoom render as an AI-generated video clip.
         if (created_images and len(created_images) == len(scene_prompts)
+                and 3 <= payload.seconds_per_scene <= 10
                 and video_capability.get("local_image_to_video_available")):
             report_progress(
                 "generation", "Local image-to-video clip generation started.",
@@ -6225,7 +6226,7 @@ def _produce_approved_run_media(
                         prompt, aspect_ratio=clip_aspect, resolution=clip_resolution,
                         style="documentary" if is_documentary else "cinematic",
                         reference_image_id=image_id,
-                        duration_seconds=max(3, min(10, payload.seconds_per_scene)),
+                        duration_seconds=payload.seconds_per_scene,
                     )
                     video_id = clip_result.get("video_id")
                     video_provider = str(clip_result.get("provider") or "").strip()
@@ -6245,6 +6246,8 @@ def _produce_approved_run_media(
                 )
         elif created_images:
             reason = (video_capability.get("local_image_to_video_diagnostics") or {}).get("reason")
+            if not 3 <= payload.seconds_per_scene <= 10:
+                reason = "Per-scene duration must be 3–10 seconds for the current AI video generator."
             report_progress(
                 "generation",
                 "AI image-to-video unavailable; retaining still-image storyboard mode. " + str(reason or "Configure a local ComfyUI I2V workflow."),
