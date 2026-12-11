@@ -5801,6 +5801,7 @@ class ProductionMediaInput(BaseModel):
     scene_prompts: list[str] = Field(default_factory=list, max_length=25)
     # Optional owner-authored camera direction for each scene; blank entries use the cinematic default.
     camera_directions: list[str] = Field(default_factory=list, max_length=25)
+    camera_direction: str | None = Field(default=None, max_length=300)
     narration: str | None = Field(default=None, max_length=4000)
     subtitles: list[str] = Field(default_factory=list, max_length=25)
     burn_subtitles: bool = True
@@ -5868,6 +5869,7 @@ _CAMERA_MOVEMENTS = (
 def _build_continuity_scene_prompts(
     scene_prompts: list[str], character_bible: str,
     camera_directions: list[str] | None = None,
+    global_camera_direction: str | None = None,
 ) -> list[str]:
     """Apply one shared character identity anchor and per-scene camera grammar."""
     result = []
@@ -5884,7 +5886,10 @@ def _build_continuity_scene_prompts(
             if isinstance(camera_directions, list) and index < len(camera_directions)
             and isinstance(camera_directions[index], str) else ""
         )
-        camera = requested_camera or ("" if has_camera else _CAMERA_MOVEMENTS[index % len(_CAMERA_MOVEMENTS)])
+        camera = (
+            requested_camera or (global_camera_direction.strip() if isinstance(global_camera_direction, str) else "")
+            or ("" if has_camera else _CAMERA_MOVEMENTS[index % len(_CAMERA_MOVEMENTS)])
+        )
         identity = (
             "CHARACTER CONTINUITY LOCK: " + character_bible.replace("\n", " ").strip()
             if character_bible else
@@ -6199,6 +6204,8 @@ def _produce_approved_run_media(
         raise HTTPException(status_code=400, detail=scene_count_error)
     if any(not item or len(item) > 3000 for item in scene_prompts):
         raise HTTPException(status_code=400, detail="Each scene prompt must contain 1 to 3000 characters.")
+    if payload.camera_direction is not None and len(payload.camera_direction) > 300:
+        raise HTTPException(status_code=400, detail="Global camera direction must not exceed 300 characters.")
     if payload.camera_directions:
         if len(payload.camera_directions) != len(scene_prompts):
             raise HTTPException(status_code=400, detail="Camera directions must be empty or contain exactly one entry per scene.")
@@ -6206,6 +6213,7 @@ def _produce_approved_run_media(
             raise HTTPException(status_code=400, detail="Each camera direction must be text no longer than 300 characters.")
     visual_scene_prompts = _build_continuity_scene_prompts(
         scene_prompts, character_bible, payload.camera_directions,
+        payload.camera_direction,
     )
     visual_prompt_hashes = [
         hashlib.sha256(prompt.encode("utf-8")).hexdigest()
@@ -6268,7 +6276,11 @@ def _produce_approved_run_media(
                 "generation",
                 "Character identity conditioning: " + ("reference-image workflow enabled." if reference_conditioning else "shared character-bible prompt only; reference-image workflow not configured."),
                 character_consistency_mode="reference_image" if reference_conditioning else "prompt_anchor_only",
-                camera_direction_mode="owner_defined" if payload.camera_directions else "scene_instruction_or_deterministic_sequence",
+                camera_direction_mode=(
+                    "owner_defined_per_scene" if payload.camera_directions
+                    else "owner_defined_global" if payload.camera_direction
+                    else "scene_instruction_or_deterministic_sequence"
+                ),
             )
             for scene_number, prompt in enumerate(visual_scene_prompts, start=1):
                 character_reference_id = created_images[0] if reference_conditioning and created_images else None
@@ -6741,7 +6753,8 @@ def _produce_approved_run_media(
                         "character_bible_sha256": hashlib.sha256(character_bible.encode("utf-8")).hexdigest() if character_bible else None,
                         "visual_prompt_sha256": list(visual_prompt_hashes),
                         "camera_direction_mode": (
-                            "owner_defined" if payload.camera_directions
+                            "owner_defined_per_scene" if payload.camera_directions
+                            else "owner_defined_global" if payload.camera_direction
                             else "explicit_scene_instruction_or_deterministic_cinematic_sequence"
                         ),
                         "research_evidence_sha256": research_record["sha256"] if research_record else None,
