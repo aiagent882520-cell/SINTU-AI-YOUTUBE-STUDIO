@@ -43,7 +43,7 @@ def _mock_tools(monkeypatch, voice_duration=5.0, final_ok=True):
         return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
     monkeypatch.setattr(audio_pipeline.shutil, "which", fake_which)
-    monkeypatch.setattr(audio_pipeline.subprocess, "run", fake_run)
+    monkeypatch.setattr(audio_pipeline.render_process, "run_render_process", fake_run)
 
 
 def test_local_audio_mix_generates_verified_48khz_stereo_wav(tmp_path, monkeypatch):
