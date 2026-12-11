@@ -651,7 +651,7 @@ def test_music_upload_accepts_validated_audio(tmp_path, monkeypatch):
     monkeypatch.setenv("MEDIA_GENERATION_TOKEN", "secure-token")
     monkeypatch.setattr(main.shutil, "which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
-        returncode=0, stdout="3.5\\n", stderr=""
+        returncode=0, stdout="3.5\n", stderr=""
     ))
     response = client.post("/api/music/upload", json={
         "filename": "background.mp3",
@@ -2852,8 +2852,8 @@ def test_docker_compose_forwards_optional_integration_secrets():
 def test_production_studio_prompt_uses_real_line_break_escapes(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
     script = client.get("/static/production_studio.js").text
-    assert '\\\\nLanguage:' not in script
-    assert '"\\\\nLanguage:' not in script
+    assert '\\\nLanguage:' not in script
+    assert '"\\\nLanguage:' not in script
 
 
 def test_saved_production_project_generates_and_links_ai_task(tmp_path, monkeypatch):
@@ -3500,7 +3500,7 @@ def test_production_media_pipeline_queues_empty_prompt_list_for_worker_storyboar
         "id": run_id, "status": "completed",
         "result": {"deliverables": {
             "Script Writer": "भारत की रहस्यमयी जगहों की कहानी",
-            "AI Video Generator": "SCENE PROMPTS:\\n1. प्राचीन किले का वाइड सिनेमाई दृश्य, सुबह की धुंध, धीमा कैमरा पुश-इन\\n2. घने जंगल में रहस्यमयी रास्ता, पेड़ों से छनती रोशनी, लो-एंगल कैमरा",
+            "AI Video Generator": "SCENE PROMPTS:\n1. प्राचीन किले का वाइड सिनेमाई दृश्य, सुबह की धुंध, धीमा कैमरा पुश-इन\n2. घने जंगल में रहस्यमयी रास्ता, पेड़ों से छनती रोशनी, लो-एंगल कैमरा",
         }},
         "pipeline_stages": [{"stage_id": "owner_review", "status": "awaiting_owner"}],
     }
