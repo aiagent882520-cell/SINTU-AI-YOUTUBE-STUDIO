@@ -232,8 +232,11 @@ def _download_video_file(file_id: str, api_key: str) -> bytes:
 
 
 def generate_video(prompt: str, aspect_ratio: str = "9:16", resolution: str = "720p",
-                   style: str = "cinematic", reference_image_id: str | None = None, duration_seconds: int = 8) -> dict:
-    status = video_status()
+                   style: str = "cinematic", reference_image_id: str | None = None,
+                   duration_seconds: int = 8, _status: dict | None = None) -> dict:
+    # Internal callers processing many scenes can reuse one already-validated
+    # capability snapshot instead of probing ComfyUI /object_info per scene.
+    status = _status if isinstance(_status, dict) else video_status()
     prompt = prompt.strip()
     if not prompt or len(prompt) > 3000:
         raise ValueError("Video prompt 1 se 3000 characters ka hona chahiye.")
