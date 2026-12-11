@@ -1226,6 +1226,46 @@ $("subtitleButton").addEventListener("click", async () => {
 checkVoiceService();
 
 
+let referenceImageId = null;
+$("referenceImageFile").addEventListener("change", () => {
+  const file = $("referenceImageFile").files?.[0];
+  $("referenceImagePreview").hidden = !file;
+  if (file) {
+    if (file.size > 15 * 1024 * 1024) {
+      $("referenceImageNotice").textContent = "Reference image 15 MiB se chhavi nahi honi chahiye.";
+      $("referenceImagePreview").hidden = true;
+      return;
+    }
+    $("referenceImagePreview").src = URL.createObjectURL(file);
+    $("referenceImageNotice").textContent = "Image selected. Upload it to save a local reference asset.";
+  }
+});
+$("uploadReferenceButton").addEventListener("click", async () => {
+  const file = $("referenceImageFile").files?.[0];
+  if (!file) { $("referenceImageNotice").textContent = "Pehle PNG, JPEG ya WebP image select karein."; return; }
+  if (file.size <= 0 || file.size > 15 * 1024 * 1024) {
+    $("referenceImageNotice").textContent = "Reference image non-empty aur 15 MiB ya usse chhoti honi chahiye."; return;
+  }
+  $("uploadReferenceButton").disabled = true;
+  $("referenceImageNotice").textContent = "Reference image securely validate aur save ho rahi hai…";
+  try {
+    const form = new FormData(); form.append("file", file, file.name);
+    const response = await fetch("/api/images/reference", {method: "POST", body: form});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || "Reference upload failed");
+    referenceImageId = result.image_id;
+    $("referenceImageNotice").textContent = "Reference saved locally · ID: " + referenceImageId + ". " + result.notice;
+  } catch (error) { $("referenceImageNotice").textContent = error.message; }
+  finally { $("uploadReferenceButton").disabled = false; }
+});
+$("clearReferenceButton").addEventListener("click", () => {
+  referenceImageId = null;
+  $("referenceImageFile").value = "";
+  $("referenceImagePreview").hidden = true;
+  $("referenceImagePreview").removeAttribute("src");
+  $("referenceImageNotice").textContent = "Reference cleared for the next generation request. Previously uploaded local asset is retained in the library.";
+});
+
 async function checkImageService() {
   try {
     const info = await request("/api/images/capabilities");
@@ -1264,7 +1304,7 @@ $("imageButton").addEventListener("click", async () => {
     const result = await request("/api/images", {
       method: "POST",
       headers: window.SINTU_IMAGE_LOCAL_AVAILABLE ? {} : {"X-Media-Token": $("mediaToken").value},
-      body: JSON.stringify({prompt, kind, aspect})
+      body: JSON.stringify({prompt, kind, aspect, ...(referenceImageId ? {reference_image_id: referenceImageId} : {})})
     });
     $("generatedImage").src = result.url;
     $("imageAssetId").textContent = "Image ID: " + result.image_id + " · Har scene image ID ko comma-separated order mein paste karein.";
