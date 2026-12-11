@@ -166,6 +166,81 @@ def _execute_ai_storyboard_images(storyboard: dict[str, Any], aspect_ratio: str)
         "identity_consistency_claim": "reference image submitted to workflow for frames after the anchor; visual identity QA still required",
     }
 
+
+def _extract_hindi_narration_section(output_text: str) -> str:
+    """Extract only an explicitly headed Hindi narration block from an approved script."""
+    if not isinstance(output_text, str) or not output_text.strip():
+        raise ValueError("Approved script output is empty.")
+    heading = re.compile(
+        r"^\\s{0,3}#{0,6}\\s*(?:HINDI NARRATION|NARRATION SCRIPT|VOICEOVER SCRIPT)\\s*#*\\s*$",
+        re.IGNORECASE,
+    )
+    lines = output_text.splitlines()
+    start = next((index for index, line in enumerate(lines) if heading.match(line)), None)
+    if start is None:
+        raise ValueError("Approved script must contain a clearly headed HINDI NARRATION section.")
+    narration_lines = []
+    for line in lines[start + 1:]:
+        stripped = line.strip()
+        if re.match(r"^#{1,6}\\s+", stripped):
+            break
+        if stripped:
+            stripped = re.sub(r"^(?:[-*]\\s+|\\d{1,3}[.)]\\s+)", "", stripped)
+            narration_lines.append(stripped)
+    narration = "\\n".join(narration_lines).strip()
+    if not narration or len(narration) > 4000:
+        raise ValueError("Hindi narration must contain 1 to 4000 characters.")
+    from .voice_generator import hindi_letter_ratio
+    if hindi_letter_ratio(narration) < 0.95:
+        raise ValueError("Hindi narration must be at least 95% Devanagari letters.")
+    return narration
+
+
+def _execute_local_hindi_narration(
+    approved_script: str,
+    *,
+    voice: str = "male",
+    audio_dir: Path | None = None,
+    generate_fn=None,
+) -> dict[str, Any]:
+    """Create and verify a real Piper WAV asset; never accept eSpeak or paid-provider output."""
+    from . import voice_generator
+    narration = _extract_hindi_narration_section(approved_script)
+    generator = generate_fn or voice_generator.generate_voiceover
+    result = generator(narration, voice=voice)
+    audio_id = result.get("audio_id") if isinstance(result, dict) else None
+    target_dir = Path(audio_dir or voice_generator.AUDIO_DIR).expanduser()
+    candidate = target_dir / f"{audio_id}.wav" if isinstance(audio_id, str) and re.fullmatch(r"[a-f0-9]{32}", audio_id) else None
+    try:
+        if (not isinstance(result, dict) or result.get("voice") != "Piper TTS"
+                or result.get("provider") != "Local TTS" or result.get("format") != "WAV"
+                or result.get("filename") != f"{audio_id}.wav"
+                or candidate is None or candidate.is_symlink() or not candidate.is_file()
+                or not candidate.resolve().is_relative_to(target_dir.resolve())):
+            raise RuntimeError("Hindi narration requires a real, saved Piper TTS WAV; fallback or remote audio is not accepted.")
+        voice_generator._validate_audio_file(candidate, "wav")
+        return {
+            "kind": "verified_local_piper_hindi_narration",
+            "provider": "Piper TTS",
+            "audio_id": audio_id,
+            "filename": candidate.name,
+            "size_bytes": candidate.stat().st_size,
+            "voice_name": result.get("voice_name"),
+            "speaker": result.get("speaker"),
+            "narration_characters": len(narration),
+            "hindi_letter_ratio": 1.0 if not narration else voice_generator.hindi_letter_ratio(narration),
+            "audio_url": result.get("url"),
+            "stage_scope": "narration_only; music, sound effects and final mix remain separate requirements",
+        }
+    except Exception:
+        if candidate is not None and not candidate.is_symlink() and candidate.is_file():
+            try:
+                if candidate.resolve().is_relative_to(target_dir.resolve()):
+                    candidate.unlink()
+            except OSError:
+                pass
+        raise
+
 _TEXT_ONLY_STAGE_IDS = frozenset({"audio", "editing", "localization", "branding"})
 
 
