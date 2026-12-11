@@ -6170,6 +6170,11 @@ def _produce_approved_run_media(
                         for image_id_value, provider_value in zip(created_images, created_image_providers)
                     ],
                 )
+        else:
+            report_progress(
+                "generation", "Preparing the selected scene-aware procedural 2D animation.",
+                scene_total=len(scene_prompts), scene_completed=len(scene_prompts),
+            )
         generation_evidence = (
             f"Generated {len(created_images)} scene images; providers={json.dumps(created_image_providers, ensure_ascii=False)}."
             if created_images else
