@@ -146,6 +146,16 @@ not preserve identity. Validate identity across a multi-scene test set before
 marking character consistency as accepted. The default text-to-image workflow
 does not automatically gain IP-Adapter behavior from this placeholder.
 
+The authenticated local reference upload endpoint is `POST /api/images/reference`.
+It accepts one multipart field named `file`, enforces the 15 MiB limit while
+reading, validates PNG/JPEG/WebP bytes and safe dimensions, normalizes the image
+to JPEG, and writes a provenance sidecar. The returned ID can be supplied as
+`reference_image_id` to image generation. Uploading only stores the reference;
+it does not mean a model has been conditioned on it. The response explicitly
+returns `reference_conditioning: stored_only_not_yet_conditioned`. Real identity
+conditioning still requires the configured ComfyUI workflow to consume the
+`__SINTU_REFERENCE_IMAGE__` placeholder and subsequent visual consistency QA.
+
 The image-generation API accepts an optional `reference_image_id` that must
 identify an existing SINTU-generated image in the private local image library.
 The API rejects malformed IDs, missing assets, symlinks, oversized files, and
