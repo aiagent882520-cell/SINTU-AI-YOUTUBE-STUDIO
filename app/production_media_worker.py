@@ -107,6 +107,8 @@ class ProductionMediaWorker:
                 durable_render_queue.finalize_cancelled(item_id, token)
                 return
             def report_progress(update: dict) -> None:
+                if durable_render_queue.cancellation_requested(item_id, token):
+                    raise RuntimeError("Production media cancellation requested by Owner.")
                 if not durable_render_queue.update_progress(item_id, token, update):
                     heartbeat_lost.set()
                     raise RuntimeError("Production media job lost its lease while saving progress.")
