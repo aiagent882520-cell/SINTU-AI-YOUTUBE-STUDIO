@@ -6473,6 +6473,25 @@ def _produce_approved_run_media(
                 rendered["animation_mode"] = "scene-aware 2D documentary animation"
                 rendered["animation_provider"] = animation_report["engine"]
                 rendered["animation_report"] = animation_report
+            elif len(created_video_clips) == len(scene_prompts) and created_video_clips:
+                clip_paths = [AI_VIDEO_DIR / f"{video_id}.mp4" for video_id in created_video_clips]
+                if not all(path.is_file() and not path.is_symlink() for path in clip_paths):
+                    raise RenderFailed("One or more checkpointed AI motion clips are missing or unsafe.")
+                rendered = render_ai_clips(
+                    clip_paths, audio_path=audio_path, music_path=music_matches[0],
+                    music_volume=0.16, subtitles=subtitle_lines, transition="fade",
+                    scene_descriptions=scene_prompts,
+                    sound_effects_enabled=payload.sound_effects_enabled,
+                    sound_effects_volume=payload.sound_effects_volume,
+                    resolution=resolution, fps=payload.fps, quality=payload.quality,
+                    progress_callback=report_render_progress,
+                )
+                rendered["animation_mode"] = "AI image-to-video scene clips"
+                rendered["animation_provider"] = "ComfyUI (local)"
+                rendered["scene_video_clips"] = [
+                    {"video_id": video_id, "provider": provider}
+                    for video_id, provider in zip(created_video_clips, created_video_providers)
+                ]
             else:
                 rendered = render_storyboard(
                     run.get("topic", "SINTU AI Studio Production"), scene_prompts,
@@ -6484,6 +6503,9 @@ def _produce_approved_run_media(
                     fps=payload.fps, quality=payload.quality,
                     progress_callback=report_render_progress,
                 )
+                rendered["animation_mode"] = "still-image storyboard with camera motion; no AI video clips"
+                rendered["animation_provider"] = "FFmpeg camera motion";
+
             render_output_path = OUTPUT_DIR / rendered["filename"]
             quality_report = rendered.get("quality_report") if isinstance(rendered, dict) else None
             if not isinstance(quality_report, dict) or quality_report.get("verified") is not True:
@@ -6518,7 +6540,9 @@ def _produce_approved_run_media(
                     format_id=run["format_id"],
                     topic=run.get("topic", ""),
                     output_path=render_output_path,
-                    asset_paths=[*image_paths, audio_path, music_matches[0], thumbnail_path,
+                    asset_paths=[*image_paths,
+                                 *([AI_VIDEO_DIR / f"{video_id}.mp4" for video_id in created_video_clips]),
+                                 audio_path, music_matches[0], thumbnail_path,
                                  *([Path(documentary_qa_report["report_path"])] if documentary_qa_report else [])],
                     settings={
                         "resolution": resolution,
@@ -6528,13 +6552,19 @@ def _produce_approved_run_media(
                         "scene_count": len(scene_prompts),
                         "subtitles_burned_in": bool(subtitle_lines),
                         "animation_report": animation_report if use_procedural_2d else None,
+                        "scene_video_clip_ids": list(created_video_clips),
+                        "scene_video_providers": list(created_video_providers),
+                        "ai_video_clip_mode": "image-to-video" if created_video_clips else "unavailable_or_not_selected",
                         "research_evidence_sha256": research_record["sha256"] if research_record else None,
                         "research_evidence_status": "STRUCTURAL_TRACEABILITY_VALIDATED_NOT_FACT_VERIFIED" if research_record else None,
                     },
                     engines={
                         "image": created_image_providers[0] if created_image_providers else "SINTU Scene-aware 2D Animation",
                         "image_providers_by_scene": list(created_image_providers),
-                        "animation": animation_report["engine"] if animation_report else None,
+                        "animation": animation_report["engine"] if animation_report else (
+                            "ComfyUI (local image-to-video)" if created_video_clips else "FFmpeg still-image camera motion"
+                        ),
+                        "video_clip_providers": list(created_video_providers),
                         "voice": str(voice_result.get("provider") or "local"),
                         "music": str(music_result.get("provider") or "local"),
                         "renderer": "FFmpeg",
