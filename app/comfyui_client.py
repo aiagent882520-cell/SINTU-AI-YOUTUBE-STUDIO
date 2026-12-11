@@ -43,7 +43,55 @@ def _has_excessive_json_nesting(payload, max_depth=64):
     return False
 
 
-def _load_api_workflow(env_name, required_placeholders=None):
+def _validate_reference_conditioning_graph(workflow):
+    """Require a reference image to feed an IP-Adapter node that reaches a sampler."""
+    outgoing = {node_id: set() for node_id in workflow}
+    for target_id, node in workflow.items():
+        for value in node.get("inputs", {}).values():
+            if (isinstance(value, list) and len(value) == 2
+                    and isinstance(value[0], str) and value[0] in workflow
+                    and isinstance(value[1], int) and not isinstance(value[1], bool)):
+                outgoing[value[0]].add(target_id)
+
+    def reachable(start_id):
+        seen = set()
+        pending = [start_id]
+        while pending:
+            current = pending.pop()
+            for downstream in outgoing.get(current, ()):
+                if downstream not in seen:
+                    seen.add(downstream)
+                    pending.append(downstream)
+        return seen
+
+    image_loaders = [
+        node_id for node_id, node in workflow.items()
+        if node.get("class_type") in {"LoadImage", "LoadImageMask"}
+        and any(value == "__SINTU_REFERENCE_IMAGE__"
+                for value in node.get("inputs", {}).values())
+    ]
+    if not image_loaders:
+        return False, "Reference placeholder must be an input on a ComfyUI LoadImage node."
+    for loader_id in image_loaders:
+        downstream = reachable(loader_id)
+        for adapter_id, adapter in workflow.items():
+            class_type = str(adapter.get("class_type", "")).lower().replace("_", "")
+            if "ipadapter" not in class_type:
+                continue
+            image_link = adapter.get("inputs", {}).get("image")
+            if not (isinstance(image_link, list) and len(image_link) == 2
+                    and image_link[0] in downstream):
+                continue
+            if any("ksampler" in str(workflow[node_id].get("class_type", "")).lower()
+                   for node_id in reachable(adapter_id)):
+                return True, None
+    return False, (
+        "Reference image is not connected through an IP-Adapter image input "
+        "to a KSampler; placeholder presence alone is not conditioning."
+    )
+
+
+def _load_api_workflow(env_name, required_placeholders=None, *, require_reference_conditioning=False):
     configured = os.getenv(env_name, "").strip()
     if not configured and env_name == "COMFYUI_IMAGE_WORKFLOW_PATH":
         path = Path(__file__).resolve().parent.parent / "workflows" / "comfyui" / "sd15_image_api.json"
@@ -80,6 +128,10 @@ def _load_api_workflow(env_name, required_placeholders=None):
     missing = [placeholder for placeholder in required if placeholder not in serialized]
     if missing:
         return None, False, "API workflow is missing required placeholders: " + ", ".join(missing)
+    if require_reference_conditioning:
+        valid_reference, reference_reason = _validate_reference_conditioning_graph(workflow)
+        if not valid_reference:
+            return None, False, reference_reason
     return workflow, True, None
 
 
@@ -334,7 +386,10 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240, *, referenc
     required = ("__SINTU_PROMPT__", "__SINTU_WIDTH__", "__SINTU_HEIGHT__")
     if reference_image is not None:
         required += ("__SINTU_REFERENCE_IMAGE__",)
-    workflow, valid, reason = _load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH", required)
+    workflow, valid, reason = _load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH", required,
+        require_reference_conditioning=reference_image is not None,
+    )
     if not valid:
         raise ComfyUIUnavailable(reason or "ComfyUI image workflow is invalid.")
     base = status["base_url"]
