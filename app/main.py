@@ -6376,13 +6376,16 @@ def _produce_approved_run_media(
                 cached_video_provider = cached_clip.get("provider") if isinstance(cached_clip, dict) else None
                 cached_video_sha = cached_clip.get("sha256") if isinstance(cached_clip, dict) else None
                 cached_video_size = cached_clip.get("size_bytes") if isinstance(cached_clip, dict) else None
+                clip_prompt_hash = hashlib.sha256(
+                    (prompt + "\nreference_image_id=" + image_id).encode("utf-8")
+                ).hexdigest()
                 cached_video_prompt_hash = cached_clip.get("prompt_sha256") if isinstance(cached_clip, dict) else None
                 cached_video_reference_id = cached_clip.get("reference_image_id") if isinstance(cached_clip, dict) else None
                 clip_path = AI_VIDEO_DIR / f"{cached_video_id}.mp4" if isinstance(cached_video_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_video_id) else None
                 cached_video_valid = False
                 if (clip_path is not None and clip_path.is_file() and not clip_path.is_symlink()
                         and cached_video_provider == "ComfyUI (local)"
-                        and cached_video_prompt_hash == visual_prompt_hashes[scene_number - 1]
+                        and cached_video_prompt_hash == clip_prompt_hash
                         and cached_video_reference_id == image_id
                         and isinstance(cached_video_sha, str) and re.fullmatch(r"[a-f0-9]{64}", cached_video_sha)
                         and isinstance(cached_video_size, int) and not isinstance(cached_video_size, bool)):
@@ -6398,20 +6401,50 @@ def _produce_approved_run_media(
                     video_provider = cached_video_provider
                     reused_video_clips += 1
                 else:
-                    clip_result = generate_video(
-                        prompt, aspect_ratio=clip_aspect, resolution=clip_resolution,
-                        style="documentary" if is_documentary else "cinematic",
-                        reference_image_id=image_id,
-                        duration_seconds=payload.seconds_per_scene,
-                        _status=video_capability,
-                    )
+                    clip_result = None
+                    last_clip_error = None
+                    for clip_attempt in range(1, 3):
+                        report_progress(
+                            "generation",
+                            f"Scene {scene_number}/{len(scene_prompts)} AI clip attempt {clip_attempt}/2.",
+                            video_scene_total=len(scene_prompts),
+                            video_scene_completed=scene_number - 1,
+                            video_clip_attempt=clip_attempt,
+                            video_clip_retries=clip_attempt - 1,
+                        )
+                        try:
+                            clip_result = generate_video(
+                                prompt, aspect_ratio=clip_aspect, resolution=clip_resolution,
+                                style="documentary" if is_documentary else "cinematic",
+                                reference_image_id=image_id,
+                                duration_seconds=payload.seconds_per_scene,
+                                _status=video_capability,
+                            )
+                            last_clip_error = None
+                            break
+                        except Exception as exc:
+                            last_clip_error = exc
+                            report_progress(
+                                "generation",
+                                f"Scene {scene_number} AI clip attempt {clip_attempt}/2 failed: {str(exc)[:220]}",
+                                video_scene_total=len(scene_prompts),
+                                video_scene_completed=scene_number - 1,
+                                video_clip_attempt=clip_attempt,
+                                video_clip_retrying=clip_attempt < 2,
+                            )
+                    if last_clip_error is not None or not isinstance(clip_result, dict):
+                        raise RenderFailed(
+                            f"Scene {scene_number} AI image-to-video failed after 2 attempts: "
+                            + str(last_clip_error or "No valid clip result.")
+                        )
                     video_id = clip_result.get("video_id")
                     video_provider = str(clip_result.get("provider") or "").strip()
                     if (not isinstance(video_id, str) or not re.fullmatch(r"[a-f0-9]{32}", video_id)
                             or video_provider != "ComfyUI (local)"):
                         raise RenderFailed("Image-to-video engine returned an invalid or non-local clip.")
                     clip_path = AI_VIDEO_DIR / f"{video_id}.mp4"
-                    if clip_path.is_symlink() or not clip_path.is_file():
+                    if (clip_path.is_symlink() or not clip_path.is_file()
+                            or not clip_path.resolve().is_relative_to(AI_VIDEO_DIR.resolve())):
                         raise RenderFailed("Image-to-video engine did not persist a safe MP4 clip.")
                     cached_video_sha = _sha256_file(clip_path)
                     cached_video_size = clip_path.stat().st_size
@@ -6419,6 +6452,8 @@ def _produce_approved_run_media(
                 created_video_providers.append(video_provider)
                 created_video_checkpoints.append({
                     "video_id": video_id, "provider": video_provider,
+                    "prompt_sha256": clip_prompt_hash,
+                    "reference_image_id": image_id,
                     "sha256": cached_video_sha, "size_bytes": cached_video_size,
                 })
                 report_progress(
