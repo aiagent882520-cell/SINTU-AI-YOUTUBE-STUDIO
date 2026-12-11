@@ -190,3 +190,10 @@ or the run pauses for implementation/review; they must not be reported as
 executed. The current AI storyboard image executor is separate and requires
 real local ComfyUI inference. A successful reference upload/placeholder handoff
 still does not prove visual identity consistency.
+
+
+## Local Hindi narration executor
+
+The production runtime now has a strict narration sub-executor that extracts only an explicitly headed `HINDI NARRATION`, `NARRATION SCRIPT`, or `VOICEOVER SCRIPT` section from an approved script. It enforces the existing 95% Devanagari threshold, invokes the local voice generator, and accepts only a saved, validated WAV whose reported engine is `Piper TTS`. An eSpeak fallback, remote/paid voice, missing file, symlink, or invalid WAV is rejected and any rejected local artifact is cleaned up.
+
+This is **narration-only evidence**, not completion of the full 21-stage audio department. Background music, sound effects, dialogue alignment, mixing/loudness QA, and a verified final audio mix remain separate requirements. The executor must not be used to mark the complete audio stage as done until those requirements have real executors and evidence.
