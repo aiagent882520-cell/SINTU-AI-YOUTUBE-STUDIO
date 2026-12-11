@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 import shutil
 import subprocess
 import tempfile
@@ -143,10 +142,13 @@ def mix_local_production_audio(
         )
         if loudness.returncode != 0:
             raise AudioMixFailed("Independent EBU R128 loudness/true-peak analysis failed.")
-        reports = re.findall(r'\\{\\s*"input_i"[\\s\\S]*?\\}', loudness.stderr or "")
-        if not reports:
+        report_text = loudness.stderr or ""
+        input_index = report_text.find('"input_i"')
+        report_start = report_text.rfind("{", 0, input_index) if input_index >= 0 else -1
+        report_end = report_text.find("}", input_index) + 1 if input_index >= 0 else 0
+        if report_start < 0 or report_end <= report_start:
             raise AudioMixFailed("FFmpeg did not return machine-readable loudness measurements.")
-        measured = json.loads(reports[-1])
+        measured = json.loads(report_text[report_start:report_end])
         integrated_lufs = float(measured["input_i"])
         true_peak_dbtp = float(measured["input_tp"])
         if (not math.isfinite(integrated_lufs) or not math.isfinite(true_peak_dbtp)
