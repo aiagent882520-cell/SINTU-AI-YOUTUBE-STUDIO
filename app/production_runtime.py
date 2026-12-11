@@ -550,6 +550,7 @@ def complete_owner_evidence_stage(
             return get_run(run_id, owner_username)
         if stage["status"] not in {"pending", "awaiting_owner", "paused"}:
             raise ValueError("Evidence checkpoint is not in a completable state.")
+        previous_status = stage["status"]
         if stage_id == "publishing" and stage["status"] == "pending":
             conn.execute(
                 "UPDATE production_pipeline_stages SET status='awaiting_owner',updated_at=? WHERE run_id=? AND stage_id=?",
@@ -557,13 +558,14 @@ def complete_owner_evidence_stage(
             )
             _event(conn, run_id, owner_username, "pending", "awaiting_owner",
                    "pipeline_owner_gate", "Publishing completion follows a verified upload and authenticated Owner action.")
+            previous_status = "awaiting_owner"
         now = _now()
         conn.execute(
             """UPDATE production_pipeline_stages SET status='completed',evidence=?,issues_json='[]',
                completed_at=?,updated_at=? WHERE run_id=? AND stage_id=?""",
             (evidence.strip(), now, now, run_id, stage_id),
         )
-        _event(conn, run_id, owner_username, stage["status"], "completed",
+        _event(conn, run_id, owner_username, previous_status, "completed",
                "owner_evidence_stage_completed",
                f"stage={stage_id}; evidence_sha256={hashlib.sha256(evidence.encode('utf-8')).hexdigest()}")
         result_payload = json.loads(run["result_json"] or "null")
