@@ -6033,6 +6033,16 @@ def _produce_approved_run_media(
     """Execute a queued local media job after revalidating Owner/evidence gates."""
     progress_state = progress_state if isinstance(progress_state, dict) else {}
 
+    last_render_percent = {"value": -1}
+
+    def report_render_progress(percent: int) -> None:
+        percent = max(0, min(100, int(percent)))
+        if percent > last_render_percent["value"]:
+            last_render_percent["value"] = percent
+            report_progress(
+                "render", f"FFmpeg render {percent}% complete.", render_percent=percent,
+            )
+
     def report_progress(phase: str, detail: str, **extra) -> None:
         if progress_callback:
             progress_callback({
@@ -6245,9 +6255,7 @@ def _produce_approved_run_media(
                 sound_effects_enabled=payload.sound_effects_enabled,
                 sound_effects_volume=payload.sound_effects_volume,
                 fps=payload.fps, quality=payload.quality,
-                progress_callback=lambda percent: report_progress(
-                    "render", f"FFmpeg render {percent}% complete.", render_percent=percent,
-                ),
+                progress_callback=report_render_progress,
             )
         render_output_path = OUTPUT_DIR / rendered["filename"]
         quality_report = rendered.get("quality_report") if isinstance(rendered, dict) else None
