@@ -5967,6 +5967,11 @@ def produce_approved_run_media(
             run_id, "audio", "completed", owner_username=owner,
             evidence=f"Verified local narration file and original music file; voice={voice_result.get('provider', 'local')}; music={music_result.get('provider', 'local')}.",
         )
+        transition_owner_media_stage(run_id, "editing", "running", owner_username=owner)
+        transition_owner_media_stage(
+            run_id, "editing", "completed", owner_username=owner,
+            evidence=f"Prepared ordered {len(scene_prompts)}-scene edit timeline; {payload.seconds_per_scene}s per scene; fade transitions; final mux follows in render stage.",
+        )
         transition_owner_media_stage(run_id, "localization", "running", owner_username=owner)
         if payload.subtitles and len(payload.subtitles) != len(scene_prompts):
             raise HTTPException(status_code=400, detail="Custom subtitle lines ki sankhya scene prompts ke barabar honi chahiye.")
@@ -5979,11 +5984,6 @@ def produce_approved_run_media(
         transition_owner_media_stage(
             run_id, "localization", "completed", owner_username=owner,
             evidence=f"Prepared {len(caption_lines)} scene-aligned Hindi caption cues; burned_in={bool(subtitle_lines)}.",
-        )
-        transition_owner_media_stage(run_id, "editing", "running", owner_username=owner)
-        transition_owner_media_stage(
-            run_id, "editing", "completed", owner_username=owner,
-            evidence=f"Prepared ordered {len(scene_prompts)}-scene edit timeline; {payload.seconds_per_scene}s per scene; fade transitions; final mux follows in render stage.",
         )
         transition_owner_media_stage(run_id, "branding", "running", owner_username=owner)
         transition_owner_media_stage(
