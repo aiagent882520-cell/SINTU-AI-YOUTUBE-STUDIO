@@ -5802,6 +5802,8 @@ class ProductionMediaInput(BaseModel):
     # Optional owner-authored camera direction for each scene; blank entries use the cinematic default.
     camera_directions: list[str] = Field(default_factory=list, max_length=25)
     camera_direction: str | None = Field(default=None, max_length=300)
+    # Optional outgoing transition for each scene: cut or fade.
+    scene_transitions: list[str] = Field(default_factory=list, max_length=25)
     narration: str | None = Field(default=None, max_length=4000)
     subtitles: list[str] = Field(default_factory=list, max_length=25)
     burn_subtitles: bool = True
@@ -6261,6 +6263,8 @@ def _produce_approved_run_media(
     audio_id = music_id = None
     render_output_path = render_manifest_file = delivery_package_file = thumbnail_path = None
     documentary_qa_file = None
+    scene_continuity_report_file = None
+    scene_continuity_report = None
     package_verified = False
     render_verified = False
     audio_checkpointed = False
@@ -6530,6 +6534,40 @@ def _produce_approved_run_media(
             )
             music_checkpointed = True
         image_paths = [IMAGE_DIR / f"{image_id}.jpg" for image_id in created_images]
+        if payload.scene_transitions:
+            if len(payload.scene_transitions) != len(scene_prompts) or any(
+                value not in {"cut", "fade"} for value in payload.scene_transitions
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Scene transitions must contain exactly one cut/fade value per scene.",
+                )
+        if image_paths:
+            from .documentary_qa import audit_scene_image_sequence
+            report_progress(
+                "quality", "Running multi-scene image continuity and duplicate QA.",
+                scene_total=len(image_paths), scene_completed=0,
+            )
+            try:
+                scene_continuity_report = audit_scene_image_sequence(image_paths)
+            except Exception as exc:
+                raise RenderFailed(f"Scene continuity QA failed: {exc}") from exc
+            report_dir = DATA_DIR / "production_manifests"
+            report_dir.mkdir(parents=True, exist_ok=True)
+            scene_continuity_report_file = report_dir / f"{run_id}-scene-continuity.json"
+            scene_continuity_report_file.write_text(
+                json.dumps(scene_continuity_report, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            report_progress(
+                "quality",
+                "Scene continuity QA " + ("passed." if scene_continuity_report.get("passed") else "failed."),
+                scene_total=len(image_paths), scene_completed=len(image_paths),
+                scene_continuity_mode="heuristic_visual_sequence_audit",
+                scene_continuity_warnings=scene_continuity_report.get("warnings", {}),
+            )
+            if scene_continuity_report.get("passed") is not True:
+                raise RenderFailed("Scene continuity QA found exact duplicate scene images.")
         audio_path = AUDIO_DIR / voice_result["filename"]
         if (not use_procedural_2d and not all(path.is_file() for path in image_paths)) or not audio_path.is_file() or not music_matches:
             raise RenderFailed("A generated media asset is missing; final render was stopped.")
