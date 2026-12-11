@@ -397,15 +397,15 @@ def _upload_reference_image(base, image_path):
         raise ComfyUIUnavailable("Image-to-video reference image is missing, symlinked or too large.")
     boundary = "----SINTU" + secrets.token_hex(16)
     filename = path.name
-    if not filename or Path(filename).name != filename or any(ch in filename for ch in "\\r\\n\\\""):
+    if not filename or Path(filename).name != filename or any(ch in filename for ch in "\r\n\""):
         raise ComfyUIUnavailable("Reference image filename is unsafe.")
     image_bytes = path.read_bytes()
     parts = [
-        ("--" + boundary + "\\r\\nContent-Disposition: form-data; name=\\"type\\"\\r\\n\\r\\ninput\\r\\n").encode(),
-        ("--" + boundary + "\\r\\nContent-Disposition: form-data; name=\\"overwrite\\"\\r\\n\\r\\nfalse\\r\\n").encode(),
-        ("--" + boundary + "\\r\\nContent-Disposition: form-data; name=\\"image\\"; filename=\\""+filename+"\\"\\r\\nContent-Type: image/jpeg\\r\\n\\r\\n").encode(),
+        ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\ninput\r\n").encode(),
+        ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\nfalse\r\n").encode(),
+        ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"image\"; filename=\"" + filename + "\"\r\nContent-Type: image/jpeg\r\n\r\n").encode(),
         image_bytes,
-        ("\\r\\n--" + boundary + "--\\r\\n").encode(),
+        ("\r\n--" + boundary + "--\r\n").encode(),
     ]
     request = urllib.request.Request(
         base + "/upload/image", data=b"".join(parts),
@@ -420,10 +420,9 @@ def _upload_reference_image(base, image_path):
     name, subfolder = result.get("name"), result.get("subfolder", "")
     if (not isinstance(name, str) or not name or Path(name).name != name
             or not isinstance(subfolder, str) or Path(subfolder).is_absolute()
-            or ".." in Path(subfolder).parts or "\\\\" in subfolder):
+            or ".." in Path(subfolder).parts or "\\" in subfolder):
         raise ComfyUIUnavailable("ComfyUI returned an unsafe reference image location.")
     return (subfolder.rstrip("/") + "/" if subfolder else "") + name
-
 
 def _replace_video_placeholders(value, reference_name):
     if isinstance(value, dict):
