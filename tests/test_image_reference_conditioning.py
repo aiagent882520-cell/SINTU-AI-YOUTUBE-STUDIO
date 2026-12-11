@@ -86,3 +86,24 @@ def test_reference_image_id_rejects_missing_and_symlinked_assets(tmp_path, monke
     (tmp_path / f"{link_id}.jpg").symlink_to(outside)
     with pytest.raises(image_generator.ImageUnavailable, match="not found"):
         image_generator.generate_image("A character", reference_image_id=link_id)
+
+
+def test_user_reference_upload_normalizes_and_records_provenance(tmp_path, monkeypatch):
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    result = image_generator.save_reference_image(_png_bytes())
+    assert result["reference_conditioning"] == "stored_only_not_yet_conditioned"
+    assert result["format"] == "JPEG"
+    saved = tmp_path / f"{result['image_id']}.jpg"
+    assert saved.is_file()
+    metadata = json.loads((tmp_path / f"{result['image_id']}.source.json").read_text(encoding="utf-8"))
+    assert metadata["source_type"] == "user_upload"
+    assert metadata["provider"] == "User-supplied local reference image"
+
+
+def test_user_reference_upload_rejects_invalid_or_oversized_payload(tmp_path, monkeypatch):
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    with pytest.raises(image_generator.ImageGenerationFailed, match="invalid or unsafe"):
+        image_generator.save_reference_image(b"not an image")
+    with pytest.raises(image_generator.ImageGenerationFailed, match="15 MiB"):
+        image_generator.save_reference_image(b"x" * (15 * 1024 * 1024 + 1))
+    assert not list(tmp_path.glob("*.jpg"))
