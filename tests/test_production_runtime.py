@@ -280,9 +280,9 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
     assert script_evidence["roles"][0]["output_sha256"]
     assert script_evidence["roles"][0]["checker_sequence"] > script_evidence["roles"][0]["builder_sequence"]
     quality_stage = next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "quality")
-    quality_evidence = json.loads(quality_stage["evidence"])
-    assert quality_evidence["kind"] == "independent_quality_review"
-    assert len(quality_evidence["reviewers"]) == 5
+    assert quality_stage["status"] == "paused"
+    assert quality_stage["evidence"] is None
+    assert len(result["result"]["reviewer_reports"]) == 0
     assert result["result"]["video_rendered"] is False
     assert result["result"]["published"] is False
     assert len(result["result"]["reviewer_reports"]) == 5
