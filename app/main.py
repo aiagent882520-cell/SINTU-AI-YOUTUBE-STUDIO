@@ -6804,8 +6804,8 @@ def _produce_approved_run_media(
                 report_progress(
                     "quality", "AI clip opening/closing frames and final MP4 scene-join frames decoded; timeline alignment verified.",
                     scene_continuity_mode="decoded_clip_boundary_audit",
-                    scene_continuity_warnings={"boundaries": len(clip_boundary_report.get("scene_boundaries", []))},
-                    clip_boundary_count=len(clip_boundary_report.get("scene_boundaries", [])),
+                    scene_continuity_warnings={"boundaries": len(final_boundary_report.get("scene_boundaries", []))},
+                    clip_boundary_count=len(final_boundary_report.get("scene_boundaries", [])),
                     clip_boundary_passed=bool(clip_boundary_report.get("passed")),
                     clip_boundary_smoothness="not_measured",
                 )
