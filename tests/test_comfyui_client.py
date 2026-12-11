@@ -784,3 +784,71 @@ def test_reference_workflow_must_explicitly_declare_reference_placeholder(tmp_pa
     )
     assert valid is False
     assert "__SINTU_REFERENCE_IMAGE__" in reason
+
+
+def _reference_conditioned_workflow():
+    return {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "2": {"class_type": "PrepImageForClipVision", "inputs": {"image": ["1", 0]}},
+        "3": {"class_type": "IPAdapterAdvanced", "inputs": {
+            "image": ["2", 0], "model": ["4", 0], "ipadapter": ["4", 1],
+        }},
+        "4": {"class_type": "IPAdapterModelLoader", "inputs": {"ipadapter_file": "ip-adapter.safetensors"}},
+        "5": {"class_type": "KSampler", "inputs": {
+            "model": ["3", 0], "positive": ["6", 0], "negative": ["7", 0],
+            "latent_image": ["8", 0],
+        }},
+        "6": {"class_type": "CLIPTextEncode", "inputs": {"text": "__SINTU_PROMPT__"}},
+        "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "low quality"}},
+        "8": {"class_type": "EmptyLatentImage", "inputs": {
+            "width": "__SINTU_WIDTH__", "height": "__SINTU_HEIGHT__",
+        }},
+        "9": {"class_type": "SaveImage", "inputs": {"images": ["5", 0]}},
+    }
+
+
+def test_reference_conditioning_requires_real_ipadapter_sampler_path(tmp_path, monkeypatch):
+    workflow = tmp_path / "reference.json"
+    data = _reference_conditioned_workflow()
+    workflow.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
+    loaded, valid, reason = comfyui_client._load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH",
+        ("__SINTU_PROMPT__", "__SINTU_REFERENCE_IMAGE__"),
+        require_reference_conditioning=True,
+    )
+    assert valid is True
+    assert reason is None
+    assert loaded == data
+
+
+def test_reference_placeholder_disconnected_from_ipadapter_is_rejected(tmp_path, monkeypatch):
+    workflow = tmp_path / "reference.json"
+    data = _reference_conditioned_workflow()
+    data["3"]["inputs"]["image"] = ["6", 0]
+    workflow.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
+    loaded, valid, reason = comfyui_client._load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH",
+        ("__SINTU_PROMPT__", "__SINTU_REFERENCE_IMAGE__"),
+        require_reference_conditioning=True,
+    )
+    assert loaded is None
+    assert valid is False
+    assert "not connected through an IP-Adapter" in reason
+
+
+def test_reference_placeholder_on_non_image_node_is_rejected(tmp_path, monkeypatch):
+    workflow = tmp_path / "reference.json"
+    data = _reference_conditioned_workflow()
+    data["1"] = {"class_type": "TextEncode", "inputs": {"text": "__SINTU_REFERENCE_IMAGE__"}}
+    workflow.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
+    loaded, valid, reason = comfyui_client._load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH",
+        ("__SINTU_PROMPT__", "__SINTU_REFERENCE_IMAGE__"),
+        require_reference_conditioning=True,
+    )
+    assert loaded is None
+    assert valid is False
+    assert "LoadImage node" in reason
