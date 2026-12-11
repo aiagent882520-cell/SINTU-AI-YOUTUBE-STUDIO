@@ -1254,11 +1254,14 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             "mapped=" + json.dumps(role_routing["stages"], ensure_ascii=False)[:3000]
             + "; unmapped=" + json.dumps(role_routing["unmapped_roles"], ensure_ascii=False)[:1000],
         )
+        media_stage_ids = {"generation", "audio", "editing", "localization", "branding"}
         for stage in role_routing["stages"]:
             stage_id = stage["stage_id"]
-            # Only pre-approval planning stages with no assigned specialist may be skipped.
-            # Post-approval media stages remain pending until their real local executor runs.
-            if (stage_order.get(stage_id, 99) > stage_order.get("quality", 15) or stage["roles"]
+            # Media stages must remain resumable for the authenticated post-Owner executor,
+            # even when this format has no text-only specialist assigned to them.
+            if (stage_id in media_stage_ids
+                    or stage_order.get(stage_id, 99) > stage_order.get("quality", 15)
+                    or stage["roles"]
                     or (stage_id == "quality" and REVIEWERS)
                     or (stage_id == "research" and research_record)):
                 continue
