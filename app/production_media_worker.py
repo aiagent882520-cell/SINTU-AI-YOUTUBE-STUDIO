@@ -104,6 +104,9 @@ class ProductionMediaWorker:
             if heartbeat_lost.is_set():
                 logger.error("Discarding production media result after queue lease ownership was lost.")
                 return
+            if durable_render_queue.cancellation_requested(item_id, token):
+                durable_render_queue.finalize_cancelled(item_id, token)
+                return
             if not durable_render_queue.complete(item_id, token, result if isinstance(result, dict) else {"result": result}):
                 logger.error("Production media result could not be committed because its lease was lost or cancelled.")
                 return
