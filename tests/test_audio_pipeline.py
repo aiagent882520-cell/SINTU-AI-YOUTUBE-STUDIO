@@ -54,7 +54,7 @@ def test_local_audio_mix_generates_verified_48khz_stereo_wav(tmp_path, monkeypat
     _mock_tools(monkeypatch)
     result = audio_pipeline.mix_local_production_audio(
         voice, music, ["युद्ध का दृश्य", "रहस्यमयी जंगल", "नदी में बारिश"],
-        2, tmp_path / "final.wav",
+        2, tmp_path / "final.wav", voice_provider="Piper TTS",
     )
     assert result["verified"] is True
     assert result["sample_rate"] == 48000
@@ -90,3 +90,16 @@ def test_audio_mix_rejects_non_48khz_output_and_cleans_it(tmp_path, monkeypatch)
             2, tmp_path / "final.wav",
         )
     assert not (tmp_path / "final.wav").exists()
+
+
+def test_audio_mix_rejects_fallback_voice_provider(tmp_path, monkeypatch):
+    voice = tmp_path / "voice.wav"
+    music = tmp_path / "music.wav"
+    _write_wav(voice)
+    _write_wav(music)
+    _mock_tools(monkeypatch)
+    with pytest.raises(audio_pipeline.AudioMixFailed, match="only a previously verified local Piper"):
+        audio_pipeline.mix_local_production_audio(
+            voice, music, ["युद्ध का दृश्य"], 2, tmp_path / "final.wav",
+            voice_provider="eSpeak NG Hindi",
+        )
