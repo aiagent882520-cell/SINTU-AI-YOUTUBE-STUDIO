@@ -6772,6 +6772,19 @@ def _produce_approved_run_media(
                     raise RenderFailed(f"AI clip boundary QA failed: {exc}") from exc
                 if clip_boundary_report.get("passed") is not True:
                     raise RenderFailed("AI clip boundary QA found invalid frame metadata or scene resolution mismatch.")
+                from .documentary_qa import audit_rendered_transition_boundaries
+                try:
+                    final_boundary_report = audit_rendered_transition_boundaries(
+                        OUTPUT_DIR / rendered["filename"],
+                        [item["duration_seconds"] for item in clip_boundary_report["clips"]],
+                        payload.scene_transitions or ["fade"] * len(clip_paths),
+                        expected_fps=payload.fps,
+                    )
+                except Exception as exc:
+                    raise RenderFailed(f"Final MP4 transition-boundary QA failed: {exc}") from exc
+                if final_boundary_report.get("passed") is not True:
+                    raise RenderFailed("Final MP4 transition-boundary QA did not verify every scene join.")
+                clip_boundary_report["final_render_boundaries"] = final_boundary_report
                 report_dir = DATA_DIR / "production_manifests"
                 report_dir.mkdir(parents=True, exist_ok=True)
                 clip_boundary_report_file = report_dir / f"{run_id}-clip-boundaries.json"
@@ -6789,7 +6802,7 @@ def _produce_approved_run_media(
                 finally:
                     temporary_report.unlink(missing_ok=True)
                 report_progress(
-                    "quality", "AI clip opening/closing frames decoded; scene boundary metadata verified.",
+                    "quality", "AI clip opening/closing frames and final MP4 scene-join frames decoded; timeline alignment verified.",
                     scene_continuity_mode="decoded_clip_boundary_audit",
                     scene_continuity_warnings={"boundaries": len(clip_boundary_report.get("scene_boundaries", []))},
                     clip_boundary_count=len(clip_boundary_report.get("scene_boundaries", [])),
