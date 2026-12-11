@@ -6139,6 +6139,7 @@ def _produce_approved_run_media(
     render_output_path = render_manifest_file = delivery_package_file = thumbnail_path = None
     documentary_qa_file = None
     package_verified = False
+    render_verified = False
     try:
         if is_documentary or not use_procedural_2d:
             report_progress("generation", "Scene image generation started.", scene_total=len(scene_prompts), scene_completed=0)
@@ -6187,18 +6188,67 @@ def _produce_approved_run_media(
             run_id, "generation", "completed", owner_username=owner,
             evidence=generation_evidence,
         )
-        report_progress("audio", "Generating Hindi narration and background music.")
+        report_progress("audio", "Preparing Hindi narration and background music.")
         transition_owner_media_stage(run_id, "audio", "running", owner_username=owner)
-        voice_result = generate_voiceover(narration)
+        cached_audio = progress_state.get("audio_asset")
+        voice_result = None
+        if isinstance(cached_audio, dict):
+            cached_id = cached_audio.get("audio_id")
+            cached_name = cached_audio.get("filename")
+            if (isinstance(cached_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_id)
+                    and cached_name in {f"{cached_id}.wav", f"{cached_id}.mp3"}):
+                candidate = AUDIO_DIR / cached_name
+                if candidate.is_file() and not candidate.is_symlink():
+                    voice_result = {
+                        "audio_id": cached_id, "filename": cached_name,
+                        "provider": str(cached_audio.get("provider") or "cached local voice"),
+                    }
+        if voice_result is None:
+            voice_result = generate_voiceover(narration)
+            audio_id = voice_result["audio_id"]
+            audio_name = voice_result.get("filename")
+            if (not isinstance(audio_id, str) or not re.fullmatch(r"[a-f0-9]{32}", audio_id)
+                    or audio_name not in {f"{audio_id}.wav", f"{audio_id}.mp3"}):
+                raise RenderFailed("Voice generator returned an unsafe or invalid audio asset reference.")
+            report_progress(
+                "audio", "Hindi narration generated and checkpointed.",
+                audio_asset={"audio_id": audio_id, "filename": audio_name,
+                             "provider": str(voice_result.get("provider") or "local")},
+            )
         audio_id = voice_result["audio_id"]
-        music_result = generate_music(
-            "Original instrumental background score; no vocals; cinematic documentary ambience",
-            max(5, min(360, len(scene_prompts) * payload.seconds_per_scene)),
-        )
-        music_id = music_result["music_id"]
+        cached_music = progress_state.get("music_asset")
+        music_result = None
+        music_matches = []
+        if isinstance(cached_music, dict):
+            cached_id = cached_music.get("music_id")
+            cached_name = cached_music.get("filename")
+            if (isinstance(cached_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_id)
+                    and isinstance(cached_name, str) and cached_name == Path(cached_name).name
+                    and cached_name.startswith(cached_id + ".")):
+                candidate = MUSIC_DIR / cached_name
+                if candidate.is_file() and not candidate.is_symlink():
+                    music_id = cached_id
+                    music_matches = [candidate]
+                    music_result = {"music_id": cached_id,
+                                    "provider": str(cached_music.get("provider") or "cached local music")}
+        if music_result is None:
+            music_result = generate_music(
+                "Original instrumental background score; no vocals; cinematic documentary ambience",
+                max(5, min(360, len(scene_prompts) * payload.seconds_per_scene)),
+            )
+            music_id = music_result["music_id"]
+            music_matches = list(MUSIC_DIR.glob(music_id + ".*"))
+            if (not isinstance(music_id, str) or not re.fullmatch(r"[a-f0-9]{32}", music_id)
+                    or len(music_matches) != 1 or music_matches[0].is_symlink()
+                    or not music_matches[0].is_file()):
+                raise RenderFailed("Music generator returned an unsafe, missing or ambiguous music asset.")
+            report_progress(
+                "audio", "Background music generated and checkpointed.",
+                music_asset={"music_id": music_id, "filename": music_matches[0].name,
+                             "provider": str(music_result.get("provider") or "local")},
+            )
         image_paths = [IMAGE_DIR / f"{image_id}.jpg" for image_id in created_images]
         audio_path = AUDIO_DIR / voice_result["filename"]
-        music_matches = list(MUSIC_DIR.glob(music_id + ".*"))
         if (not use_procedural_2d and not all(path.is_file() for path in image_paths)) or not audio_path.is_file() or not music_matches:
             raise RenderFailed("A generated media asset is missing; final render was stopped.")
         transition_owner_media_stage(
@@ -6328,6 +6378,18 @@ def _produce_approved_run_media(
             (OUTPUT_DIR / rendered["filename"]).unlink(missing_ok=True)
             raise RenderFailed("Could not persist the render provenance manifest; the MP4 result is withheld.") from exc
         render_manifest_file = DATA_DIR / manifest["manifest_path"]
+        # Once the MP4 and its provenance manifest are verified, a later ZIP/package
+        # failure must not delete this expensive, independently verified render.
+        render_verified = True
+        report_progress(
+            "render", "MP4 and provenance verified; preserving render checkpoint.",
+            verified_render={
+                "filename": rendered["filename"],
+                "manifest_path": manifest["manifest_path"],
+                "sha256": manifest["output"]["sha256"],
+                "size_bytes": manifest["output"]["size_bytes"],
+            },
+        )
         delivery_package = create_delivery_package(
             data_dir=DATA_DIR,
             run_id=run_id,
@@ -6444,7 +6506,14 @@ def _produce_approved_run_media(
                 except Exception:
                     pass
             if not package_verified:
-                for artifact in (render_output_path, render_manifest_file, delivery_package_file, thumbnail_path, documentary_qa_file):
+                # Keep verified MP4/provenance/thumbnail/QA outputs after package-stage
+                # failure. Only unverified partial render artifacts are disposable.
+                disposable = (
+                    (delivery_package_file,)
+                    if render_verified else
+                    (render_output_path, render_manifest_file, delivery_package_file, thumbnail_path, documentary_qa_file)
+                )
+                for artifact in disposable:
                     try:
                         if (artifact is not None and not artifact.is_symlink() and artifact.is_file()
                                 and artifact.resolve().is_relative_to(DATA_DIR.resolve())):
