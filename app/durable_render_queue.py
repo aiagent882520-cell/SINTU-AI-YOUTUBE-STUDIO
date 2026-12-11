@@ -337,3 +337,27 @@ def finalize_cancelled(item_id: str, lease_token: str) -> bool:
             (now, item_id, lease_token, now),
         )
     return changed.rowcount == 1
+
+
+def list_items(owner: str, *, project_id_prefix: str | None = None, limit: int = 50) -> list[dict]:
+    """List a bounded, owner-scoped queue view without exposing lease tokens."""
+    ensure_schema()
+    if not owner or not 1 <= int(limit) <= 200:
+        raise ValueError("owner and limit between 1 and 200 are required")
+    sql = "SELECT * FROM studio_render_queue WHERE owner=?"
+    args: list = [owner]
+    if project_id_prefix is not None:
+        if not project_id_prefix or len(project_id_prefix) > 200:
+            raise ValueError("project_id_prefix is invalid")
+        sql += " AND project_id LIKE ? ESCAPE '\\\\'"
+        args.append(project_id_prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+    sql += " ORDER BY created_at DESC,id DESC LIMIT ?"
+    args.append(int(limit))
+    with _connect() as conn:
+        rows = conn.execute(sql, args).fetchall()
+    items = []
+    for row in rows:
+        item = _decode(row)
+        item.pop("lease_token", None)
+        items.append(item)
+    return items
