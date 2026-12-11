@@ -6245,6 +6245,9 @@ def _produce_approved_run_media(
                 sound_effects_enabled=payload.sound_effects_enabled,
                 sound_effects_volume=payload.sound_effects_volume,
                 fps=payload.fps, quality=payload.quality,
+                progress_callback=lambda percent: report_progress(
+                    "render", f"FFmpeg render {percent}% complete.", render_percent=percent,
+                ),
             )
         render_output_path = OUTPUT_DIR / rendered["filename"]
         quality_report = rendered.get("quality_report") if isinstance(rendered, dict) else None
@@ -6447,13 +6450,17 @@ def _produce_approved_run_media(
 def _execute_queued_production_media(
     run_id: str, owner: str, media_input: dict,
     progress_state: dict | None = None, progress_callback=None,
+    queue_job_id: str | None = None,
 ) -> dict:
     """Typed adapter used only by the durable local media worker."""
     payload = ProductionMediaInput(**media_input)
-    return _produce_approved_run_media(
-        run_id, owner, payload, progress_state=progress_state,
-        progress_callback=progress_callback,
-    )
+    if not queue_job_id:
+        raise RuntimeError("Durable queue job ID is required for render process fencing.")
+    with render_process.render_job(queue_job_id):
+        return _produce_approved_run_media(
+            run_id, owner, payload, progress_state=progress_state,
+            progress_callback=progress_callback,
+        )
 
 
 @app.get("/api/production/runs/{run_id}/package")
