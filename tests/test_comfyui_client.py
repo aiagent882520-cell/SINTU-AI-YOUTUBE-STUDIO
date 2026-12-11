@@ -835,7 +835,7 @@ def test_reference_placeholder_disconnected_from_ipadapter_is_rejected(tmp_path,
     )
     assert loaded is None
     assert valid is False
-    assert "not connected through an IP-Adapter" in reason
+    assert "must feed an IP-Adapter image input" in reason
 
 
 def test_reference_placeholder_on_non_image_node_is_rejected(tmp_path, monkeypatch):
