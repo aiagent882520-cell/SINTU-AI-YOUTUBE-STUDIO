@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 import shutil
 import subprocess
@@ -198,6 +199,79 @@ def audit_visual_scene_content(video_path: Path, *, minimum_color_ratio: float =
     return {"passed": True, "method": "1 fps decoded RGB sampling; colored-pixel occupancy and mean luminance",
             "sampled_frames": len(samples), "scene_frames_passed": passed_count,
             "minimum_color_pixel_ratio": minimum_color_ratio, "samples": samples}
+
+
+def audit_scene_image_sequence(image_paths: list[Path]) -> dict:
+    """Audit scene-image integrity, duplicate reuse and visual-style continuity signals.
+
+    This is a deterministic image-sequence heuristic. It does not identify faces
+    or prove character identity; that requires a dedicated vision/identity model.
+    """
+    if not isinstance(image_paths, list) or not 1 <= len(image_paths) <= 25:
+        raise ValueError("Scene image QA requires 1–25 image paths.")
+    records = []
+    seen_hashes = {}
+    duplicate_scenes = []
+    for index, raw_path in enumerate(image_paths, start=1):
+        path = Path(raw_path)
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError(f"Scene {index} image is missing or unsafe.")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if digest in seen_hashes:
+            duplicate_scenes.append({"scene": index, "same_as_scene": seen_hashes[digest]})
+        else:
+            seen_hashes[digest] = index
+        with Image.open(path) as opened:
+            opened.load()
+            rgb = opened.convert("RGB")
+            width, height = rgb.size
+            if width < 256 or height < 256:
+                raise RuntimeError(f"Scene {index} image is below the minimum 256px dimension.")
+            gray = rgb.convert("L").resize((9, 8))
+            pixels = list(gray.getdata())
+            dhash = 0
+            for y in range(8):
+                for x in range(8):
+                    dhash = (dhash << 1) | int(pixels[y * 9 + x] > pixels[y * 9 + x + 1])
+            histogram = rgb.resize((128, 128)).histogram()
+            total = float(sum(histogram)) or 1.0
+            normalized = [value / total for value in histogram]
+            stat = ImageStat.Stat(rgb)
+            records.append({
+                "scene": index, "sha256": digest, "size_bytes": path.stat().st_size,
+                "width": width, "height": height, "aspect_ratio": round(width / height, 4),
+                "dhash": dhash, "histogram": normalized,
+                "mean_rgb": [round(value, 2) for value in stat.mean],
+                "contrast_rgb": [round(value, 2) for value in stat.stddev],
+            })
+    adjacent = []
+    for left, right in zip(records, records[1:]):
+        hamming = (left["dhash"] ^ right["dhash"]).bit_count()
+        histogram_distance = 0.5 * sum(
+            abs(a - b) for a, b in zip(left["histogram"], right["histogram"])
+        )
+        adjacent.append({
+            "from_scene": left["scene"], "to_scene": right["scene"],
+            "perceptual_hash_distance": hamming,
+            "color_histogram_distance": round(histogram_distance, 4),
+            "near_duplicate_warning": hamming <= 2,
+            "style_shift_warning": histogram_distance >= 0.72,
+        })
+    passed = not duplicate_scenes
+    return {
+        "passed": passed,
+        "method": "SHA-256 integrity, image dimensions, 64-bit difference hash and normalized RGB histogram",
+        "scene_count": len(records),
+        "duplicate_scenes": duplicate_scenes,
+        "adjacent_scene_comparisons": adjacent,
+        "warnings": {
+            "near_duplicate_pairs": sum(1 for item in adjacent if item["near_duplicate_warning"]),
+            "large_color_style_shifts": sum(1 for item in adjacent if item["style_shift_warning"]),
+        },
+        "character_identity_verified": False,
+        "character_identity_note": "Visual similarity heuristics do not verify face or character identity. Use a configured reference-conditioned vision workflow and human review for that acceptance gate.",
+        "passed_checks": ["all scene images are readable and non-symlink files", "all scene images meet minimum dimensions", "no exact duplicate scene image files"],
+    }
 
 
 def audit_documentary_mp4(
