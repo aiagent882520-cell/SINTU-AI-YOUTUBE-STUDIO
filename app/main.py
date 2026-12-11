@@ -5972,6 +5972,7 @@ def production_media_job_status(job_id: str, request: Request):
         "attempts": job["attempts"],
         "max_attempts": job["max_attempts"],
         "last_error": job.get("last_error"),
+        "progress": job.get("progress") or {},
         "result": job.get("result"),
         "created_at": job["created_at"],
         "updated_at": job["updated_at"],
@@ -5998,6 +5999,7 @@ def list_production_media_jobs(request: Request, limit: int = 50):
                 "attempts": job["attempts"],
                 "max_attempts": job["max_attempts"],
                 "last_error": job.get("last_error"),
+                "progress": job.get("progress") or {},
                 "created_at": job["created_at"],
                 "updated_at": job["updated_at"],
                 "cancel_requested": bool(job.get("cancel_requested")),
@@ -6429,8 +6431,10 @@ def _produce_approved_run_media(
                             artifact.unlink()
                     except OSError:
                         pass
-                for image_id in created_images:
-                    (IMAGE_DIR / f"{image_id}.jpg").unlink(missing_ok=True)
+                # Keep checkpointed scene images so a durable retry can reuse them.
+                if not progress_callback or not created_images:
+                    for image_id in created_images:
+                        (IMAGE_DIR / f"{image_id}.jpg").unlink(missing_ok=True)
                 if audio_id:
                     for suffix in (".wav", ".mp3"):
                         (AUDIO_DIR / f"{audio_id}{suffix}").unlink(missing_ok=True)
