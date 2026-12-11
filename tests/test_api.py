@@ -60,6 +60,7 @@ def patch_local_production_audio(monkeypatch):
             "audio_mix_id": output_path.stem, "filename": output_path.name,
             "duration_seconds": len(scenes) * seconds, "sample_rate": 48000,
             "channels": 2, "codec": "PCM s16le WAV", "verified": True,
+            "measured_integrated_lufs": -16.0, "measured_true_peak_dbtp": -1.5,
             "sound_effect_cue_count": len(scenes),
             "narration_provider": "Local Piper TTS",
             "music_provider": "SINTU Procedural Composer (local, original; not AI music)",
