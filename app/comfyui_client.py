@@ -44,50 +44,66 @@ def _has_excessive_json_nesting(payload, max_depth=64):
 
 
 def _validate_reference_conditioning_graph(workflow):
-    """Require a reference image to feed an IP-Adapter node that reaches a sampler."""
-    outgoing = {node_id: set() for node_id in workflow}
-    for target_id, node in workflow.items():
-        for value in node.get("inputs", {}).values():
-            if (isinstance(value, list) and len(value) == 2
-                    and isinstance(value[0], str) and value[0] in workflow
-                    and isinstance(value[1], int) and not isinstance(value[1], bool)):
-                outgoing[value[0]].add(target_id)
-
-    def reachable(start_id):
-        seen = set()
-        pending = [start_id]
-        while pending:
-            current = pending.pop()
-            for downstream in outgoing.get(current, ()):
-                if downstream not in seen:
-                    seen.add(downstream)
-                    pending.append(downstream)
-        return seen
-
+    """Require the reference image to reach IP-Adapter.image and its MODEL output to sampler.model."""
     image_loaders = [
         node_id for node_id, node in workflow.items()
-        if node.get("class_type") in {"LoadImage", "LoadImageMask"}
-        and any(value == "__SINTU_REFERENCE_IMAGE__"
-                for value in node.get("inputs", {}).values())
+        if node.get("class_type") == "LoadImage"
+        and isinstance(node.get("inputs"), dict)
+        and node["inputs"].get("image") == "__SINTU_REFERENCE_IMAGE__"
     ]
     if not image_loaders:
-        return False, "Reference placeholder must be an input on a ComfyUI LoadImage node."
+        return False, "Reference placeholder must be the image input on a ComfyUI LoadImage node."
+
+    def link(value, source_id, socket_index):
+        return (
+            isinstance(value, list) and len(value) == 2
+            and value[0] == source_id and value[1] == socket_index
+        )
+
+    def reaches_loader_image(value, loader_id, seen=None):
+        if not (isinstance(value, list) and len(value) == 2
+                and isinstance(value[0], str) and isinstance(value[1], int)
+                and not isinstance(value[1], bool)):
+            return False
+        source_id, output_index = value
+        if source_id == loader_id:
+            return output_index == 0
+        if source_id not in workflow:
+            return False
+        seen = set() if seen is None else seen
+        if source_id in seen:
+            return False
+        seen.add(source_id)
+        source = workflow[source_id]
+        source_type = str(source.get("class_type", "")).lower()
+        # Image-preparation nodes may transform the source image before IP-Adapter.
+        if not any(token in source_type for token in ("prepimage", "imageresize", "imagescale")):
+            return False
+        return any(
+            reaches_loader_image(input_value, loader_id, seen.copy())
+            for input_value in source.get("inputs", {}).values()
+        )
+
     for loader_id in image_loaders:
-        downstream = reachable(loader_id)
         for adapter_id, adapter in workflow.items():
-            class_type = str(adapter.get("class_type", "")).lower().replace("_", "")
-            if "ipadapter" not in class_type:
+            if "ipadapter" not in str(adapter.get("class_type", "")).lower().replace("_", ""):
                 continue
-            image_link = adapter.get("inputs", {}).get("image")
-            if not (isinstance(image_link, list) and len(image_link) == 2
-                    and image_link[0] in downstream):
+            adapter_inputs = adapter.get("inputs")
+            if not isinstance(adapter_inputs, dict) or not reaches_loader_image(
+                adapter_inputs.get("image"), loader_id
+            ):
                 continue
-            if any("ksampler" in str(workflow[node_id].get("class_type", "")).lower()
-                   for node_id in reachable(adapter_id)):
-                return True, None
+            # IP-Adapter changes the MODEL stream. It must reach a sampler's
+            # model socket (not merely any arbitrary input such as positive).
+            for sampler in workflow.values():
+                sampler_type = str(sampler.get("class_type", "")).lower()
+                sampler_inputs = sampler.get("inputs")
+                if ("ksampler" in sampler_type and isinstance(sampler_inputs, dict)
+                        and link(sampler_inputs.get("model"), adapter_id, 0)):
+                    return True, None
     return False, (
-        "Reference image is not connected through an IP-Adapter image input "
-        "to a KSampler; placeholder presence alone is not conditioning."
+        "Reference image must feed an IP-Adapter image input, and that adapter's "
+        "MODEL output socket 0 must connect directly to a KSampler model input."
     )
 
 
