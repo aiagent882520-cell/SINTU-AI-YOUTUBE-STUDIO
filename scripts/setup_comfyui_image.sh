@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 APP_DIR="${SINTU_APP_DIR:-$HOME/SINTU-AI-YOUTUBE-STUDIO}"
 cd "$APP_DIR"
-WORKFLOW="$APP_DIR/config/comfyui/sdxl_image_api.json"
+WORKFLOW="$APP_DIR/workflows/comfyui/sdxl_image_api.json"
 [ -s "$WORKFLOW" ] || { echo "Missing workflow: $WORKFLOW" >&2; exit 1; }
 BASE_URL="${COMFYUI_BASE_URL:-http://127.0.0.1:8188}"
 case "$BASE_URL" in http://127.0.0.1:*|http://localhost:*|http://host.docker.internal:*) ;; *) echo "Only local ComfyUI URLs are allowed." >&2; exit 1;; esac
@@ -12,7 +12,7 @@ from pathlib import Path
 import json, sys
 workflow = Path(sys.argv[1])
 data = json.loads(workflow.read_text(encoding="utf-8"))
-required = {"__SINTU_PROMPT__", "__SINTU_WIDTH__", "__SINTU_HEIGHT__"}
+required = {"__SINTU_PROMPT__", "__SINTU_NEGATIVE__", "__SINTU_WIDTH__", "__SINTU_HEIGHT__", "__SINTU_SEED__", "__SINTU_CHECKPOINT__"}
 serialized = json.dumps(data)
 missing = sorted(x for x in required if x not in serialized)
 if missing:
