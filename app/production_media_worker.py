@@ -16,7 +16,7 @@ class ProductionMediaWorker:
     def __init__(self, *, poll_interval: float = 2.0, lease_seconds: int = 1800) -> None:
         self.poll_interval = max(0.25, float(poll_interval))
         self.lease_seconds = max(60, min(int(lease_seconds), 86400))
-        self._executor: Callable[[str, str, dict], dict] | None = None
+        self._executor: Callable[..., dict] | None = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -25,7 +25,7 @@ class ProductionMediaWorker:
         self._completed = 0
         self._failed = 0
 
-    def configure(self, executor: Callable[[str, str, dict], dict]) -> None:
+    def configure(self, executor: Callable[..., dict]) -> None:
         self._executor = executor
 
     @property
@@ -81,9 +81,15 @@ class ProductionMediaWorker:
         heartbeat_lost = threading.Event()
 
         def heartbeat_loop() -> None:
-            interval = max(5.0, self.lease_seconds / 3)
+            interval = max(2.0, min(10.0, self.lease_seconds / 3))
             while not heartbeat_stop.wait(interval):
                 try:
+                    if durable_render_queue.cancellation_requested(item_id, token):
+                        try:
+                            from .render_process import cancel_render_process
+                            cancel_render_process(item_id)
+                        except Exception:
+                            logger.exception("Could not interrupt active FFmpeg process for cancelled media job.")
                     if not durable_render_queue.heartbeat(item_id, token, lease_seconds=self.lease_seconds):
                         heartbeat_lost.set()
                         return
@@ -107,7 +113,7 @@ class ProductionMediaWorker:
 
             result = self._executor(
                 run_id, owner, payload.get("media_input") or {},
-                item.get("progress") or {}, report_progress,
+                item.get("progress") or {}, report_progress, item_id,
             )
             if heartbeat_lost.is_set():
                 logger.error("Discarding production media result after queue lease ownership was lost.")
