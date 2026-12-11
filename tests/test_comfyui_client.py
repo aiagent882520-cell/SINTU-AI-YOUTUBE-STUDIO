@@ -748,3 +748,60 @@ def test_bundled_sd15_workflow_replaces_checkpoint_and_dimensions():
     assert result["4"]["inputs"]["width"] == 512
     assert result["4"]["inputs"]["height"] == 768
     assert result["5"]["inputs"]["seed"] == 1234
+
+
+def test_bundled_sdxl_workflow_is_selectable_and_has_native_sdxl_conditioning(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.delenv("COMFYUI_IMAGE_WORKFLOW_PATH", raising=False)
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PRESET", "sdxl")
+    workflow, valid, reason = comfyui_client._load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH",
+        ("__SINTU_PROMPT__", "__SINTU_NEGATIVE__", "__SINTU_WIDTH__",
+         "__SINTU_HEIGHT__", "__SINTU_SEED__", "__SINTU_CHECKPOINT__"),
+    )
+    assert valid, reason
+    assert {node["class_type"] for node in workflow.values()} >= {
+        "CheckpointLoaderSimple", "CLIPTextEncodeSDXL", "EmptyLatentImage",
+        "KSampler", "VAEDecode", "SaveImage",
+    }
+    assert workflow["2"]["inputs"]["text_g"] == "__SINTU_PROMPT__"
+    assert workflow["2"]["inputs"]["text_l"] == "__SINTU_PROMPT__"
+    assert workflow["3"]["inputs"]["text_g"] == "__SINTU_NEGATIVE__"
+    assert workflow["5"]["inputs"]["model"] == ["1", 0]
+    assert workflow["5"]["inputs"]["positive"] == ["2", 0]
+    assert workflow["5"]["inputs"]["negative"] == ["3", 0]
+    assert workflow["5"]["inputs"]["latent_image"] == ["4", 0]
+
+    prepared = comfyui_client._replace_placeholders(
+        workflow, "cinematic fort at sunrise", "blurry, low detail",
+        768, 1360, 9876, "owner-installed-sdxl.safetensors",
+    )
+    assert prepared["1"]["inputs"]["ckpt_name"] == "owner-installed-sdxl.safetensors"
+    assert prepared["2"]["inputs"]["width"] == 768
+    assert prepared["2"]["inputs"]["height"] == 1360
+    assert prepared["2"]["inputs"]["target_width"] == 768
+    assert prepared["2"]["inputs"]["target_height"] == 1360
+    assert prepared["2"]["inputs"]["text_g"] == "cinematic fort at sunrise"
+    assert prepared["3"]["inputs"]["text_l"] == "blurry, low detail"
+    assert prepared["5"]["inputs"]["seed"] == 9876
+
+
+def test_bundled_sdxl_workflow_file_is_valid_json():
+    from pathlib import Path
+
+    workflow_path = (
+        Path(__file__).resolve().parents[1] / "workflows" / "comfyui" / "sdxl_image_api.json"
+    )
+    workflow = json.loads(workflow_path.read_text(encoding="utf-8"))
+    assert workflow["2"]["class_type"] == "CLIPTextEncodeSDXL"
+    assert workflow["3"]["class_type"] == "CLIPTextEncodeSDXL"
+
+
+def test_comfyui_rejects_unknown_bundled_image_workflow_preset(monkeypatch):
+    monkeypatch.delenv("COMFYUI_IMAGE_WORKFLOW_PATH", raising=False)
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PRESET", "not-a-real-preset")
+    workflow, configured, reason = comfyui_client._load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+    assert workflow is None
+    assert configured is False
+    assert "must be sd15 or sdxl" in reason
