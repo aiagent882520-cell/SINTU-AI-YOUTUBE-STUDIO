@@ -1319,10 +1319,13 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     if role in SENIOR_MANAGER_NAMES else ""
                 )
                 + (
-                    "Include a section headed exactly SCENE PROMPTS, then provide 6 to 12 numbered lines "
-                    "(1. prompt, 2. prompt...). Each line must be a standalone, richly detailed, text-free "
-                    "visual shot prompt with subject, setting, lighting and camera composition. Do not include "
-                    "subtitles, words, labels or logos.\n"
+                    "Include a section headed exactly SCENE PROMPTS. "
+                    + ("Provide exactly 15 unique numbered lines (1. prompt, 2. prompt...) for this documentary format. "
+                       if run["format_id"] in DOCUMENTARY_FORMAT_IDS
+                       else "Provide 6 to 12 numbered lines (1. prompt, 2. prompt...). ")
+                    + "Each line must be a standalone, richly detailed, text-free visual shot prompt with subject, "
+                      "setting, lighting and camera composition. Maintain character, location, wardrobe and prop "
+                      "continuity across scenes. Do not include subtitles, words, labels or logos.\\n"
                     if any(term in role.lower() for term in ("ai video generator", "filmmaking director", "storyboard"))
                     else ""
                 )
