@@ -970,8 +970,8 @@ def transition_owner_media_stage(
     issues: list[str] | None = None,
 ) -> dict[str, Any] | None:
     """Advance verified local audio/render/package stages from an authenticated Owner action."""
-    if stage_id not in {"audio", "render", "package"}:
-        raise ValueError("Owner media action may only advance audio, render or package stages.")
+    if stage_id not in {"audio", "editing", "localization", "branding", "render", "package"}:
+        raise ValueError("Owner media action may only advance verified audio, editing, localization, branding, render or package stages.")
     if status not in {"running", "completed", "paused"}:
         raise ValueError("Unsupported Owner media stage status.")
     if not owner_username or len(owner_username) > 120:
@@ -1017,7 +1017,7 @@ def transition_owner_media_stage(
             "running": {"completed", "paused"},
             "completed": set(),
         }
-        if stage_id == "audio" and stage["status"] == "skipped":
+        if stage_id in {"audio", "editing", "localization", "branding"} and stage["status"] == "skipped":
             transitions["skipped"] = {"running"}
         if status not in transitions.get(stage["status"], set()):
             raise ValueError(f"Invalid Owner media stage transition: {stage['status']} -> {status}.")
