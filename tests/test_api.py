@@ -3587,8 +3587,8 @@ def test_production_media_pipeline_uses_local_engines_and_attaches_verified_rend
     assert body["render"]["brand_watermark"] == "SINTU AI YOUTUBE STUDIO"
     assert body["render"]["subtitles_burned_in"] is True
     assert len(body["subtitles"]) == 2
-    assert body["render"]["sound_effects"] is True
-    assert body["render"]["sound_effect_cue_count"] >= 1
+    assert body["render"]["sound_effects"] is False
+    assert body["render"]["audio_mix"]["sound_effect_cue_count"] >= 1
     assert rendered_options["subtitles"] == body["subtitles"]
     assert rendered_options["sound_effects_enabled"] is False
     assert rendered_options["sound_effects_volume"] == 0.0
