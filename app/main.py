@@ -6321,8 +6321,11 @@ def _produce_approved_run_media(
                             or _sha256_file(candidate) != record.get("sha256")):
                         raise ValueError("A cached render or provenance input failed integrity verification.")
                 filename = Path(manifest["output"]["path"]).name
-                if filename != cached_render.get("filename") or not re.fullmatch(r"[a-f0-9]{32}\\.mp4", filename):
-                    raise ValueError("Cached render filename does not match its manifest.")
+                if (filename != cached_render.get("filename")
+                        or not re.fullmatch(r"[a-f0-9]{32}\.mp4", filename)
+                        or manifest["output"].get("sha256") != cached_render.get("sha256")
+                        or manifest["output"].get("size_bytes") != cached_render.get("size_bytes")):
+                    raise ValueError("Cached render filename or checkpoint digest does not match its manifest.")
                 render_output_path = DATA_DIR / manifest["output"]["path"]
                 render_manifest_file = manifest_path
                 thumbnail_relative = f"production_thumbnails/{run_id}.jpg"
