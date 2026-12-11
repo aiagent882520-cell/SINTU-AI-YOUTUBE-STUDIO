@@ -16,7 +16,7 @@ def _write_wav(path, duration=2, rate=22050, channels=1):
         wav.writeframes(struct.pack("<h", 100) * int(duration * rate * channels))
 
 
-def _mock_tools(monkeypatch, voice_duration=5.0, final_ok=True):
+def _mock_tools(monkeypatch, voice_duration=5.0, final_ok=True, loudness_lufs='-16.0', true_peak='-1.5'):
     def fake_which(name):
         return f"/usr/bin/{name}"
 
@@ -38,6 +38,10 @@ def _mock_tools(monkeypatch, voice_duration=5.0, final_ok=True):
                             "streams": [{"codec_type": "audio", "codec_name": "pcm_s16le",
                                          "sample_rate": "22050", "channels": 1}]}
             return type("Result", (), {"returncode": 0, "stdout": json.dumps(metadata), "stderr": ""})()
+        if command[-1] == "-" and "-af" in command:
+            report = {"input_i": loudness_lufs, "input_tp": true_peak,
+                      "input_lra": "4.0", "input_thresh": "-26.0", "target_offset": "0.0"}
+            return type("Result", (), {"returncode": 0, "stdout": "", "stderr": json.dumps(report)})()
         output = __import__("pathlib").Path(command[-1])
         _write_wav(output, duration=6, rate=48000, channels=2)
         return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
@@ -103,3 +107,17 @@ def test_audio_mix_rejects_fallback_voice_provider(tmp_path, monkeypatch):
             voice, music, ["युद्ध का दृश्य"], 2, tmp_path / "final.wav",
             voice_provider="eSpeak NG Hindi",
         )
+
+
+def test_audio_mix_rejects_loudness_outside_ebu_r128_acceptance(tmp_path, monkeypatch):
+    voice = tmp_path / "voice.wav"
+    music = tmp_path / "music.wav"
+    _write_wav(voice)
+    _write_wav(music)
+    _mock_tools(monkeypatch, loudness_lufs="-10.0", true_peak="-0.5")
+    with pytest.raises(audio_pipeline.AudioMixFailed, match="loudness outside acceptance range"):
+        audio_pipeline.mix_local_production_audio(
+            voice, music, ["एक दृश्य"], 2, tmp_path / "final.wav",
+            voice_provider="Piper TTS",
+        )
+    assert not (tmp_path / "final.wav").exists()
