@@ -5886,6 +5886,17 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         raise HTTPException(status_code=400, detail=scene_count_error)
     if any(not item or len(item) > 3000 for item in scene_prompts):
         raise HTTPException(status_code=400, detail="Each scene prompt must contain 1 to 3000 characters.")
+    is_documentary = run.get("format_id") in DOCUMENTARY_FORMAT_IDS
+    image_health = image_status()
+    image_error = _documentary_image_requirement_error(image_health) if is_documentary else None
+    if image_error:
+        raise HTTPException(status_code=503, detail=image_error)
+    if not is_documentary and not use_procedural_2d and not image_health.get("local_available"):
+        raise HTTPException(status_code=503, detail="Local ComfyUI image workflow is not ready. Configure a validated free local ComfyUI workflow; paid providers are not enabled by this route.")
+    voice_error = _documentary_voice_requirement_error(run.get("format_id", ""), voice_status())
+    if voice_error:
+        raise HTTPException(status_code=503, detail=voice_error)
+
     narration = (payload.narration or "").strip()
     if not narration:
         approved_script = next((value for key, value in deliverables.items()
@@ -5906,16 +5917,6 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         raise HTTPException(status_code=400, detail="Unsupported output resolution profile.")
     if payload.fps not in {24, 30, 60} or payload.quality not in {"standard", "high", "maximum"}:
         raise HTTPException(status_code=400, detail="Unsupported FPS or render quality.")
-    is_documentary = run.get("format_id") in DOCUMENTARY_FORMAT_IDS
-    image_health = image_status()
-    image_error = _documentary_image_requirement_error(image_health) if is_documentary else None
-    if image_error:
-        raise HTTPException(status_code=503, detail=image_error)
-    if not is_documentary and not use_procedural_2d and not image_health.get("local_available"):
-        raise HTTPException(status_code=503, detail="Local ComfyUI image workflow is not ready. Configure a validated free local ComfyUI workflow; paid providers are not enabled by this route.")
-    voice_error = _documentary_voice_requirement_error(run.get("format_id", ""), voice_status())
-    if voice_error:
-        raise HTTPException(status_code=503, detail=voice_error)
     created_images, created_image_providers = [], []
     audio_id = music_id = None
     audio_mix_path = None
