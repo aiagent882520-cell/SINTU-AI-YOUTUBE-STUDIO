@@ -476,6 +476,111 @@ def audit_rendered_transition_boundaries(
     }
 
 
+def audit_final_av_synchronization(video_path: Path, *, maximum_start_offset: float = 0.10,
+                                  maximum_duration_delta: float = 0.50) -> dict:
+    """Probe final MP4 A/V stream starts and durations, then fully decode its audio."""
+    ffprobe = shutil.which("ffprobe")
+    ffmpeg = shutil.which("ffmpeg")
+    path = Path(video_path)
+    if not ffprobe or not ffmpeg:
+        raise RuntimeError("A/V synchronization audit requires FFprobe and FFmpeg.")
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("Final MP4 is missing or unsafe.")
+    result = subprocess.run(
+        [ffprobe, "-v", "error", "-show_entries",
+         "stream=codec_type,codec_name,start_time,duration,sample_rate,channels",
+         "-show_entries", "format=duration", "-of", "json", str(path)],
+        capture_output=True, text=True, timeout=45, check=False,
+    )
+    if result.returncode:
+        raise RuntimeError("Final MP4 A/V stream metadata could not be read.")
+    try:
+        metadata = json.loads(result.stdout)
+        streams = metadata["streams"]
+        video = next(item for item in streams if item.get("codec_type") == "video")
+        audio = next(item for item in streams if item.get("codec_type") == "audio")
+        video_start = float(video.get("start_time", 0) or 0)
+        audio_start = float(audio.get("start_time", 0) or 0)
+        video_duration = float(video.get("duration") or metadata["format"]["duration"])
+        audio_duration = float(audio.get("duration") or 0)
+        container_duration = float(metadata["format"]["duration"])
+    except (KeyError, StopIteration, TypeError, ValueError, json.JSONDecodeError):
+        raise RuntimeError("Final MP4 must contain valid video and audio stream timing metadata.") from None
+    if (not all(math.isfinite(value) for value in
+                (video_start, audio_start, video_duration, audio_duration, container_duration))
+            or video_duration <= 0 or audio_duration <= 0 or container_duration <= 0):
+        raise RuntimeError("Final MP4 contains invalid or empty A/V stream timing.")
+    start_offset = abs(video_start - audio_start)
+    duration_delta = abs(video_duration - audio_duration)
+    decode = subprocess.run(
+        [ffmpeg, "-v", "error", "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],
+        capture_output=True, text=True, timeout=180, check=False,
+    )
+    if decode.returncode or (decode.stderr or "").strip():
+        raise RuntimeError("Final MP4 audio stream failed full-duration decode.")
+    passed = start_offset <= maximum_start_offset and duration_delta <= maximum_duration_delta
+    return {
+        "passed": passed,
+        "method": "FFprobe audio/video stream start and duration comparison plus full FFmpeg audio decode",
+        "video_codec": video.get("codec_name"), "audio_codec": audio.get("codec_name"),
+        "video_start_seconds": round(video_start, 4),
+        "audio_start_seconds": round(audio_start, 4),
+        "absolute_start_offset_seconds": round(start_offset, 4),
+        "video_duration_seconds": round(video_duration, 4),
+        "audio_duration_seconds": round(audio_duration, 4),
+        "container_duration_seconds": round(container_duration, 4),
+        "absolute_stream_duration_delta_seconds": round(duration_delta, 4),
+        "maximum_start_offset_seconds": maximum_start_offset,
+        "maximum_duration_delta_seconds": maximum_duration_delta,
+        "audio_full_decode_verified": True,
+        "note": "Stream timestamp/duration checks do not replace listening tests or phoneme-level lip-sync verification.",
+    }
+
+
+def audit_subtitle_timeline(subtitles: list[str], durations: list[float]) -> dict:
+    """Reconstruct the renderer's sequential SRT cue timing and validate Hindi text evidence."""
+    if not isinstance(subtitles, list) or not subtitles or len(subtitles) != len(durations):
+        raise ValueError("Subtitle timeline requires one caption per scene and matching durations.")
+    cues = []
+    cursor = 0.0
+    devanagari = 0
+    letters = 0
+    for index, (raw_text, raw_duration) in enumerate(zip(subtitles, durations), start=1):
+        if not isinstance(raw_text, str) or not raw_text.strip() or len(raw_text) > 1000:
+            raise ValueError(f"Subtitle cue {index} is empty or exceeds 1000 characters.")
+        duration = float(raw_duration)
+        if not math.isfinite(duration) or not 0 < duration <= 600:
+            raise ValueError(f"Subtitle cue {index} has an invalid scene duration.")
+        text_value = raw_text.strip()
+        letters_in_cue = [char for char in text_value if char.isalpha()]
+        devanagari_in_cue = sum(1 for char in letters_in_cue if "\u0900" <= char <= "\u097f")
+        letters += len(letters_in_cue)
+        devanagari += devanagari_in_cue
+        cues.append({
+            "scene": index, "start_seconds": round(cursor, 3),
+            "end_seconds": round(cursor + duration, 3),
+            "duration_seconds": round(duration, 3),
+            "text_characters": len(text_value),
+            "devanagari_letter_ratio": round(
+                devanagari_in_cue / len(letters_in_cue), 4
+            ) if letters_in_cue else None,
+        })
+        cursor += duration
+    ratio = devanagari / letters if letters else 0.0
+    return {
+        "passed": len(cues) == len(durations) and all(
+            cue["end_seconds"] > cue["start_seconds"] for cue in cues
+        ),
+        "method": "Sequential scene-duration cue reconstruction matching the renderer's SRT timing",
+        "cue_count": len(cues), "timeline_duration_seconds": round(cursor, 3),
+        "total_devanagari_letter_ratio": round(ratio, 4) if letters else None,
+        "hindi_first_target_ratio": 0.90,
+        "hindi_first_target_met": ratio >= 0.90 if letters else False,
+        "cues": cues,
+        "note": "Timing is verified against the render schedule; this is not OCR proof that every caption glyph appears in the final MP4.",
+    }
+
+
 def audit_documentary_mp4(
     video_path: Path,
     subtitles: list[str],
