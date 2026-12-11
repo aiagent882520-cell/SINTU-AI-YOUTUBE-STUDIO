@@ -278,6 +278,116 @@ def audit_scene_image_sequence(image_paths: list[Path]) -> dict:
     }
 
 
+def audit_ai_clip_boundaries(
+    video_paths: list[Path],
+    transitions: list[str],
+    *,
+    expected_fps: int = 30,
+) -> dict:
+    """Decode each clip's opening/closing frames and record every scene boundary.
+
+    Boundary distance is descriptive, not a quality score: a cut may intentionally
+    join visually different scenes. A fade request is recorded for renderer
+    provenance; actual perceptual smoothness requires a separate temporal model.
+    """
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        raise RuntimeError("AI clip boundary QA requires FFmpeg and FFprobe.")
+    if not isinstance(video_paths, list) or not 1 <= len(video_paths) <= 25:
+        raise ValueError("AI clip boundary QA requires 1–25 clips.")
+    if len(transitions) != len(video_paths) or any(item not in {"cut", "fade"} for item in transitions):
+        raise ValueError("One valid cut/fade transition is required per AI clip.")
+    if not isinstance(expected_fps, int) or not 1 <= expected_fps <= 120:
+        raise ValueError("Expected FPS is outside the supported range.")
+
+    def describe_frame(frame_path: Path) -> dict:
+        with Image.open(frame_path) as opened:
+            opened.load()
+            rgb = opened.convert("RGB")
+            width, height = rgb.size
+            gray = rgb.resize((9, 8)).convert("L")
+            pixels = list(gray.getdata())
+            dhash = 0
+            for y in range(8):
+                for x in range(8):
+                    dhash = (dhash << 1) | int(pixels[y * 9 + x] > pixels[y * 9 + x + 1])
+            histogram = rgb.resize((64, 64)).histogram()
+            total = float(sum(histogram)) or 1.0
+            normalized = [value / total for value in histogram]
+            return {
+                "width": width, "height": height, "dhash": dhash,
+                "histogram": normalized,
+            }
+
+    clip_records = []
+    with tempfile.TemporaryDirectory(prefix="sintu-boundary-qa-") as temp:
+        work = Path(temp)
+        for index, raw_path in enumerate(video_paths, start=1):
+            path = Path(raw_path)
+            if path.is_symlink() or not path.is_file():
+                raise RuntimeError(f"AI clip {index} is missing or unsafe.")
+            probe = subprocess.run(
+                [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=width,height,avg_frame_rate",
+                 "-select_streams", "v:0", "-of", "json", str(path)],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            if probe.returncode:
+                raise RuntimeError(f"AI clip {index} metadata could not be decoded.")
+            try:
+                metadata = json.loads(probe.stdout)
+                duration = float(metadata["format"]["duration"])
+                stream = metadata["streams"][0]
+                width, height = int(stream["width"]), int(stream["height"])
+                rate_text = stream.get("avg_frame_rate", "0/1")
+                numerator, denominator = rate_text.split("/", 1)
+                fps = float(numerator) / max(float(denominator), 1.0)
+            except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError):
+                raise RuntimeError(f"AI clip {index} has invalid video metadata.") from None
+            if not (0 < duration <= 600 and width >= 256 and height >= 256 and fps > 0):
+                raise RuntimeError(f"AI clip {index} duration, dimensions, or FPS is invalid.")
+            frame_records = []
+            for label, seek in (("opening", ["-ss", "0.10"]), ("closing", ["-sseof", "-0.10"])):
+                frame_path = work / f"clip-{index:02d}-{label}.png"
+                decoded = subprocess.run(
+                    [ffmpeg, "-hide_banner", "-loglevel", "error", *seek, "-i", str(path),
+                     "-frames:v", "1", "-y", str(frame_path)],
+                    capture_output=True, timeout=30, check=False,
+                )
+                if decoded.returncode or not frame_path.is_file() or frame_path.stat().st_size == 0:
+                    raise RuntimeError(f"AI clip {index} {label} frame could not be decoded.")
+                frame_records.append({"position": label, **describe_frame(frame_path)})
+            clip_records.append({
+                "scene": index, "filename": path.name, "duration_seconds": round(duration, 3),
+                "width": width, "height": height, "fps": round(fps, 3),
+                "fps_matches_target": abs(fps - expected_fps) <= max(1.0, expected_fps * 0.03),
+                "opening_frame": frame_records[0], "closing_frame": frame_records[1],
+            })
+
+    boundaries = []
+    for index, (left, right) in enumerate(zip(clip_records, clip_records[1:]), start=1):
+        a, b = left["closing_frame"], right["opening_frame"]
+        histogram_distance = 0.5 * sum(abs(x - y) for x, y in zip(a["histogram"], b["histogram"]))
+        boundaries.append({
+            "from_scene": index, "to_scene": index + 1,
+            "transition_requested": transitions[index - 1],
+            "left_clip_end_decoded": True, "right_clip_start_decoded": True,
+            "resolution_matches": (left["width"], left["height"]) == (right["width"], right["height"]),
+            "perceptual_hash_distance": (a["dhash"] ^ b["dhash"]).bit_count(),
+            "color_histogram_distance": round(histogram_distance, 4),
+            "visual_smoothness": "not_measured",
+        })
+    return {
+        "passed": all(item["fps_matches_target"] for item in clip_records)
+                  and all(item["resolution_matches"] for item in boundaries),
+        "method": "FFprobe metadata plus FFmpeg decode of opening and closing frame for every clip",
+        "clip_count": len(clip_records), "clips": clip_records,
+        "scene_boundaries": boundaries,
+        "temporal_smoothness_verified": False,
+        "note": "Boundary distance is descriptive only. This report verifies decodability and metadata, not cinematic smoothness or semantic continuity.",
+    }
+
+
 def audit_documentary_mp4(
     video_path: Path,
     subtitles: list[str],
