@@ -503,6 +503,85 @@ def list_youtube_analytics_snapshots(run_id: str, owner_username: str) -> list[d
     return snapshots
 
 
+
+def complete_owner_evidence_stage(
+    run_id: str,
+    owner_username: str,
+    stage_id: str,
+    evidence: str,
+) -> dict[str, Any] | None:
+    """Complete a post-render publishing/analytics/learning checkpoint from verified Owner-scoped evidence."""
+    allowed = {"publishing", "analytics_earnings", "learning"}
+    if stage_id not in allowed:
+        raise ValueError("Only publishing, analytics_earnings or learning evidence checkpoints are supported.")
+    if not owner_username or len(owner_username) > 120:
+        raise ValueError("Owner username is invalid.")
+    if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 12000:
+        raise ValueError("A bounded, non-empty evidence record is required.")
+    init_runtime_db()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        run = conn.execute(
+            "SELECT owner_username,status,cancel_requested,result_json FROM production_runs WHERE id=?",
+            (run_id,),
+        ).fetchone()
+        stage = conn.execute(
+            "SELECT sequence,status,approval FROM production_pipeline_stages WHERE run_id=? AND stage_id=?",
+            (run_id, stage_id),
+        ).fetchone()
+        if not run or run["owner_username"] != owner_username or not stage:
+            return None
+        if run["status"] != "completed" or run["cancel_requested"]:
+            raise PermissionError("Post-render evidence requires a completed, uncancelled Owner-scoped production run.")
+        if stage_id == "publishing" and stage["approval"] != "owner_required":
+            raise PermissionError("Publishing must remain an explicit Owner-gated stage.")
+        if stage_id != "publishing" and stage["approval"] == "owner_required":
+            raise PermissionError("Unexpected Owner-only approval policy for analytics evidence.")
+        earlier = conn.execute(
+            """SELECT stage_id,status FROM production_pipeline_stages
+               WHERE run_id=? AND sequence<? ORDER BY sequence""",
+            (run_id, stage["sequence"]),
+        ).fetchall()
+        incomplete = [item["stage_id"] for item in earlier if item["status"] not in {"completed", "skipped"}]
+        if incomplete:
+            raise ValueError("Earlier pipeline stages are incomplete: " + ", ".join(incomplete[:5]))
+        if stage["status"] == "completed":
+            return get_run(run_id, owner_username)
+        if stage["status"] not in {"pending", "awaiting_owner", "paused"}:
+            raise ValueError("Evidence checkpoint is not in a completable state.")
+        if stage_id == "publishing" and stage["status"] == "pending":
+            conn.execute(
+                "UPDATE production_pipeline_stages SET status='awaiting_owner',updated_at=? WHERE run_id=? AND stage_id=?",
+                (_now(), run_id, stage_id),
+            )
+            _event(conn, run_id, owner_username, "pending", "awaiting_owner",
+                   "pipeline_owner_gate", "Publishing completion follows a verified upload and authenticated Owner action.")
+        now = _now()
+        conn.execute(
+            """UPDATE production_pipeline_stages SET status='completed',evidence=?,issues_json='[]',
+               completed_at=?,updated_at=? WHERE run_id=? AND stage_id=?""",
+            (evidence.strip(), now, now, run_id, stage_id),
+        )
+        _event(conn, run_id, owner_username, stage["status"], "completed",
+               "owner_evidence_stage_completed",
+               f"stage={stage_id}; evidence_sha256={hashlib.sha256(evidence.encode('utf-8')).hexdigest()}")
+        result_payload = json.loads(run["result_json"] or "null")
+        if isinstance(result_payload, dict):
+            dispatch = result_payload.get("pipeline_dispatch")
+            if isinstance(dispatch, dict):
+                for key in ("completed_stage_ids", "skipped_stage_ids", "awaiting_owner_stage_ids"):
+                    dispatch[key] = [item for item in dispatch.get(key, []) if item != stage_id]
+                dispatch.setdefault("completed_stage_ids", []).append(stage_id)
+                dispatch["deferred_stage_ids"] = [
+                    item for item in dispatch.get("deferred_stage_ids", []) if item != stage_id
+                ]
+                conn.execute(
+                    "UPDATE production_runs SET result_json=?,updated_at=? WHERE id=? AND owner_username=?",
+                    (json.dumps(result_payload, ensure_ascii=False), now, run_id, owner_username),
+                )
+    return get_run(run_id, owner_username)
+
+
 def recover_stale_runs() -> int:
     """Fence expired workers and return their runs to a safe resumable/cancelled state."""
     init_runtime_db()
