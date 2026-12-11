@@ -46,7 +46,10 @@ def _has_excessive_json_nesting(payload, max_depth=64):
 def _load_api_workflow(env_name, required_placeholders=None):
     configured = os.getenv(env_name, "").strip()
     if not configured and env_name == "COMFYUI_IMAGE_WORKFLOW_PATH":
-        path = Path(__file__).resolve().parent.parent / "workflows" / "comfyui" / "sd15_image_api.json"
+        preset = os.getenv("COMFYUI_IMAGE_WORKFLOW_PRESET", "sd15").strip().lower()
+        if preset not in {"sd15", "sdxl"}:
+            return None, False, "COMFYUI_IMAGE_WORKFLOW_PRESET must be sd15 or sdxl."
+        path = Path(__file__).resolve().parent.parent / "workflows" / "comfyui" / f"{preset}_image_api.json"
         configured = str(path)
     elif not configured:
         return None, False, "API workflow file path is not configured."
@@ -117,6 +120,11 @@ def _engine_status(env_name):
         required += ("__SINTU_REFERENCE_IMAGE__",)
     using_bundled_image_workflow = env_name == "COMFYUI_IMAGE_WORKFLOW_PATH" and not os.getenv(env_name, "").strip()
     if using_bundled_image_workflow:
+        preset = os.getenv("COMFYUI_IMAGE_WORKFLOW_PRESET", "sd15").strip().lower()
+        if preset not in {"sd15", "sdxl"}:
+            return {"available": False, "server_reachable": False, "workflow_configured": False,
+                    "workflow_valid": False, "nodes_verified": False, "missing_nodes": [],
+                    "workflow_node_types": [], "reason": "COMFYUI_IMAGE_WORKFLOW_PRESET must be sd15 or sdxl."}
         required += ("__SINTU_NEGATIVE__", "__SINTU_SEED__", "__SINTU_CHECKPOINT__")
     workflow, configured, reason = _load_api_workflow(env_name, required)
     valid = bool(configured and workflow is not None)
