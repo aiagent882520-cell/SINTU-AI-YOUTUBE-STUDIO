@@ -852,3 +852,40 @@ def test_reference_placeholder_on_non_image_node_is_rejected(tmp_path, monkeypat
     assert loaded is None
     assert valid is False
     assert "LoadImage node" in reason
+
+
+def test_reference_conditioning_rejects_adapter_connected_only_to_non_model_sampler_path(tmp_path, monkeypatch):
+    workflow = tmp_path / "reference.json"
+    data = _reference_conditioned_workflow()
+    data["10"] = {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "base.safetensors"}}
+    data["11"] = {"class_type": "ConditioningCombine", "inputs": {
+        "conditioning_1": ["3", 0], "conditioning_2": ["6", 0],
+    }}
+    data["5"]["inputs"]["model"] = ["10", 0]
+    data["5"]["inputs"]["positive"] = ["11", 0]
+    workflow.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
+    loaded, valid, reason = comfyui_client._load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH",
+        ("__SINTU_PROMPT__", "__SINTU_REFERENCE_IMAGE__"),
+        require_reference_conditioning=True,
+    )
+    assert loaded is None
+    assert valid is False
+    assert "MODEL output socket 0" in reason
+
+
+def test_reference_conditioning_accepts_direct_model_socket_to_advanced_sampler(tmp_path, monkeypatch):
+    workflow = tmp_path / "reference.json"
+    data = _reference_conditioned_workflow()
+    data["5"]["class_type"] = "KSamplerAdvanced"
+    workflow.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
+    loaded, valid, reason = comfyui_client._load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH",
+        ("__SINTU_PROMPT__", "__SINTU_REFERENCE_IMAGE__"),
+        require_reference_conditioning=True,
+    )
+    assert valid is True
+    assert reason is None
+    assert loaded == data
