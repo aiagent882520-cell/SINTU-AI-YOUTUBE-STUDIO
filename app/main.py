@@ -6714,9 +6714,9 @@ def _produce_approved_run_media(
             } if research_record else None),
             "detail": "Local MP4 and SHA-256-verified production delivery ZIP generated. YouTube publishing still requires separate human approval.",
         }
-    except (ImageUnavailable, VoiceUnavailable, MusicUnavailable, RendererUnavailable, RuntimeError) as exc:
+    except (ImageUnavailable, VoiceUnavailable, MusicUnavailable, VideoUnavailable, RendererUnavailable, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
-    except (ImageGenerationFailed, VoiceGenerationFailed, MusicGenerationFailed, RenderFailed) as exc:
+    except (ImageGenerationFailed, VoiceGenerationFailed, MusicGenerationFailed, VideoGenerationFailed, RenderFailed) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     except OSError:
         raise HTTPException(status_code=503, detail="Local production delivery storage is unavailable; render/package checkpoint was paused.") from None
