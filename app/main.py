@@ -6367,6 +6367,7 @@ def _produce_approved_run_media(
             )
         generation_evidence = (
             f"Generated {len(created_images)} scene images; providers={json.dumps(created_image_providers, ensure_ascii=False)}; "
+            f"character_consistency={'reference_image_conditioned' if image_health.get('image_consistency_available') else 'prompt_anchor_only'}; "
             f"AI video clips={len(created_video_clips)}; clip providers={json.dumps(created_video_providers, ensure_ascii=False)}."
             if created_images else
             "Scene prompt set accepted for the selected procedural 2D format; native clip synthesis is performed by the animation renderer."
@@ -6677,6 +6678,13 @@ def _produce_approved_run_media(
                         "scene_video_clip_ids": list(created_video_clips),
                         "scene_video_providers": list(created_video_providers),
                         "ai_video_clip_mode": "image-to-video" if created_video_clips else "unavailable_or_not_selected",
+                        "character_consistency_mode": (
+                            "reference_image_conditioned" if image_health.get("image_consistency_available")
+                            else "shared_character_bible_prompt_only"
+                        ),
+                        "character_bible_sha256": hashlib.sha256(character_bible.encode("utf-8")).hexdigest() if character_bible else None,
+                        "visual_prompt_sha256": list(visual_prompt_hashes),
+                        "camera_direction_mode": "explicit_scene_instruction_or_deterministic_cinematic_sequence",
                         "research_evidence_sha256": research_record["sha256"] if research_record else None,
                         "research_evidence_status": "STRUCTURAL_TRACEABILITY_VALIDATED_NOT_FACT_VERIFIED" if research_record else None,
                     },
