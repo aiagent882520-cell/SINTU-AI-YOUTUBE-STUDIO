@@ -6226,7 +6226,10 @@ def _produce_approved_run_media(
     try:
         if is_documentary or not use_procedural_2d:
             report_progress("generation", "Scene image generation started.", scene_total=len(scene_prompts), scene_completed=0)
-            reference_conditioning = bool(image_health.get("image_consistency_available"))
+            reference_conditioning = bool(
+                image_health.get("comfyui_available")
+                and image_health.get("image_consistency_available")
+            )
             report_progress(
                 "generation",
                 "Character identity conditioning: " + ("reference-image workflow enabled." if reference_conditioning else "shared character-bible prompt only; reference-image workflow not configured."),
