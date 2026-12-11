@@ -1394,6 +1394,10 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             current_run = get_run(run_id, owner_username)
             return next((row["status"] for row in (current_run or {}).get("pipeline_stages", []) if row["stage_id"] == stage_id), None)
         def start_pipeline_stage(stage_id):
+            # Text specialists may draft these deliverables, but the pipeline stage
+            # stays pending until its independent media executor produces evidence.
+            if stage_id in _TEXT_ONLY_STAGE_IDS:
+                return
             current_status = stage_status(stage_id)
             if current_status in {"pending", "paused"}:
                 transition_pipeline_stage(
@@ -1401,7 +1405,9 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     worker_token=worker_token,
                 )
         def complete_pipeline_stage(stage_id, evidence=None):
-            if stage_status(stage_id) != "running":
+            # Never fail the whole creative run merely because a media executor
+            # is deferred; equally, never let a text handoff mark that stage complete.
+            if stage_id in _TEXT_ONLY_STAGE_IDS or stage_status(stage_id) != "running":
                 return
             current_run = get_run(run_id, owner_username) or {}
             current_steps = current_run.get("steps", [])
