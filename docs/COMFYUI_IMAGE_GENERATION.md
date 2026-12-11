@@ -197,3 +197,12 @@ still does not prove visual identity consistency.
 The production runtime now has a strict narration sub-executor that extracts only an explicitly headed `HINDI NARRATION`, `NARRATION SCRIPT`, or `VOICEOVER SCRIPT` section from an approved script. It enforces the existing 95% Devanagari threshold, invokes the local voice generator, and accepts only a saved, validated WAV whose reported engine is `Piper TTS`. An eSpeak fallback, remote/paid voice, missing file, symlink, or invalid WAV is rejected and any rejected local artifact is cleaned up.
 
 This is **narration-only evidence**, not completion of the full 21-stage audio department. Background music, sound effects, dialogue alignment, mixing/loudness QA, and a verified final audio mix remain separate requirements. The executor must not be used to mark the complete audio stage as done until those requirements have real executors and evidence.
+
+
+## Verified local audio assembly
+
+The Owner-approved production media route now extracts only the explicit `HINDI NARRATION` block from the approved script when narration is not manually supplied. It uses the strict local Piper executor and rejects eSpeak/remote fallback. Background music is deliberately generated through the free SINTU Procedural Composer regardless of optional paid-provider environment settings; it is original procedural synthesis, **not an AI music model**.
+
+Before video rendering, `app/audio_pipeline.py` creates an independent audio master from Piper narration, the procedural score, and original scene-triggered procedural sound effects. FFmpeg normalizes the mix to a -16 LUFS target / -1.5 dBTP ceiling and writes PCM 16-bit, 48 kHz, stereo WAV. FFprobe must verify the output codec, sample rate, channels and exact scene-timeline duration. Narration longer than the timeline is rejected rather than silently truncated. The final video renderer receives this verified mix as one audio master, avoiding duplicate music/SFX generation.
+
+The authenticated Owner media action can now complete the `audio` pipeline stage only after this mix has passed independent FFprobe checks. The MP4 render and delivery package remain separate stages. This is local narration + procedural score/SFX, not a trained AI music generator or a fully automated 21-stage audio department.
