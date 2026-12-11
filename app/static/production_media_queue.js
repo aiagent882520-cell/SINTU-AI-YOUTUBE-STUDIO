@@ -49,9 +49,17 @@
         const canCancel = ["queued","running"].includes(job.status);
         const issue = job.last_error ? '<p class="muted">Last error: '+esc(job.last_error)+'</p>' : "";
         const attempts = Number(job.attempts || 0) + "/" + Number(job.max_attempts || 0);
+        const progress = job.progress || {};
+        const sceneProgress = Number(progress.scene_completed || 0);
+        const sceneTotal = Number(progress.scene_total || 0);
+        const progressLine = progress.detail
+          ? '<p>'+esc(progress.phase || "Working")+': '+esc(progress.detail)+'</p>'
+            + (sceneTotal ? '<small>Scene images: '+esc(sceneProgress)+' / '+esc(sceneTotal)+'</small>' : '')
+          : '<p class="muted">Progress checkpoints abhi shuru nahi hue.</p>';
         return '<article class="local-draft"><b>'+esc(statusLabel(job.status))+'</b>'
           +'<p>Run: '+esc(job.run_id || "—")+'</p>'
-          +'<small>Attempts '+esc(attempts)+' · Updated '+esc(when(job.updated_at))+'</small>'
+          + progressLine
+          +'<small>Attempts '+esc(attempts)+' · Updated '+esc(when(progress.updated_at || job.updated_at))+'</small>'
           +issue
           +(job.cancel_requested ? '<p class="muted">Cancellation requested; worker cleanup pending.</p>' : "")
           +(canCancel ? '<div class="actions"><button class="secondary" type="button" data-cancel-media-job="'+esc(job.queue_id)+'">Cancel job</button></div>' : "")
