@@ -6172,7 +6172,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         }
     except (ImageUnavailable, VoiceUnavailable, MusicUnavailable, RendererUnavailable, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
-    except (ImageGenerationFailed, VoiceGenerationFailed, MusicGenerationFailed, RenderFailed) as exc:
+    except (ImageGenerationFailed, VoiceGenerationFailed, MusicGenerationFailed, RenderFailed, AudioMixFailed) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     except OSError:
         raise HTTPException(status_code=503, detail="Local production delivery storage is unavailable; render/package checkpoint was paused.") from None
