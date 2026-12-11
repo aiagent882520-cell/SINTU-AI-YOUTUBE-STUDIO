@@ -26,4 +26,5 @@ def test_feature_readiness_cli_strict_mode_reports_gaps_without_secrets():
     )
     # The repository may currently have gaps; strict mode must signal them.
     assert result.returncode in (0, 1)
-    assert "OPENAI_API_KEY" not in result.stdout
+    assert "sk-" not in result.stdout
+    assert "Bearer " not in result.stdout
