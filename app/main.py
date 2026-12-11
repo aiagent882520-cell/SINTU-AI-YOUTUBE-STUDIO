@@ -5813,6 +5813,65 @@ def _subtitle_lines_from_narration(narration: str, scene_count: int) -> list[str
     return result
 
 
+def _character_continuity_text(deliverables: dict) -> str:
+    """Return the approved character-bible text without inventing character traits."""
+    if not isinstance(deliverables, dict):
+        return ""
+    preferred = ("character bible", "character identity", "character continuity", "visual bible")
+    candidates = [
+        (str(key).lower(), value.strip())
+        for key, value in deliverables.items()
+        if isinstance(value, str) and value.strip()
+        and any(marker in str(key).lower() for marker in preferred)
+    ]
+    if not candidates:
+        return ""
+    candidates.sort(key=lambda item: next(
+        (index for index, marker in enumerate(preferred) if marker in item[0]),
+        len(preferred),
+    ))
+    # Bound prompt expansion; the complete source deliverable remains untouched.
+    return candidates[0][1][:1100]
+
+
+_CAMERA_MOVEMENTS = (
+    "wide establishing shot with a slow controlled dolly-in",
+    "medium shot with smooth lateral tracking",
+    "close-up with a gentle cinematic push-in",
+    "over-the-shoulder composition with a subtle arc move",
+    "low-angle tracking shot with restrained forward movement",
+    "high-angle reveal with a slow crane-down movement",
+    "profile composition with a smooth side-to-side track",
+    "wide environmental shot with a slow stable pan",
+)
+
+
+def _build_continuity_scene_prompts(scene_prompts: list[str], character_bible: str) -> list[str]:
+    """Apply one shared character identity anchor and per-scene camera grammar."""
+    result = []
+    for index, prompt in enumerate(scene_prompts):
+        source = prompt.strip()
+        # Respect an explicitly authored camera instruction; otherwise use a
+        # restrained, deterministic shot progression rather than random motion.
+        has_camera = bool(re.search(
+            r"\\b(camera|shot|dolly|tracking|pan(?:ning)?|tilt|crane|orbit|push[- ]?in|pull[- ]?out)\\b",
+            source, re.I,
+        ))
+        camera = "" if has_camera else _CAMERA_MOVEMENTS[index % len(_CAMERA_MOVEMENTS)]
+        identity = (
+            "CHARACTER CONTINUITY LOCK: " + character_bible.replace("\\n", " ").strip()
+            if character_bible else
+            "CHARACTER CONTINUITY: Keep any recurring subject's appearance, age presentation, face, hair, clothing, accessories and proportions identical to the established scene reference. Do not redesign recurring characters."
+        )
+        additions = [identity]
+        if camera:
+            additions.append("CINEMATIC CAMERA DIRECTION: " + camera + ". Keep movement smooth, motivated and physically coherent.")
+        suffix = " ".join(additions)
+        budget = max(1, 2990 - len(suffix))
+        result.append(source[:budget].rstrip() + " " + suffix)
+    return result
+
+
 def _scene_prompts_from_deliverables(deliverables: dict) -> list[str]:
     """Extract clean, numbered visual prompts from an approved storyboard deliverable."""
     if not isinstance(deliverables, dict):
@@ -6100,6 +6159,7 @@ def _produce_approved_run_media(
         raise HTTPException(status_code=409, detail=str(exc)) from None
     use_procedural_2d = uses_procedural_2d(run["format_id"])
     deliverables = run["result"].get("deliverables") or {}
+    character_bible = _character_continuity_text(deliverables)
     scene_prompts = [item.strip() for item in payload.scene_prompts]
     if not scene_prompts:
         scene_prompts = _scene_prompts_from_deliverables(deliverables)
@@ -6113,6 +6173,11 @@ def _produce_approved_run_media(
         raise HTTPException(status_code=400, detail=scene_count_error)
     if any(not item or len(item) > 3000 for item in scene_prompts):
         raise HTTPException(status_code=400, detail="Each scene prompt must contain 1 to 3000 characters.")
+    visual_scene_prompts = _build_continuity_scene_prompts(scene_prompts, character_bible)
+    visual_prompt_hashes = [
+        hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+        for prompt in visual_scene_prompts
+    ]
     narration = (payload.narration or "").strip()
     if not narration:
         narration = next((value for key, value in deliverables.items()
@@ -6162,12 +6227,14 @@ def _produce_approved_run_media(
     try:
         if is_documentary or not use_procedural_2d:
             report_progress("generation", "Scene image generation started.", scene_total=len(scene_prompts), scene_completed=0)
-            for scene_number, prompt in enumerate(scene_prompts, start=1):
+            for scene_number, prompt in enumerate(visual_scene_prompts, start=1):
                 cached = cached_scene_images[scene_number - 1] if scene_number <= len(cached_scene_images) else None
                 cached_id = cached.get("image_id") if isinstance(cached, dict) else None
                 cached_provider = cached.get("provider") if isinstance(cached, dict) else None
-                if (isinstance(cached_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_id)
-                        and (IMAGE_DIR / f"{cached_id}.jpg").is_file()
+                cached_prompt_hash = cached.get("prompt_sha256") if isinstance(cached, dict) else None
+                cached_image_path = IMAGE_DIR / f"{cached_id}.jpg" if isinstance(cached_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_id) else None
+                if (cached_image_path is not None and cached_image_path.is_file() and not cached_image_path.is_symlink()
+                        and cached_prompt_hash == visual_prompt_hashes[scene_number - 1]
                         and isinstance(cached_provider, str) and cached_provider.strip()):
                     image_id, provider = cached_id, cached_provider.strip()
                     reused_scene_images += 1
@@ -6189,8 +6256,11 @@ def _produce_approved_run_media(
                     scene_total=len(scene_prompts), scene_completed=scene_number,
                     scene_images_reused=reused_scene_images,
                     scene_images=[
-                        {"image_id": image_id_value, "provider": provider_value}
-                        for image_id_value, provider_value in zip(created_images, created_image_providers)
+                        {
+                            "image_id": image_id_value, "provider": provider_value,
+                            "prompt_sha256": visual_prompt_hashes[index],
+                        }
+                        for index, (image_id_value, provider_value) in enumerate(zip(created_images, created_image_providers))
                     ],
                 )
         else:
@@ -6211,16 +6281,20 @@ def _produce_approved_run_media(
             )
             clip_resolution = "1080p" if resolution in {"1080x1920", "1920x1080"} else "720p"
             clip_aspect = "9:16" if resolution in {"720x1280", "1080x1920"} else "16:9"
-            for scene_number, (prompt, image_id) in enumerate(zip(scene_prompts, created_images), start=1):
+            for scene_number, (prompt, image_id) in enumerate(zip(visual_scene_prompts, created_images), start=1):
                 cached_clip = cached_scene_video_clips[scene_number - 1] if scene_number <= len(cached_scene_video_clips) else None
                 cached_video_id = cached_clip.get("video_id") if isinstance(cached_clip, dict) else None
                 cached_video_provider = cached_clip.get("provider") if isinstance(cached_clip, dict) else None
                 cached_video_sha = cached_clip.get("sha256") if isinstance(cached_clip, dict) else None
                 cached_video_size = cached_clip.get("size_bytes") if isinstance(cached_clip, dict) else None
+                cached_video_prompt_hash = cached_clip.get("prompt_sha256") if isinstance(cached_clip, dict) else None
+                cached_video_reference_id = cached_clip.get("reference_image_id") if isinstance(cached_clip, dict) else None
                 clip_path = AI_VIDEO_DIR / f"{cached_video_id}.mp4" if isinstance(cached_video_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_video_id) else None
                 cached_video_valid = False
                 if (clip_path is not None and clip_path.is_file() and not clip_path.is_symlink()
                         and cached_video_provider == "ComfyUI (local)"
+                        and cached_video_prompt_hash == visual_prompt_hashes[scene_number - 1]
+                        and cached_video_reference_id == image_id
                         and isinstance(cached_video_sha, str) and re.fullmatch(r"[a-f0-9]{64}", cached_video_sha)
                         and isinstance(cached_video_size, int) and not isinstance(cached_video_size, bool)):
                     try:
