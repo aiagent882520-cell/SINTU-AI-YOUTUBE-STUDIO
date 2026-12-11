@@ -6254,6 +6254,7 @@ def _produce_approved_run_media(
                     aspect = "portrait" if height > width else ("square" if height == width else "landscape")
                     image_result = generate_image(
                         prompt, "scene", aspect, reference_image_id=character_reference_id,
+                        _status=image_health,
                     )
                     image_id = image_result["image_id"]
                     provider = str(image_result.get("provider", "")).strip()
