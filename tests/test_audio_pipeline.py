@@ -87,7 +87,7 @@ def test_audio_mix_rejects_non_48khz_output_and_cleans_it(tmp_path, monkeypatch)
     with pytest.raises(audio_pipeline.AudioMixFailed, match="48 kHz"):
         audio_pipeline.mix_local_production_audio(
             voice, music, ["युद्ध का दृश्य", "रहस्यमयी जंगल", "नदी में बारिश"],
-            2, tmp_path / "final.wav",
+            2, tmp_path / "final.wav", voice_provider="Piper TTS",
         )
     assert not (tmp_path / "final.wav").exists()
 
