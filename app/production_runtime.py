@@ -1165,7 +1165,9 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
         )
         for stage in role_routing["stages"]:
             stage_id = stage["stage_id"]
-            if (stage_order.get(stage_id, 99) > 15 or stage["roles"]
+            # Only pre-approval planning stages with no assigned specialist may be skipped.
+            # Post-approval media stages remain pending until their real local executor runs.
+            if (stage_order.get(stage_id, 99) > stage_order.get("quality", 15) or stage["roles"]
                     or (stage_id == "quality" and REVIEWERS)
                     or (stage_id == "research" and research_record)):
                 continue
