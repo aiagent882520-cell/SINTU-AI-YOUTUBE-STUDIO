@@ -24,12 +24,15 @@ class AudioMixFailed(Exception):
 def _probe_audio(path: Path, ffprobe: str) -> dict:
     if path.is_symlink() or not path.is_file() or path.stat().st_size < 44:
         raise AudioMixFailed("Audio input is missing, empty, or not a safe regular file.")
-    result = render_process.run_render_process(
-        [ffprobe, "-v", "error", "-show_entries",
-         "format=duration:stream=codec_type,codec_name,sample_rate,channels",
-         "-of", "json", str(path)],
-        capture_output=True, text=True, timeout=30, check=False,
-    )
+    try:
+        result = render_process.run_render_process(
+            [ffprobe, "-v", "error", "-show_entries",
+             "format=duration:stream=codec_type,codec_name,sample_rate,channels",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise AudioMixFailed("FFprobe audio inspection failed or timed out.") from None
     if result.returncode != 0:
         raise AudioMixFailed("FFprobe could not decode an audio input.")
     try:
@@ -134,12 +137,15 @@ def mix_local_production_audio(
                 or int(mixed_info.get("channels", 0)) != 2
                 or abs(mixed_info["duration_seconds"] - duration) > 0.25):
             raise AudioMixFailed("Final mix failed PCM/48 kHz/stereo/duration verification.")
-        loudness = render_process.run_render_process(
-            [ffmpeg, "-hide_banner", "-nostats", "-i", str(output_path),
-             "-af", "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",
-             "-f", "null", "-"],
-            capture_output=True, text=True, timeout=max(90, duration * 8), check=False,
-        )
+        try:
+            loudness = render_process.run_render_process(
+                [ffmpeg, "-hide_banner", "-nostats", "-i", str(output_path),
+                 "-af", "loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json",
+                 "-f", "null", "-"],
+                capture_output=True, text=True, timeout=max(90, duration * 8), check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise AudioMixFailed("Independent EBU R128 loudness/true-peak analysis timed out.") from None
         if loudness.returncode != 0:
             raise AudioMixFailed("Independent EBU R128 loudness/true-peak analysis failed.")
         report_text = loudness.stderr or ""
