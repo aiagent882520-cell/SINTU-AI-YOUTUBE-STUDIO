@@ -951,6 +951,7 @@ def test_runtime_dispatches_existing_roles_in_stage_order_and_persists_checkpoin
     assert "render" in result["result"]["pipeline_dispatch"]["deferred_stage_ids"]
     assert isinstance(result["result"]["pipeline_dispatch"]["deferred_worker_roles"], list)
     assert set(result["result"]["pipeline_dispatch"]["deferred_stage_ids"]) == {
+        "audio", "editing", "localization", "branding",
         "render", "package", "publishing", "analytics_earnings", "learning"
     }
 
