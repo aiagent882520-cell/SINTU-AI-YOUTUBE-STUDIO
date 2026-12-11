@@ -138,11 +138,13 @@ def test_documentary_factory_api_renders_real_animated_mp4_with_audio_and_subtit
     })
     monkeypatch.setattr(main, "_approve_owner_review_for_media", lambda *_args: None)
     monkeypatch.setattr(main, "voice_status", lambda: {"local_available": True, "local_engine": "Piper TTS"})
-    monkeypatch.setattr(main, "generate_voiceover", lambda _text: {
-        "audio_id": voice_id, "filename": "voice.wav", "provider": "Local TTS", "voice": "Piper TTS",
+    monkeypatch.setattr(main, "_execute_local_hindi_narration", lambda _text, voice="male": {
+        "audio_id": voice_id, "filename": "voice.wav", "provider": "Piper TTS",
+        "voice": "Piper TTS", "voice_name": "Pratham", "speaker": voice,
     })
-    monkeypatch.setattr(main, "generate_music", lambda *_args: {
-        "music_id": music_id, "provider": "Local procedural test music",
+    from app import music_generator
+    monkeypatch.setattr(music_generator, "_generate_procedural", lambda *_args: {
+        "music_id": music_id, "provider": "SINTU Procedural Composer",
     })
     monkeypatch.setattr(main, "transition_owner_media_stage", lambda *_args, **_kwargs: None)
 
@@ -216,10 +218,10 @@ def test_documentary_factory_api_renders_real_animated_mp4_with_audio_and_subtit
     assert all(scene["motion_verified"] for scene in animation["scenes"])
     assert result["render"]["subtitles_burned_in"] is True
     assert result["render"]["brand_watermark"] == "SINTU AI YOUTUBE STUDIO"
-    assert result["render"]["sound_effects"] is True
-    assert result["render"]["sound_effect_cue_count"] >= 1
-    assert "sound-effects" in result["render"]["audio"]
-    assert "voiceover" in result["render"]["audio"]
+    assert result["render"]["sound_effects"] is False
+    assert result["render"]["audio_mix"]["sound_effect_cue_count"] >= 1
+    assert "SFX" in result["render"]["audio"]
+    assert "narration" in result["render"]["audio"]
     assert "music" in result["render"]["audio"]
     assert result["render"]["quality_report"]["verified"] is True
     documentary_qa = result["render"]["documentary_qa"]
