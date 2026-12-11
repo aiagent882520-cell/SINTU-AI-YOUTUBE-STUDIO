@@ -5849,6 +5849,13 @@ def produce_approved_run_media(
         raise HTTPException(status_code=404, detail="Production run not found.")
     if run.get("status") != "completed" or not isinstance(run.get("result"), dict):
         raise HTTPException(status_code=409, detail="Production package must pass all builder/checker/reviewer gates first.")
+    stage_statuses = {
+        stage.get("stage_id"): stage.get("status")
+        for stage in run.get("pipeline_stages", [])
+        if isinstance(stage, dict)
+    }
+    if stage_statuses.get("render") == "completed" or stage_statuses.get("package") == "completed":
+        raise HTTPException(status_code=409, detail="This production run already has a completed render/package. Start a new run for a new media build.")
     # The AI Owner Agent recommendation cannot approve the human Owner gate.
     research_record = None
     if run.get("format_id") in DOCUMENTARY_FORMAT_IDS:
