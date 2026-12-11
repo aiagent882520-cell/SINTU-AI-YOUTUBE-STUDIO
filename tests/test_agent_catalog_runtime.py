@@ -48,7 +48,7 @@ def test_catalog_contains_every_unique_core_and_specialist_role_with_distinct_ch
     assert all(item["execution_mode"] == "invoked_on_demand_through_local_model_gateway" for item in list_agents())
 
 
-def test_full_catalog_run_executes_each_worker_checker_and_final_review(tmp_path, monkeypatch):
+def test_full_catalog_run_pauses_at_first_unimplemented_media_executor(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime, "DB_PATH", tmp_path / "catalog.sqlite3")
     monkeypatch.setattr(runtime, "_execute_ai_storyboard_images", fake_storyboard_image_executor)
     calls = []
@@ -86,17 +86,19 @@ def test_full_catalog_run_executes_each_worker_checker_and_final_review(tmp_path
 
     assert result["status"] == "paused", result.get("error")
     assert "Earlier pipeline stages are incomplete: audio" in result["error"]
-    assert len([step for step in result["steps"] if step["step_type"] == "builder"]) == len(CATALOG_WORKER_ROLES)
-    assert len([step for step in result["steps"] if step["step_type"] == "checker"]) == len(CATALOG_WORKER_ROLES)
-    assert len([step for step in result["steps"] if step["step_type"] == "reviewer"]) == 5
-    assert len(result["result"]["deliverables"]) == len(CATALOG_WORKER_ROLES) - len(runtime.SENIOR_MANAGER_NAMES)
+    builders = [step for step in result["steps"] if step["step_type"] == "builder"]
+    checkers = [step for step in result["steps"] if step["step_type"] == "checker"]
+    assert 0 < len(builders) < len(CATALOG_WORKER_ROLES)
+    assert len(builders) == len(checkers)
+    assert not [step for step in result["steps"] if step["step_type"] == "reviewer"]
+    assert len(result["result"]["deliverables"]) + len(result["result"]["management_reports"]) == len(builders)
+    assert result["result"]["reviewer_reports"] == {}
     assert result["result"]["video_rendered"] is False
     assert result["result"]["published"] is False
-    assert set(result["result"]["management_reports"]) == set(runtime.SENIOR_MANAGER_NAMES)
-    assert len(calls) == len(CATALOG_WORKER_ROLES) * 2 + len(runtime.REVIEWERS)
+    assert len(calls) == len(builders) * 2
     handoffs = [event for event in runtime.list_run_events(run["id"], "test-owner")
                 if event["event_type"] == "agent_handoff_approved"]
-    assert len(handoffs) == len(CATALOG_WORKER_ROLES)
+    assert len(handoffs) == len(builders)
 
 
 def test_full_catalog_run_pauses_on_first_failed_independent_checker(tmp_path, monkeypatch):
