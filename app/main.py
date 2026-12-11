@@ -6247,6 +6247,7 @@ def _produce_approved_run_media(
                     sound_effects_enabled=payload.sound_effects_enabled,
                     sound_effects_volume=payload.sound_effects_volume,
                     resolution=resolution, fps=payload.fps, quality=payload.quality,
+                    progress_callback=report_render_progress,
                 )
             rendered["animation_mode"] = "scene-aware 2D documentary animation"
             rendered["animation_provider"] = animation_report["engine"]
