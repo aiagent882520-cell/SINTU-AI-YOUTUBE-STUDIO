@@ -349,7 +349,7 @@ def list_items(owner: str, *, project_id_prefix: str | None = None, limit: int =
     if project_id_prefix is not None:
         if not project_id_prefix or len(project_id_prefix) > 200:
             raise ValueError("project_id_prefix is invalid")
-        sql += " AND project_id LIKE ? ESCAPE '\\\\'"
+        sql += " AND project_id LIKE ? ESCAPE '\\'"
         args.append(project_id_prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
     sql += " ORDER BY created_at DESC,id DESC LIMIT ?"
     args.append(int(limit))
