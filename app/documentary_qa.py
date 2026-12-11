@@ -388,6 +388,94 @@ def audit_ai_clip_boundaries(
     }
 
 
+def audit_rendered_transition_boundaries(
+    rendered_video_path: Path,
+    clip_durations: list[float],
+    transitions: list[str],
+    *,
+    expected_fps: int = 30,
+) -> dict:
+    """Decode final-render frames immediately before and after each scene join."""
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    path = Path(rendered_video_path)
+    if not ffmpeg or not ffprobe:
+        raise RuntimeError("Rendered transition QA requires FFmpeg and FFprobe.")
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("Rendered MP4 is missing or unsafe.")
+    if not clip_durations or len(clip_durations) > 25 or len(transitions) != len(clip_durations):
+        raise ValueError("Rendered transition QA requires matching clip durations and transitions.")
+    if any(not isinstance(value, (int, float)) or not 0 < value <= 600 for value in clip_durations):
+        raise ValueError("Clip duration evidence is invalid.")
+    if any(value not in {"cut", "fade"} for value in transitions):
+        raise ValueError("Transition evidence contains an unsupported value.")
+    probe = subprocess.run(
+        [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=width,height",
+         "-select_streams", "v:0", "-of", "json", str(path)],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    if probe.returncode:
+        raise RuntimeError("Final MP4 transition metadata could not be decoded.")
+    try:
+        metadata = json.loads(probe.stdout)
+        duration = float(metadata["format"]["duration"])
+        stream = metadata["streams"][0]
+        width, height = int(stream["width"]), int(stream["height"])
+    except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError):
+        raise RuntimeError("Final MP4 transition metadata is invalid.") from None
+    expected_duration = sum(float(value) for value in clip_durations)
+    if abs(duration - expected_duration) > max(1.0, expected_duration * 0.03):
+        raise RuntimeError("Final MP4 duration does not match the scene clip timeline.")
+    boundaries = []
+    with tempfile.TemporaryDirectory(prefix="sintu-rendered-boundary-") as temp:
+        work = Path(temp)
+        timestamp = 0.0
+        for index, (clip_duration, transition) in enumerate(zip(clip_durations[:-1], transitions[:-1]), start=1):
+            timestamp += float(clip_duration)
+            delta = min(0.10, float(clip_duration) / 4, float(clip_durations[index]) / 4)
+            samples = []
+            for label, at in (("before", timestamp - delta), ("after", timestamp + delta)):
+                frame_path = work / f"join-{index:02d}-{label}.png"
+                decoded = subprocess.run(
+                    [ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", f"{at:.4f}",
+                     "-i", str(path), "-frames:v", "1", "-y", str(frame_path)],
+                    capture_output=True, timeout=30, check=False,
+                )
+                if decoded.returncode or not frame_path.is_file() or frame_path.stat().st_size == 0:
+                    raise RuntimeError(f"Final MP4 scene join {index} {label} frame could not be decoded.")
+                with Image.open(frame_path) as opened:
+                    opened.load()
+                    frame = opened.convert("RGB")
+                    if frame.size != (width, height):
+                        raise RuntimeError(f"Final MP4 scene join {index} frame dimensions changed.")
+                    gray = frame.resize((9, 8)).convert("L")
+                    pixels = list(gray.getdata())
+                    dhash = 0
+                    for y in range(8):
+                        for x in range(8):
+                            dhash = (dhash << 1) | int(pixels[y * 9 + x] > pixels[y * 9 + x + 1])
+                    samples.append({"position": label, "timestamp_seconds": round(at, 3),
+                                    "dhash": dhash, "decoded": True})
+            boundaries.append({
+                "from_scene": index, "to_scene": index + 1,
+                "transition_requested": transition,
+                "before_frame": samples[0], "after_frame": samples[1],
+                "perceptual_change_distance": (samples[0]["dhash"] ^ samples[1]["dhash"]).bit_count(),
+                "frame_decode_verified": True,
+                "visual_smoothness": "not_measured",
+            })
+    return {
+        "passed": len(boundaries) == max(0, len(clip_durations) - 1),
+        "method": "FFprobe final timeline validation plus FFmpeg frame decoding on both sides of every scene join",
+        "rendered_video": path.name, "duration_seconds": round(duration, 3),
+        "expected_scene_duration_seconds": round(expected_duration, 3),
+        "resolution": f"{width}x{height}", "fps_target": expected_fps,
+        "scene_boundaries": boundaries,
+        "temporal_smoothness_verified": False,
+        "note": "This verifies final-render join frame decodability and timeline alignment; it does not score cinematic smoothness.",
+    }
+
+
 def audit_documentary_mp4(
     video_path: Path,
     subtitles: list[str],
