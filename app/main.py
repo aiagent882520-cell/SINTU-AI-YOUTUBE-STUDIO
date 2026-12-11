@@ -1148,7 +1148,11 @@ def admin_integrations():
     image_state = (
         "ready_local_ai" if image.get("ai_available")
         else "licensed_photo_source_only" if "Wikimedia" in str(image.get("local_engine") or "")
-        else "procedural_fallback_only"
+        else "needs_local_workflow"
+    )
+    image_fallback_state = (
+        "procedural_fallback_only" if image.get("local_available") and not image.get("ai_available")
+        else None
     )
     video_state = (
         "ready_local_text_and_image_to_video" if video["local_available"] and video.get("local_image_to_video_available")
@@ -1178,6 +1182,7 @@ def admin_integrations():
         "video_rendering": {"status": "ready" if ffmpeg else "needs_ffmpeg", "engine": "FFmpeg", "ffmpeg_available": ffmpeg},
         "image_generation": {
             "status": image_state,
+            "fallback_status": image_fallback_state,
             "local_available": image["local_available"],
             "ai_available": image.get("ai_available", False),
             "reference_conditioned_character_consistency_available": image.get("image_consistency_available", False),
@@ -6961,9 +6966,7 @@ def _produce_approved_run_media(
                     format_id=run["format_id"],
                     topic=run.get("topic", ""),
                     output_path=render_output_path,
-                    asset_paths=[*image_paths,
-                                 *([AI_VIDEO_DIR / f"{video_id}.mp4" for video_id in created_video_clips]),
-                                 audio_path, music_matches[0], thumbnail_path,
+                    asset_paths=[*image_paths, *([AI_VIDEO_DIR / f"{video_id}.mp4" for video_id in created_video_clips]), audio_path, music_matches[0], thumbnail_path,
                                  *([Path(documentary_qa_report["report_path"])] if documentary_qa_report else []),
                                  *([scene_continuity_report_file] if scene_continuity_report_file else []),
                                  *([clip_boundary_report_file] if clip_boundary_report_file else []),
@@ -7203,6 +7206,7 @@ def download_production_delivery_package(run_id: str, request: Request):
     """Download only the authenticated Owner's verified local production ZIP."""
     if not re.fullmatch(r"[a-f0-9]{32}", run_id):
         raise HTTPException(status_code=400, detail="Invalid production run ID.")
+    owner = _production_project_owner(request)
     run = get_production_run(run_id, owner)
     if not run or not isinstance(run.get("result"), dict):
         raise HTTPException(status_code=404, detail="Production run not found.")
