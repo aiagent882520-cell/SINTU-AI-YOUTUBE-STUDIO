@@ -6268,6 +6268,7 @@ def _produce_approved_run_media(
     audio_id = music_id = None
     render_output_path = render_manifest_file = delivery_package_file = thumbnail_path = None
     documentary_qa_file = None
+    documentary_qa_report = None
     scene_continuity_report_file = None
     scene_continuity_report = None
     clip_boundary_report_file = None
@@ -6868,6 +6869,8 @@ def _produce_approved_run_media(
                 "schema_version": 1,
                 "run_id": run_id,
                 "verified": True,
+                "verified_checks": ["audio_video_stream_sync", "full_audio_decode", "subtitle_scene_timing"],
+                "not_measured": ["phoneme_level_lip_sync", "final_mp4_subtitle_ocr_visibility", "cinematic_smoothness"],
                 "audio_video_sync": av_sync_report,
                 "subtitle_timeline": subtitle_timeline_report,
                 "subtitle_burn_requested": bool(subtitle_lines),
@@ -6909,7 +6912,6 @@ def _produce_approved_run_media(
                 subtitle_cue_count=(subtitle_timeline_report or {}).get("cue_count", 0),
                 subtitle_hindi_ratio=(subtitle_timeline_report or {}).get("total_devanagari_letter_ratio"),
             )
-            documentary_qa_report = None
             if use_procedural_2d and subtitle_lines:
                 # Independently re-open the final MP4 and inspect actual burned Hindi
                 # glyph pixels; renderer metadata or character counts are not enough.
