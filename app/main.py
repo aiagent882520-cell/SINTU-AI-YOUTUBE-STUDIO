@@ -6143,7 +6143,7 @@ def _produce_approved_run_media(
     except (ValueError, PermissionError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     created_images, created_image_providers = [], []
-    created_video_clips, created_video_providers = [], []
+    created_video_clips, created_video_providers, created_video_checkpoints = [], [], []
     reused_scene_images = reused_video_clips = 0
     cached_scene_images = progress_state.get("scene_images")
     if not isinstance(cached_scene_images, list):
@@ -6254,18 +6254,15 @@ def _produce_approved_run_media(
                     cached_video_size = clip_path.stat().st_size
                 created_video_clips.append(video_id)
                 created_video_providers.append(video_provider)
+                created_video_checkpoints.append({
+                    "video_id": video_id, "provider": video_provider,
+                    "sha256": cached_video_sha, "size_bytes": cached_video_size,
+                })
                 report_progress(
                     "generation", f"Scene {scene_number}/{len(scene_prompts)} AI motion clip ready.",
                     video_scene_total=len(scene_prompts), video_scene_completed=scene_number,
                     video_clips_reused=reused_video_clips,
-                    scene_video_clips=[
-                        {
-                            "video_id": clip_id, "provider": provider,
-                            "sha256": _sha256_file(AI_VIDEO_DIR / f"{clip_id}.mp4"),
-                            "size_bytes": (AI_VIDEO_DIR / f"{clip_id}.mp4").stat().st_size,
-                        }
-                        for clip_id, provider in zip(created_video_clips, created_video_providers)
-                    ],
+                    scene_video_clips=list(created_video_checkpoints),
                 )
         elif created_images:
             reason = (video_capability.get("local_image_to_video_diagnostics") or {}).get("reason")
