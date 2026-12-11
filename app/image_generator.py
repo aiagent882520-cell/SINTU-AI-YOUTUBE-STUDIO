@@ -61,6 +61,48 @@ def _save_generated_image(raw: bytes):
     return image_id, image, output
 
 
+
+def save_reference_image(raw: bytes) -> dict:
+    """Validate and store a user-supplied PNG/JPEG/WebP as a local reference asset."""
+    if not isinstance(raw, (bytes, bytearray)) or not raw or len(raw) > MAX_IMAGE_BYTES:
+        raise ImageGenerationFailed("Reference image must be non-empty and no larger than 15 MiB.")
+    try:
+        with Image.open(BytesIO(raw)) as source:
+            if source.format not in {"PNG", "JPEG", "WEBP"}:
+                raise ImageGenerationFailed("Reference image must be PNG, JPEG or WebP.")
+            width, height = source.size
+            if (width < 64 or height < 64 or width > 4096 or height > 4096
+                    or width * height > 16_777_216):
+                raise ImageGenerationFailed("Reference image dimensions are outside the safe limits.")
+            source.verify()
+    except ImageGenerationFailed:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        raise ImageGenerationFailed("Reference image is invalid or unsafe.") from None
+    image_id, image, output = _save_generated_image(bytes(raw))
+    metadata = {
+        "image_id": image_id,
+        "provider": "User-supplied local reference image",
+        "source_type": "user_upload",
+        "kind": "reference",
+        "width": image.width,
+        "height": image.height,
+        "format": "JPEG",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "reference_conditioning": "stored_only_not_yet_conditioned",
+        "notice": "Uploaded reference asset. Identity preservation requires a compatible connected ComfyUI conditioning workflow and visual QA.",
+    }
+    try:
+        _write_image_sidecar(output, metadata)
+    except (OSError, TypeError, ValueError):
+        output.unlink(missing_ok=True)
+        raise ImageGenerationFailed("Reference image provenance could not be stored safely.") from None
+    return {"image_id": image_id, "url": f"/api/images/{image_id}",
+            "width": image.width, "height": image.height, "format": "JPEG",
+            "size_bytes": output.stat().st_size, "provider": metadata["provider"],
+            "reference_conditioning": metadata["reference_conditioning"],
+            "notice": metadata["notice"]}
+
 def _write_image_sidecar(output: Path, metadata: dict) -> Path:
     """Atomically persist image provenance so a saved asset is never silently orphaned."""
     destination = output.with_suffix(".source.json")
