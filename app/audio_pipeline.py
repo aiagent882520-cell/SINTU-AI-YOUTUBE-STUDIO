@@ -17,7 +17,7 @@ class AudioMixUnavailable(RuntimeError):
     """A required local media tool is unavailable."""
 
 
-class AudioMixFailed(RuntimeError):
+class AudioMixFailed(Exception):
     """Audio assembly or its independent verification failed."""
 
 
