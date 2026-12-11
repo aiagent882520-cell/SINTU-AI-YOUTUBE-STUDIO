@@ -6227,6 +6227,7 @@ def _produce_approved_run_media(
                         style="documentary" if is_documentary else "cinematic",
                         reference_image_id=image_id,
                         duration_seconds=payload.seconds_per_scene,
+                        _status=video_capability,
                     )
                     video_id = clip_result.get("video_id")
                     video_provider = str(clip_result.get("provider") or "").strip()
