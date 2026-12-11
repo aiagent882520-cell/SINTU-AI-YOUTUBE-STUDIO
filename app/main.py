@@ -6270,6 +6270,8 @@ def _produce_approved_run_media(
     documentary_qa_file = None
     scene_continuity_report_file = None
     scene_continuity_report = None
+    clip_boundary_report_file = None
+    clip_boundary_report = None
     package_verified = False
     render_verified = False
     audio_checkpointed = False
@@ -6759,6 +6761,39 @@ def _produce_approved_run_media(
                     resolution=resolution, fps=payload.fps, quality=payload.quality,
                     progress_callback=report_render_progress,
                 )
+                from .documentary_qa import audit_ai_clip_boundaries
+                try:
+                    clip_boundary_report = audit_ai_clip_boundaries(
+                        clip_paths,
+                        payload.scene_transitions or ["fade"] * len(clip_paths),
+                        expected_fps=payload.fps,
+                    )
+                except Exception as exc:
+                    raise RenderFailed(f"AI clip boundary QA failed: {exc}") from exc
+                if clip_boundary_report.get("passed") is not True:
+                    raise RenderFailed("AI clip boundary QA found invalid frame metadata or scene resolution mismatch.")
+                report_dir = DATA_DIR / "production_manifests"
+                report_dir.mkdir(parents=True, exist_ok=True)
+                clip_boundary_report_file = report_dir / f"{run_id}-clip-boundaries.json"
+                if (report_dir.is_symlink()
+                        or not report_dir.resolve().is_relative_to(DATA_DIR.resolve())
+                        or clip_boundary_report_file.is_symlink()):
+                    raise RenderFailed("AI clip boundary QA report path is unsafe.")
+                temporary_report = report_dir / ("." + run_id + "-clip-boundaries-" + secrets.token_hex(6) + ".tmp")
+                try:
+                    temporary_report.write_text(
+                        json.dumps(clip_boundary_report, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                    os.replace(temporary_report, clip_boundary_report_file)
+                finally:
+                    temporary_report.unlink(missing_ok=True)
+                report_progress(
+                    "quality", "AI clip opening/closing frames decoded; scene boundary metadata verified.",
+                    scene_continuity_mode="decoded_clip_boundary_audit",
+                    scene_continuity_warnings={"boundaries": len(clip_boundary_report.get("scene_boundaries", []))},
+                )
+                rendered["clip_boundary_qa"] = clip_boundary_report
                 rendered["animation_mode"] = "AI image-to-video scene clips"
                 rendered["animation_provider"] = "ComfyUI (local)"
                 rendered["scene_video_clips"] = [
@@ -6786,6 +6821,9 @@ def _produce_approved_run_media(
             if scene_continuity_report is not None:
                 rendered["scene_continuity_qa"] = scene_continuity_report
                 quality_report["scene_continuity_qa"] = scene_continuity_report
+            if clip_boundary_report is not None:
+                rendered["clip_boundary_qa"] = clip_boundary_report
+                quality_report["clip_boundary_qa"] = clip_boundary_report
             documentary_qa_report = None
             if use_procedural_2d and subtitle_lines:
                 # Independently re-open the final MP4 and inspect actual burned Hindi
@@ -6820,7 +6858,8 @@ def _produce_approved_run_media(
                                  *([AI_VIDEO_DIR / f"{video_id}.mp4" for video_id in created_video_clips]),
                                  audio_path, music_matches[0], thumbnail_path,
                                  *([Path(documentary_qa_report["report_path"])] if documentary_qa_report else []),
-                                 *([scene_continuity_report_file] if scene_continuity_report_file else [])],
+                                 *([scene_continuity_report_file] if scene_continuity_report_file else []),
+                                 *([clip_boundary_report_file] if clip_boundary_report_file else [])],
                     settings={
                         "resolution": resolution,
                         "fps": payload.fps,
@@ -6838,6 +6877,7 @@ def _produce_approved_run_media(
                             else "Not applied in still-image storyboard mode; per-scene transitions require AI video clips."
                         ),
                         "scene_continuity_qa": scene_continuity_report,
+                        "clip_boundary_qa": clip_boundary_report,
                         "ai_video_clip_mode": "image-to-video" if created_video_clips else "unavailable_or_not_selected",
                         "character_consistency_mode": (
                             "reference_image_conditioned" if image_health.get("image_consistency_available")
