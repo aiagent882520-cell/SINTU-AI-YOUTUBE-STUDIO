@@ -6140,6 +6140,8 @@ def _produce_approved_run_media(
     documentary_qa_file = None
     package_verified = False
     render_verified = False
+    audio_checkpointed = False
+    music_checkpointed = False
     try:
         if is_documentary or not use_procedural_2d:
             report_progress("generation", "Scene image generation started.", scene_total=len(scene_prompts), scene_completed=0)
@@ -6203,6 +6205,7 @@ def _produce_approved_run_media(
                         "audio_id": cached_id, "filename": cached_name,
                         "provider": str(cached_audio.get("provider") or "cached local voice"),
                     }
+                    audio_checkpointed = True
         if voice_result is None:
             voice_result = generate_voiceover(narration)
             audio_id = voice_result["audio_id"]
@@ -6215,6 +6218,7 @@ def _produce_approved_run_media(
                 audio_asset={"audio_id": audio_id, "filename": audio_name,
                              "provider": str(voice_result.get("provider") or "local")},
             )
+            audio_checkpointed = True
         audio_id = voice_result["audio_id"]
         cached_music = progress_state.get("music_asset")
         music_result = None
@@ -6231,6 +6235,7 @@ def _produce_approved_run_media(
                     music_matches = [candidate]
                     music_result = {"music_id": cached_id,
                                     "provider": str(cached_music.get("provider") or "cached local music")}
+                    music_checkpointed = True
         if music_result is None:
             music_result = generate_music(
                 "Original instrumental background score; no vocals; cinematic documentary ambience",
@@ -6247,6 +6252,7 @@ def _produce_approved_run_media(
                 music_asset={"music_id": music_id, "filename": music_matches[0].name,
                              "provider": str(music_result.get("provider") or "local")},
             )
+            music_checkpointed = True
         image_paths = [IMAGE_DIR / f"{image_id}.jpg" for image_id in created_images]
         audio_path = AUDIO_DIR / voice_result["filename"]
         if (not use_procedural_2d and not all(path.is_file() for path in image_paths)) or not audio_path.is_file() or not music_matches:
@@ -6524,10 +6530,10 @@ def _produce_approved_run_media(
                 if not progress_callback or not created_images:
                     for image_id in created_images:
                         (IMAGE_DIR / f"{image_id}.jpg").unlink(missing_ok=True)
-                if audio_id:
+                if audio_id and not audio_checkpointed:
                     for suffix in (".wav", ".mp3"):
                         (AUDIO_DIR / f"{audio_id}{suffix}").unlink(missing_ok=True)
-                if music_id:
+                if music_id and not music_checkpointed:
                     for path in MUSIC_DIR.glob(music_id + ".*"):
                         if not path.is_symlink():
                             path.unlink(missing_ok=True)
