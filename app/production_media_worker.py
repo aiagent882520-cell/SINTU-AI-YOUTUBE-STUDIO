@@ -100,7 +100,15 @@ class ProductionMediaWorker:
             if durable_render_queue.cancellation_requested(item_id, token):
                 durable_render_queue.finalize_cancelled(item_id, token)
                 return
-            result = self._executor(run_id, owner, payload.get("media_input") or {})
+            def report_progress(update: dict) -> None:
+                if not durable_render_queue.update_progress(item_id, token, update):
+                    heartbeat_lost.set()
+                    raise RuntimeError("Production media job lost its lease while saving progress.")
+
+            result = self._executor(
+                run_id, owner, payload.get("media_input") or {},
+                item.get("progress") or {}, report_progress,
+            )
             if heartbeat_lost.is_set():
                 logger.error("Discarding production media result after queue lease ownership was lost.")
                 return
