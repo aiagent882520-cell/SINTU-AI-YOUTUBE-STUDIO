@@ -1317,3 +1317,45 @@ def test_owner_verified_audio_executor_can_resume_skipped_audio_stage(tmp_path, 
     assert stages["audio"]["status"] == "completed"
     assert "audio" in updated["result"]["pipeline_dispatch"]["completed_stage_ids"]
     assert "audio" not in updated["result"]["pipeline_dispatch"]["skipped_stage_ids"]
+
+
+@pytest.mark.parametrize("stage_id", ["editing", "localization", "branding"])
+def test_owner_media_executor_can_complete_deferred_postproduction_stages(tmp_path, monkeypatch, stage_id):
+    import app.production_runtime as runtime
+
+    monkeypatch.setattr(runtime, "DB_PATH", tmp_path / f"{stage_id}.sqlite3")
+    run = runtime.create_run("youtube-shorts", "Hindi post-production test", "owner")
+    runtime._set_run(run["id"], "completed", result={"pipeline_dispatch": {
+        "completed_stage_ids": ["owner_review"],
+        "skipped_stage_ids": [stage_id],
+        "awaiting_owner_stage_ids": [],
+        "deferred_stage_ids": [stage_id],
+    }})
+    with runtime._connect() as conn:
+        target = conn.execute(
+            "SELECT sequence FROM production_pipeline_stages WHERE run_id=? AND stage_id=?",
+            (run["id"], stage_id),
+        ).fetchone()
+        assert target is not None
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='completed' WHERE run_id=? AND sequence<?",
+            (run["id"], target["sequence"]),
+        )
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='skipped' WHERE run_id=? AND stage_id=?",
+            (run["id"], stage_id),
+        )
+        conn.execute(
+            "UPDATE production_pipeline_stages SET status='completed' WHERE run_id=? AND stage_id='owner_review'",
+            (run["id"],),
+        )
+
+    runtime.transition_owner_media_stage(run["id"], stage_id, "running", owner_username="owner")
+    updated = runtime.transition_owner_media_stage(
+        run["id"], stage_id, "completed", owner_username="owner",
+        evidence=f"Verified local {stage_id} output and QA evidence.",
+    )
+    stages = {stage["stage_id"]: stage for stage in updated["pipeline_stages"]}
+    assert stages[stage_id]["status"] == "completed"
+    assert stage_id in updated["result"]["pipeline_dispatch"]["completed_stage_ids"]
+    assert stage_id not in updated["result"]["pipeline_dispatch"]["deferred_stage_ids"]
