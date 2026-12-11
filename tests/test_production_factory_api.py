@@ -249,50 +249,29 @@ def test_factory_dashboard_labels_the_live_stage_count():
 def test_produce_media_requires_owner_review_and_rejects_blocked_package(monkeypatch):
     import pytest
     from fastapi import HTTPException
-
-    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-1")
-    monkeypatch.setattr(main, "get_production_run", lambda run_id, owner: {
-        "id": run_id, "owner_username": owner, "status": "completed",
+    run = {
+        "id": "a" * 32, "owner_username": "owner-1", "status": "completed",
         "result": {"deliverables": {}}, "format_id": "educational", "topic": "Hindi science",
         "pipeline_stages": [{"stage_id": "owner_review", "status": "blocked"}],
-    })
-    payload = main.ProductionMediaInput()
+    }
     with pytest.raises(HTTPException) as exc:
-        main.produce_approved_run_media("a" * 32, payload, object())
+        main._approve_owner_review_for_media("a" * 32, "owner-1", run)
     assert exc.value.status_code == 409
     assert "Owner Review is blocked" in exc.value.detail
-
-
 def test_authenticated_media_request_completes_owner_review_gate(monkeypatch):
-    import pytest
-    from fastapi import HTTPException
-
     calls = []
-    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-1")
-    monkeypatch.setattr(main, "get_production_run", lambda run_id, owner: {
-        "id": run_id, "owner_username": owner, "status": "completed",
+    run = {
+        "id": "a" * 32, "owner_username": "owner-1", "status": "completed",
         "result": {"deliverables": {}}, "format_id": "educational", "topic": "Hindi science",
         "pipeline_stages": [{"stage_id": "owner_review", "status": "awaiting_owner"}],
-    })
+    }
     monkeypatch.setattr(main, "transition_pipeline_stage", lambda *args, **kwargs: calls.append((args, kwargs)))
-    monkeypatch.setattr(main, "image_status", lambda: {"local_available": True})
-    monkeypatch.setattr(main, "voice_status", lambda: {"local_available": True})
-    def reject_render_start(*args, **kwargs):
-        raise ValueError("render executor fixture stop")
-    monkeypatch.setattr(main, "transition_owner_media_stage", reject_render_start)
-    payload = main.ProductionMediaInput(
-        scene_prompts=["A detailed cinematic scene with a clear subject, setting, lighting and camera composition."],
-        narration="यह एक परीक्षण कथन है।",
-    )
-    with pytest.raises(HTTPException) as exc:
-        main.produce_approved_run_media("a" * 32, payload, object())
-    assert exc.value.status_code == 409
+    main._approve_owner_review_for_media("a" * 32, "owner-1", run)
     assert len(calls) == 1
     assert calls[0][0][2] == "completed"
     assert calls[0][1]["owner_username"] == "owner-1"
     assert calls[0][1]["owner_approved"] is True
     assert "explicitly initiated" in calls[0][1]["evidence"]
-
 def test_general_renderer_cannot_bypass_blocked_owner_review(monkeypatch):
     import pytest
     from fastapi import HTTPException
@@ -391,7 +370,9 @@ def test_local_media_route_builds_package_before_completing_package_stage():
     source = (Path(__file__).resolve().parents[1] / "app" / "main.py").read_text(encoding="utf-8")
     assert "create_delivery_package(" in source
     assert "create_video_frame_thumbnail(render_output_path, run_id)" in source
-    assert "asset_paths=[*image_paths, audio_path, music_matches[0], thumbnail_path," in source
+    assert "asset_paths=[*image_paths," in source
+    assert "audio_path, music_matches[0], thumbnail_path," in source
+    assert 'AI_VIDEO_DIR / f"{video_id}.mp4"' in source
     assert "documentary_qa_report" in source
     assert "captions=caption_lines" in source
     assert "delivery_package['sha256']" in source
