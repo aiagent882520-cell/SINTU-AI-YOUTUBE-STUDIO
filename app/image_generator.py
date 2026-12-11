@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import tempfile
 import uuid
 from datetime import datetime, timezone
@@ -159,7 +160,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait",
             raise ImageUnavailable(str(exc)) from None
     elif status.get("comfyui_available", False):
         try:
-            raw = generate_image_bytes(clean_prompt, width, height)
+            raw = generate_image_bytes(clean_prompt, width, height, reference_image_path=reference_path)
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
