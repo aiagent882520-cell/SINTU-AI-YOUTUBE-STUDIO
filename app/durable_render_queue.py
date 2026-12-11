@@ -303,7 +303,7 @@ def update_progress(item_id: str, lease_token: str, progress: dict) -> bool:
                         "asset_type", "asset_completed", "asset_total", "asset_reused",
                         "video_scene_completed", "video_scene_total", "video_clip_mode",
                         "video_clips_reused", "video_clip_id", "video_provider",
-                        "character_consistency_mode")
+                        "character_consistency_mode", "camera_direction_mode")
             if key in progress
         }
         scene_video_clips = progress.get("scene_video_clips")
