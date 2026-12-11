@@ -113,6 +113,8 @@ def _engine_status(env_name):
         required += ("__SINTU_FRAMES__", "__SINTU_FPS__")
     if env_name == "COMFYUI_IMAGE_TO_VIDEO_WORKFLOW_PATH":
         required += ("__SINTU_IMAGE__",)
+    if env_name == "COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH":
+        required += ("__SINTU_REFERENCE_IMAGE__",)
     using_bundled_image_workflow = env_name == "COMFYUI_IMAGE_WORKFLOW_PATH" and not os.getenv(env_name, "").strip()
     if using_bundled_image_workflow:
         required += ("__SINTU_NEGATIVE__", "__SINTU_SEED__", "__SINTU_CHECKPOINT__")
