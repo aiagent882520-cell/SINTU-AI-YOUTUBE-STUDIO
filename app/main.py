@@ -1146,7 +1146,7 @@ def admin_integrations():
     music = music_status()
     blender = blender_status()
     image_state = "ready_local" if image["local_available"] else ("paid_available" if image["available"] else "needs_local_workflow")
-    video_state = "ready_local" if video["local_available"] else ("paid_available" if video["available"] else "needs_local_workflow")
+    video_state = "ready_local" if (video["local_available"] or video.get("local_image_to_video_available")) else ("paid_available" if video["available"] else "needs_local_workflow")
     voice_state = "ready_local" if voice["local_available"] else ("paid_available" if voice["available"] else "needs_piper_model")
     youtube_cfg = _youtube_config()
     meta_cfg = _meta_config()
@@ -1168,7 +1168,15 @@ def admin_integrations():
         },
         "video_rendering": {"status": "ready" if ffmpeg else "needs_ffmpeg", "engine": "FFmpeg", "ffmpeg_available": ffmpeg},
         "image_generation": {"status": image_state, "local_available": image["local_available"], "local_diagnostics": image.get("local_diagnostics"), "provider": image.get("provider")},
-        "video_generation": {"status": video_state, "local_available": video["local_available"], "local_diagnostics": video.get("local_diagnostics"), "provider": video.get("provider")},
+        "video_generation": {
+            "status": video_state,
+            "local_available": video["local_available"],
+            "local_text_to_video_available": video["local_available"],
+            "local_image_to_video_available": video.get("local_image_to_video_available", False),
+            "local_diagnostics": video.get("local_diagnostics"),
+            "local_image_to_video_diagnostics": video.get("local_image_to_video_diagnostics"),
+            "provider": video.get("provider"),
+        },
         "voiceover": {"status": voice_state, "local_available": voice["local_available"], "provider": voice.get("provider"), "local_engine": voice.get("local_engine")},
         "music_generation": {"status": "ready_local" if music["local_available"] else "unavailable", "local_available": music["local_available"], "provider": music.get("provider"), "max_duration_seconds": music.get("max_duration_seconds")},
         "three_d_rendering": {"status": "ready" if blender["available"] else "needs_blender", "engine": blender.get("engine"), "executable_available": blender["available"]},
