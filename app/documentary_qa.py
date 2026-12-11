@@ -504,6 +504,20 @@ def audit_final_av_synchronization(video_path: Path, *, maximum_start_offset: fl
         audio_start = float(audio.get("start_time", 0) or 0)
         video_duration = float(video.get("duration") or metadata["format"]["duration"])
         audio_duration = float(audio.get("duration") or 0)
+        if audio_duration <= 0:
+            ticks = int(audio.get("duration_ts", 0) or 0)
+            numerator, denominator = (
+                int(part) for part in str(audio.get("time_base", "0/1")).split("/", 1)
+            )
+            if ticks > 0 and numerator > 0 and denominator > 0:
+                audio_duration = ticks * numerator / denominator
+        if video_duration <= 0:
+            ticks = int(video.get("duration_ts", 0) or 0)
+            numerator, denominator = (
+                int(part) for part in str(video.get("time_base", "0/1")).split("/", 1)
+            )
+            if ticks > 0 and numerator > 0 and denominator > 0:
+                video_duration = ticks * numerator / denominator
         container_duration = float(metadata["format"]["duration"])
     except (KeyError, StopIteration, TypeError, ValueError, json.JSONDecodeError):
         raise RuntimeError("Final MP4 must contain valid video and audio stream timing metadata.") from None
