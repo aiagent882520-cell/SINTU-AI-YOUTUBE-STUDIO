@@ -5953,14 +5953,6 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             music_volume=0.16, sound_effects_volume=payload.sound_effects_volume,
         )
         audio_mix_result["url"] = f"/api/audio/{audio_mix_result['audio_mix_id']}"
-        transition_owner_media_stage(
-            run_id, "audio", "completed", owner_username=owner,
-            evidence=(
-                f"Verified local Piper narration + original procedural score + "
-                f"{audio_mix_result['sound_effect_cue_count']} procedural SFX cues; "
-                f"48 kHz stereo PCM WAV, {audio_mix_result['duration_seconds']}s."
-            ),
-        )
         try:
             transition_owner_media_stage(run_id, "render", "running", owner_username=owner)
         except (ValueError, PermissionError) as exc:
@@ -6027,18 +6019,6 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         quality_report = rendered.get("quality_report") if isinstance(rendered, dict) else None
         if not isinstance(quality_report, dict) or quality_report.get("verified") is not True:
             raise RenderFailed("Renderer did not return a verified quality report; provenance PASS withheld.")
-        transition_owner_media_stage(
-            run_id, "editing", "running", owner_username=owner,
-        )
-        transition_owner_media_stage(
-            run_id, "editing", "completed", owner_username=owner,
-            evidence=(
-                f"FFmpeg assembled the approved {len(scene_prompts)}-scene timeline; "
-                f"verified MP4 {rendered.get('video_id', '')}, "
-                f"{rendered.get('duration_seconds', 0)}s, {rendered.get('resolution', resolution)}, "
-                f"motion audit {(quality_report.get('motion_audit') or {}).get('motion_ratio', 'not reported')}."
-            ),
-        )
         documentary_qa_report = None
         if use_procedural_2d and subtitle_lines:
             # Independently re-open the final MP4 and inspect actual burned Hindi
@@ -6140,6 +6120,28 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         )
         delivery_package_file = DATA_DIR / delivery_package["path"]
         package_verified = True
+        # Commit media-stage completion only after the render and its delivery
+        # package both exist; failed attempts keep their checkpoints resumable.
+        transition_owner_media_stage(
+            run_id, "audio", "completed", owner_username=owner,
+            evidence=(
+                f"Verified local Piper narration + original procedural score + "
+                f"{audio_mix_result['sound_effect_cue_count']} procedural SFX cues; "
+                f"48 kHz stereo PCM WAV, {audio_mix_result['duration_seconds']}s."
+            ),
+        )
+        transition_owner_media_stage(
+            run_id, "editing", "running", owner_username=owner,
+        )
+        transition_owner_media_stage(
+            run_id, "editing", "completed", owner_username=owner,
+            evidence=(
+                f"FFmpeg assembled the approved {len(scene_prompts)}-scene timeline; "
+                f"verified MP4 {rendered.get('video_id', '')}, "
+                f"{rendered.get('duration_seconds', 0)}s, {rendered.get('resolution', resolution)}, "
+                f"motion audit {(quality_report.get('motion_audit') or {}).get('motion_ratio', 'not reported')}."
+            ),
+        )
         if delivery_package.get("captions_included") is not True:
             raise RenderFailed("Localization stage requires a verified timed Hindi SRT inside the delivery ZIP.")
         transition_owner_media_stage(
@@ -6223,7 +6225,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         # Failed attempts must not leave a collection of orphaned partial assets.
         import sys
         if sys.exc_info()[0] is not None:
-            for stage_id in ("package", "render", "audio"):
+            for stage_id in ("package", "render", "branding", "localization", "editing", "audio"):
                 try:
                     current_run = get_production_run(run_id, owner)
                     current_stage = next(
