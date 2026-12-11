@@ -73,7 +73,7 @@ def test_audio_mix_refuses_to_truncate_narration(tmp_path, monkeypatch):
     with pytest.raises(audio_pipeline.AudioMixFailed, match="exceeds the visual timeline"):
         audio_pipeline.mix_local_production_audio(
             voice, music, ["एक दृश्य", "दूसरा दृश्य", "तीसरा दृश्य"],
-            2, tmp_path / "final.wav",
+            2, tmp_path / "final.wav", voice_provider="Piper TTS",
         )
     assert not (tmp_path / "final.wav").exists()
 
