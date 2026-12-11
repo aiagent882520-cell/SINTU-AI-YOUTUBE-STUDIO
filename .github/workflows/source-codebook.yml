@@ -1,4 +1,4 @@
-name: SINTU source codebook PDF
+name: SINTU A-to-Z source deliverables
 
 on:
   workflow_dispatch:
@@ -8,15 +8,16 @@ on:
   pull_request:
     paths:
       - "scripts/export_source_pdf.py"
+      - "scripts/build_sintu_deliverables.py"
       - ".github/workflows/source-codebook.yml"
 
 permissions:
   contents: read
 
 jobs:
-  export-source-pdf:
+  build-source-deliverables:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Checkout exact repository revision
         uses: actions/checkout@v4
@@ -25,13 +26,13 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install PDF dependency
-        run: python -m pip install --disable-pip-version-check reportlab
-      - name: Export tracked source code
-        run: python scripts/export_source_pdf.py --output SINTU_SOURCE_CODEBOOK.pdf
-      - name: Upload PDF artifact
+        run: python -m pip install --disable-pip-version-check reportlab pytest
+      - name: Build PDF, source ZIP, manifest and evidence
+        run: python scripts/build_sintu_deliverables.py --run-tests
+      - name: Upload complete source deliverables
         uses: actions/upload-artifact@v4
         with:
-          name: sintu-source-codebook-pdf
-          path: SINTU_SOURCE_CODEBOOK.pdf
+          name: sintu-complete-a-to-z-source
+          path: dist_sintu/
           if-no-files-found: error
           retention-days: 14
