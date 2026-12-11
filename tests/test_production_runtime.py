@@ -7,7 +7,7 @@ from app.studio_scope import video_formats
 def fake_storyboard_image_executor(storyboard, aspect_ratio):
     """Isolate text-orchestration tests from real ComfyUI inference."""
     shots = storyboard.get("shots", [])
-    anchor = "a" * 32
+    anchor = f"{1:032x}"
     frames = []
     for index, _shot in enumerate(shots, start=1):
         frames.append({
