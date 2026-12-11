@@ -1704,6 +1704,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 "Persisted documentary research ledger structurally validated; source contents still require human fact-check.",
             )
         if REVIEWERS:
+            active_pipeline_stage = "quality"
             start_pipeline_stage("quality")
         review_results = {}
         for reviewer in REVIEWERS:
