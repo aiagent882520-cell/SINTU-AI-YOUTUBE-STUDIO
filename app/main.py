@@ -6215,11 +6215,24 @@ def _produce_approved_run_media(
                 cached_clip = cached_scene_video_clips[scene_number - 1] if scene_number <= len(cached_scene_video_clips) else None
                 cached_video_id = cached_clip.get("video_id") if isinstance(cached_clip, dict) else None
                 cached_video_provider = cached_clip.get("provider") if isinstance(cached_clip, dict) else None
+                cached_video_sha = cached_clip.get("sha256") if isinstance(cached_clip, dict) else None
+                cached_video_size = cached_clip.get("size_bytes") if isinstance(cached_clip, dict) else None
                 clip_path = AI_VIDEO_DIR / f"{cached_video_id}.mp4" if isinstance(cached_video_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_video_id) else None
+                cached_video_valid = False
                 if (clip_path is not None and clip_path.is_file() and not clip_path.is_symlink()
-                        and isinstance(cached_video_provider, str) and cached_video_provider.strip()):
+                        and cached_video_provider == "ComfyUI (local)"
+                        and isinstance(cached_video_sha, str) and re.fullmatch(r"[a-f0-9]{64}", cached_video_sha)
+                        and isinstance(cached_video_size, int) and not isinstance(cached_video_size, bool)):
+                    try:
+                        cached_video_valid = (
+                            clip_path.stat().st_size == cached_video_size
+                            and _sha256_file(clip_path) == cached_video_sha
+                        )
+                    except OSError:
+                        cached_video_valid = False
+                if cached_video_valid:
                     video_id = cached_video_id
-                    video_provider = cached_video_provider.strip()
+                    video_provider = cached_video_provider
                     reused_video_clips += 1
                 else:
                     clip_result = generate_video(
@@ -6234,6 +6247,11 @@ def _produce_approved_run_media(
                     if (not isinstance(video_id, str) or not re.fullmatch(r"[a-f0-9]{32}", video_id)
                             or video_provider != "ComfyUI (local)"):
                         raise RenderFailed("Image-to-video engine returned an invalid or non-local clip.")
+                    clip_path = AI_VIDEO_DIR / f"{video_id}.mp4"
+                    if clip_path.is_symlink() or not clip_path.is_file():
+                        raise RenderFailed("Image-to-video engine did not persist a safe MP4 clip.")
+                    cached_video_sha = _sha256_file(clip_path)
+                    cached_video_size = clip_path.stat().st_size
                 created_video_clips.append(video_id)
                 created_video_providers.append(video_provider)
                 report_progress(
@@ -6241,7 +6259,11 @@ def _produce_approved_run_media(
                     video_scene_total=len(scene_prompts), video_scene_completed=scene_number,
                     video_clips_reused=reused_video_clips,
                     scene_video_clips=[
-                        {"video_id": clip_id, "provider": provider}
+                        {
+                            "video_id": clip_id, "provider": provider,
+                            "sha256": _sha256_file(AI_VIDEO_DIR / f"{clip_id}.mp4"),
+                            "size_bytes": (AI_VIDEO_DIR / f"{clip_id}.mp4").stat().st_size,
+                        }
                         for clip_id, provider in zip(created_video_clips, created_video_providers)
                     ],
                 )
