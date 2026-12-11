@@ -5854,8 +5854,8 @@ def produce_approved_run_media(
         for stage in run.get("pipeline_stages", [])
         if isinstance(stage, dict)
     }
-    if stage_statuses.get("render") == "completed" or stage_statuses.get("package") == "completed":
-        raise HTTPException(status_code=409, detail="This production run already has a completed render/package. Start a new run for a new media build.")
+    if stage_statuses.get("package") == "completed":
+        raise HTTPException(status_code=409, detail="This production run already has a completed delivery package. Start a new run for a new media build.")
     # The AI Owner Agent recommendation cannot approve the human Owner gate.
     research_record = None
     if run.get("format_id") in DOCUMENTARY_FORMAT_IDS:
