@@ -117,7 +117,7 @@ def test_audio_mix_rejects_loudness_outside_ebu_r128_acceptance(tmp_path, monkey
     _mock_tools(monkeypatch, loudness_lufs="-10.0", true_peak="-0.5")
     with pytest.raises(audio_pipeline.AudioMixFailed, match="loudness outside acceptance range"):
         audio_pipeline.mix_local_production_audio(
-            voice, music, ["एक दृश्य"], 2, tmp_path / "final.wav",
+            voice, music, ["एक दृश्य"], 6, tmp_path / "final.wav",
             voice_provider="Piper TTS",
         )
     assert not (tmp_path / "final.wav").exists()
@@ -134,7 +134,7 @@ def test_audio_mix_respects_disabled_sound_effects(tmp_path, monkeypatch):
         lambda *args, **kwargs: pytest.fail("disabled SFX must not be generated"),
     )
     result = audio_pipeline.mix_local_production_audio(
-        voice, music, ["एक दृश्य"], 2, tmp_path / "final.wav",
+        voice, music, ["एक दृश्य"], 6, tmp_path / "final.wav",
         voice_provider="Piper TTS", sound_effects_volume=0.0,
     )
     assert result["sound_effect_cue_count"] == 0
