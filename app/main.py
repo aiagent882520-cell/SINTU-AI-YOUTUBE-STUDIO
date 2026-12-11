@@ -2979,7 +2979,7 @@ def youtube_publish(request: Request, calendar_id: int, video_id: str = Query(..
             result["production_run_id"] = production_run_id
             if result.get("status") == "Published" and result.get("youtube_video_id"):
                 try:
-                    complete_owner_evidence_stage(
+                    publishing_run = complete_owner_evidence_stage(
                         production_run_id, run_owner, "publishing",
                         json.dumps({
                             "source": "verified YouTube resumable upload",
@@ -2989,7 +2989,12 @@ def youtube_publish(request: Request, calendar_id: int, video_id: str = Query(..
                             "verified": True,
                         }, ensure_ascii=False, sort_keys=True),
                     )
-                    result["pipeline_publishing_stage"] = "completed"
+                    stage_rows = (publishing_run or {}).get("pipeline_stages", [])
+                    publishing_row = next((item for item in stage_rows if item.get("stage_id") == "publishing"), None)
+                    result["pipeline_publishing_stage"] = (
+                        "completed" if publishing_row and publishing_row.get("status") == "completed"
+                        else "pending_evidence_reconciliation"
+                    )
                 except (ValueError, PermissionError, LookupError) as exc:
                     result["pipeline_publishing_stage"] = "pending_evidence_reconciliation"
                     result["pipeline_stage_warning"] = str(exc)
@@ -5681,7 +5686,7 @@ def sync_production_run_youtube_analytics(
             "metrics": snapshot["metrics"],
             "captured_at": snapshot["captured_at"],
         }, ensure_ascii=False, sort_keys=True)
-        complete_owner_evidence_stage(run_id, owner, "analytics_earnings", analytics_evidence)
+        analytics_run = complete_owner_evidence_stage(run_id, owner, "analytics_earnings", analytics_evidence)
     except LookupError:
         raise HTTPException(status_code=404, detail="Production run not found.") from None
     except PermissionError as exc:
@@ -5735,7 +5740,12 @@ def sync_production_run_youtube_analytics(
     return {
         "run_id": run_id, "youtube_video_id": video_id, "snapshot": snapshot,
         "source": "YouTube Analytics API",
-        "pipeline_analytics_stage": "completed",
+        "pipeline_analytics_stage": (
+            "completed" if any(
+                item.get("stage_id") == "analytics_earnings" and item.get("status") == "completed"
+                for item in (analytics_run or {}).get("pipeline_stages", [])
+            ) else "pending_evidence_reconciliation"
+        ),
         "learning_report": learning_report,
         "note": "Official analytics evidence is stored. A descriptive learning checkpoint is completed only when two non-overlapping windows exist for this video.",
     }
