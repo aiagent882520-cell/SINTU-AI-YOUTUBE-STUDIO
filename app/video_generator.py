@@ -284,7 +284,12 @@ def generate_video(prompt: str, aspect_ratio: str = "9:16", resolution: str = "7
                 "reference_image_used": bool(reference_image_id),
                 "notice": "Generated locally by your configured ComfyUI video workflow. Review motion quality and model license."}
     if not status["paid_available"]:
-        raise VideoUnavailable("Free video generation needs a local ComfyUI video workflow. Paid generation remains locked until revenue and approval.")
+        if reference_image_id and not status.get("local_image_to_video_available"):
+            raise VideoUnavailable(
+                "Free image-to-video needs a validated COMFYUI_IMAGE_TO_VIDEO_WORKFLOW_PATH workflow "
+                "with a LoadImage input placeholder named __SINTU_IMAGE__. Paid generation remains locked."
+            )
+        raise VideoUnavailable("Free text-to-video needs a local ComfyUI video workflow. Paid generation remains locked until revenue and approval.")
     user_input = [{"type": "text", "text": full_prompt}]
     if reference_image_id:
         if not re.fullmatch(r"[a-f0-9]{32}", reference_image_id):
