@@ -242,6 +242,7 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
     assert result["status"] == "completed", result.get("error")
     assert result["pipeline_stage_evidence_enforced"] is True
     assert next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "audio")["status"] == "pending"
+    assert {"audio", "editing", "localization", "branding"}.issubset(set(result["result"]["pipeline_dispatch"]["deferred_stage_ids"]))
     assert any("Hindi Devanagari >=90%; English <=10%" in prompt for prompt, _, _ in calls)
     script_stage = next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "script")
     assert script_stage["status"] == "completed"
