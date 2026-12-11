@@ -37,7 +37,11 @@ def _connect() -> sqlite3.Connection:
 
 
 def ensure_schema() -> None:
+    # Serialize schema creation and migrations across API requests and workers.
+    # Without the write lock, two processes can both observe a missing column
+    # and race to ALTER TABLE, causing "duplicate column name" during first use.
     with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS studio_render_queue (
                 id TEXT PRIMARY KEY, owner TEXT NOT NULL, project_id TEXT NOT NULL,
