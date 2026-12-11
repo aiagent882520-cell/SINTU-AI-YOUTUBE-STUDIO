@@ -1916,12 +1916,41 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 run_id, owner_username, worker_token,
                 locals().get("active_pipeline_stage"), str(exc),
             )
+            paused_run = get_run(run_id, owner_username) or {}
+            stage_rows = paused_run.get("pipeline_stages", [])
+            partial_result = {
+                "deliverables": locals().get("deliverables", {}),
+                "reviewer_reports": locals().get("review_results", {}),
+                "management_reports": locals().get("management_reports", {}),
+                "management_hierarchy": management_hierarchy(),
+                "pipeline_dispatch": {
+                    "mode": "existing_specialist_checker_roles",
+                    "completed_stage_ids": [
+                        stage["stage_id"] for stage in stage_rows if stage["status"] == "completed"
+                    ],
+                    "skipped_stage_ids": [
+                        stage["stage_id"] for stage in stage_rows if stage["status"] == "skipped"
+                    ],
+                    "awaiting_owner_stage_ids": [
+                        stage["stage_id"] for stage in stage_rows if stage["status"] == "awaiting_owner"
+                    ],
+                    "deferred_stage_ids": [
+                        stage["stage_id"] for stage in stage_rows
+                        if stage["status"] not in {"completed", "skipped"}
+                    ],
+                    "full_21_stage_execution": False,
+                },
+                "video_rendered": False,
+                "published": False,
+                "note": "Text deliverables and reviewer reports are retained; deferred media stages are not marked complete.",
+            }
             set_run(
                 run_id, "paused", current_role="Deferred local media execution",
                 error=(
                     "Production planning and specialist review are saved, but quality/Owner review "
                     "cannot advance until earlier media stages have verified executors. " + str(exc)
                 ),
+                result=partial_result,
             )
         else:
             _pause_active_pipeline_stage(run_id, owner_username, worker_token,
