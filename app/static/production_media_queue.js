@@ -52,6 +52,8 @@
         const progress = job.progress || {};
         const sceneProgress = Number(progress.scene_completed || 0);
         const sceneTotal = Number(progress.scene_total || 0);
+        const videoSceneProgress = Number(progress.video_scene_completed || 0);
+        const videoSceneTotal = Number(progress.video_scene_total || 0);
         const renderPercent = Number.isFinite(Number(progress.render_percent)) ? Math.max(0, Math.min(100, Number(progress.render_percent))) : null;
         const assetLine = progress.asset_type
           ? '<small>'+esc(progress.asset_type === "voice" ? "Voice" : progress.asset_type === "music" ? "Music" : progress.asset_type)
@@ -63,6 +65,8 @@
             + history.map(event => '<li><b>'+esc(event.phase || "stage")+'</b> · '+esc(event.detail || "")
               +(event.scene_completed && event.scene_total ? ' <small>Scene '+esc(event.scene_completed)+'/'+esc(event.scene_total)+'</small>' : '')
               +(event.scene_image && event.scene_image.image_id ? ' <small>Image '+esc(String(event.scene_image.image_id).slice(0,8))+' · '+esc(event.scene_image.provider || "provider unavailable")+'</small>' : '')
+              +(event.video_scene_completed && event.video_scene_total ? ' <small>AI clips '+esc(event.video_scene_completed)+'/'+esc(event.video_scene_total)+'</small>' : '')
+              +(event.scene_video_clip && event.scene_video_clip.video_id ? ' <small>Clip '+esc(String(event.scene_video_clip.video_id).slice(0,8))+' · '+esc(event.scene_video_clip.provider || "provider unavailable")+'</small>' : '')
               +(event.asset_type ? ' <small>'+esc(event.asset_type)+' '+esc(event.asset_completed || 0)+'/'+esc(event.asset_total || 1)+(event.asset_reused ? ' · reused' : '')+'</small>' : '')
               +(event.render_percent !== undefined ? ' <small>Render '+esc(event.render_percent)+'%</small>' : '')
               +'</li>').join("")+'</ol></details>' : '';
@@ -70,6 +74,9 @@
           ? '<p>'+esc(progress.phase || "Working")+': '+esc(progress.detail)+'</p>'
             + (sceneTotal ? '<small>Scene images: '+esc(sceneProgress)+' / '+esc(sceneTotal)
               +(Number(progress.scene_images_reused || 0) ? ' · Reused on retry: '+esc(progress.scene_images_reused) : '')+'</small>' : '')
+            + (videoSceneTotal ? '<small>AI motion clips: '+esc(videoSceneProgress)+' / '+esc(videoSceneTotal)
+              +(Number(progress.video_clips_reused || 0) ? ' · Reused on retry: '+esc(progress.video_clips_reused) : '')
+              +(progress.video_clip_mode ? ' · '+esc(progress.video_clip_mode) : '')+'</small>' : '')
             + assetLine
             + (renderPercent !== null ? '<progress max="100" value="'+renderPercent+'"></progress><small>Render '+renderPercent+'%</small>' : '')
             + timeline
