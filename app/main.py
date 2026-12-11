@@ -6587,10 +6587,19 @@ def _produce_approved_run_media(
             report_dir = DATA_DIR / "production_manifests"
             report_dir.mkdir(parents=True, exist_ok=True)
             scene_continuity_report_file = report_dir / f"{run_id}-scene-continuity.json"
-            scene_continuity_report_file.write_text(
-                json.dumps(scene_continuity_report, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
+            if (report_dir.is_symlink()
+                    or not report_dir.resolve().is_relative_to(DATA_DIR.resolve())
+                    or scene_continuity_report_file.is_symlink()):
+                raise RenderFailed("Scene continuity QA report path is unsafe.")
+            temporary_report = report_dir / ("." + run_id + "-scene-continuity-" + secrets.token_hex(6) + ".tmp")
+            try:
+                temporary_report.write_text(
+                    json.dumps(scene_continuity_report, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+                os.replace(temporary_report, scene_continuity_report_file)
+            finally:
+                temporary_report.unlink(missing_ok=True)
             report_progress(
                 "quality",
                 "Scene continuity QA " + ("passed." if scene_continuity_report.get("passed") else "failed."),
@@ -6772,6 +6781,9 @@ def _produce_approved_run_media(
             quality_report = rendered.get("quality_report") if isinstance(rendered, dict) else None
             if not isinstance(quality_report, dict) or quality_report.get("verified") is not True:
                 raise RenderFailed("Renderer did not return a verified quality report; provenance PASS withheld.")
+            if scene_continuity_report is not None:
+                rendered["scene_continuity_qa"] = scene_continuity_report
+                quality_report["scene_continuity_qa"] = scene_continuity_report
             documentary_qa_report = None
             if use_procedural_2d and subtitle_lines:
                 # Independently re-open the final MP4 and inspect actual burned Hindi
@@ -6817,7 +6829,12 @@ def _produce_approved_run_media(
                         "animation_report": animation_report if use_procedural_2d else None,
                         "scene_video_clip_ids": list(created_video_clips),
                         "scene_video_providers": list(created_video_providers),
-                        "scene_transitions": payload.scene_transitions or (["fade"] * len(created_video_clips)),
+                        "scene_transitions_requested": payload.scene_transitions or (["fade"] * len(created_video_clips)),
+                        "scene_transitions_applied": bool(created_video_clips),
+                        "scene_transitions_note": (
+                            "Applied by AI clip renderer." if created_video_clips
+                            else "Not applied in still-image storyboard mode; per-scene transitions require AI video clips."
+                        ),
                         "scene_continuity_qa": scene_continuity_report,
                         "ai_video_clip_mode": "image-to-video" if created_video_clips else "unavailable_or_not_selected",
                         "character_consistency_mode": (
