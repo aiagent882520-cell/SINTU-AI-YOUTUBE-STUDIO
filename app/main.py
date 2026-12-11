@@ -6131,6 +6131,7 @@ def _produce_approved_run_media(
     except (ValueError, PermissionError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     created_images, created_image_providers = [], []
+    reused_scene_images = 0
     cached_scene_images = progress_state.get("scene_images")
     if not isinstance(cached_scene_images, list):
         cached_scene_images = []
@@ -6149,6 +6150,7 @@ def _produce_approved_run_media(
                         and (IMAGE_DIR / f"{cached_id}.jpg").is_file()
                         and isinstance(cached_provider, str) and cached_provider.strip()):
                     image_id, provider = cached_id, cached_provider.strip()
+                    reused_scene_images += 1
                 else:
                     width, height = (int(value) for value in resolution.split("x"))
                     aspect = "portrait" if height > width else ("square" if height == width else "landscape")
@@ -6165,6 +6167,7 @@ def _produce_approved_run_media(
                 report_progress(
                     "generation", f"Scene {scene_number}/{len(scene_prompts)} image ready.",
                     scene_total=len(scene_prompts), scene_completed=scene_number,
+                    scene_images_reused=reused_scene_images,
                     scene_images=[
                         {"image_id": image_id_value, "provider": provider_value}
                         for image_id_value, provider_value in zip(created_images, created_image_providers)
