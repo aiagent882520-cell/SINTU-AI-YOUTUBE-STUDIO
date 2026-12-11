@@ -1145,8 +1145,17 @@ def admin_integrations():
     voice = voice_status()
     music = music_status()
     blender = blender_status()
-    image_state = "ready_local" if image["local_available"] else ("paid_available" if image["available"] else "needs_local_workflow")
-    video_state = "ready_local" if (video["local_available"] or video.get("local_image_to_video_available")) else ("paid_available" if video["available"] else "needs_local_workflow")
+    image_state = (
+        "ready_local_ai" if image.get("ai_available")
+        else "licensed_photo_source_only" if "Wikimedia" in str(image.get("local_engine") or "")
+        else "procedural_fallback_only"
+    )
+    video_state = (
+        "ready_local_text_and_image_to_video" if video["local_available"] and video.get("local_image_to_video_available")
+        else "ready_local_image_to_video_only" if video.get("local_image_to_video_available")
+        else "ready_local_text_to_video_only" if video["local_available"]
+        else "paid_available" if video["available"] else "needs_local_workflow"
+    )
     voice_state = "ready_local" if voice["local_available"] else ("paid_available" if voice["available"] else "needs_piper_model")
     youtube_cfg = _youtube_config()
     meta_cfg = _meta_config()
@@ -1167,7 +1176,15 @@ def admin_integrations():
             "note": "Free local Ollama is the default. Paid providers never auto-fallback and remain locked until revenue plus explicit approval."
         },
         "video_rendering": {"status": "ready" if ffmpeg else "needs_ffmpeg", "engine": "FFmpeg", "ffmpeg_available": ffmpeg},
-        "image_generation": {"status": image_state, "local_available": image["local_available"], "local_diagnostics": image.get("local_diagnostics"), "provider": image.get("provider")},
+        "image_generation": {
+            "status": image_state,
+            "local_available": image["local_available"],
+            "ai_available": image.get("ai_available", False),
+            "reference_conditioned_character_consistency_available": image.get("image_consistency_available", False),
+            "local_diagnostics": image.get("local_diagnostics"),
+            "character_consistency_diagnostics": image.get("image_consistency_diagnostics"),
+            "provider": image.get("provider"),
+        },
         "video_generation": {
             "status": video_state,
             "local_available": video["local_available"],
