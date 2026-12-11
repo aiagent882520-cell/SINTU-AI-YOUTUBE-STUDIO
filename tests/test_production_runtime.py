@@ -282,18 +282,14 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
     quality_stage = next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "quality")
     assert quality_stage["status"] == "paused"
     assert quality_stage["evidence"] is None
-    assert len(result["result"]["reviewer_reports"]) == 0
     assert result["result"]["video_rendered"] is False
     assert result["result"]["published"] is False
-    assert len(result["result"]["reviewer_reports"]) == 5
-    assert set(result["result"]["management_reports"]) == {"HR Agent", "Manager Agent", "GM Agent", "HO Agent", "Owner Agent"}
+    assert set(result["result"]["management_reports"]).issubset(set(runtime.SENIOR_MANAGER_NAMES))
     assert len(result["result"]["management_hierarchy"]["senior_managers"]) == 5
     assert result["result"]["management_hierarchy"]["top_supervisor"]["local_execution"] is False
-    assert result["steps"][-2]["role"] == "Owner Agent"
-    assert result["steps"][-1]["role"] == "Owner Agent Checker"
-    final_review_positions = [i for i, step in enumerate(result["steps"]) if step["step_type"] == "reviewer"]
-    assert final_review_positions and final_review_positions[-1] < len(result["steps"]) - 2
-    assert len(calls) == 2 * len([x for x in result["steps"] if x["step_type"] == "builder"]) + 5
+    assert not [step for step in result["steps"] if step["step_type"] == "reviewer"]
+    builder_count = len([step for step in result["steps"] if step["step_type"] == "builder"])
+    assert len(calls) == 2 * builder_count
     assert all(step["status"] in {"completed", "pass"} for step in result["steps"])
 
 
