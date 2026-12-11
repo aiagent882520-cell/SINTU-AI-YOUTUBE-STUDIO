@@ -452,6 +452,11 @@
    <div><b>Server library</b><div id="offlineMediaServerList" class="draft-grid"></div></div>
   </div>
  </section>
+ <section class="local-media-panel" id="productionMediaQueuePanel" aria-labelledby="productionMediaQueueHeading">
+  <div class="panel-head"><div><h3 id="productionMediaQueueHeading">Owner Media Job Monitor</h3><p class="muted">Queued AI media renders, retries, cancellation aur worker health. Owner-only API.</p></div><button id="refreshProductionMediaQueue" class="secondary" type="button">Refresh queue</button></div>
+  <p id="productionMediaQueueHealth" class="muted" role="status" aria-live="polite">Worker status load ho raha hai…</p>
+  <div id="productionMediaQueueJobs" class="draft-grid" aria-live="polite"></div>
+ </section>
  <p class="muted small-note">Projects login account ke server par sync hote hain; server unavailable ho to local device fallback use hota hai. External OAuth, advanced video/image models, 3D/VR/AR engines aur platform approvals baad mein connect honge. Core project, plans, local rendering, memory, assets, versions aur independent checker queue abhi available hain.</p>
 </section>
 
