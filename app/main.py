@@ -59,7 +59,7 @@ from .music_generator import generate_music, music_status, MusicUnavailable, Mus
 from .video_generator import generate_video, video_status, VideoUnavailable, VideoGenerationFailed, AI_VIDEO_DIR
 from .media_provenance import write_render_manifest, create_delivery_package
 from .publishing_quality_gate import PublishingQualityError, require_publishable_provenance
-from .production_runtime import create_run as create_production_run, get_run as get_production_run, list_runs as list_production_runs, execute_run as execute_production_run, attach_render_result, recover_interrupted_runs, request_cancel as cancel_production_run, list_run_events as list_production_run_events, transition_pipeline_stage, transition_owner_media_stage, record_youtube_analytics_snapshot, list_youtube_analytics_snapshots, validate_publishable_render_binding
+from .production_runtime import create_run as create_production_run, get_run as get_production_run, list_runs as list_production_runs, execute_run as execute_production_run, attach_render_result, recover_interrupted_runs, request_cancel as cancel_production_run, list_run_events as list_production_run_events, transition_pipeline_stage, transition_owner_media_stage, complete_owner_evidence_stage, record_youtube_analytics_snapshot, list_youtube_analytics_snapshots, validate_publishable_render_binding
 from .production_factory_worker import supervisor as production_factory_supervisor
 from .earning_system import router as earning_router, sync_youtube_estimate
 from .security import RequestRateLimiter, client_address_allowed, same_origin_request
@@ -2977,6 +2977,22 @@ def youtube_publish(request: Request, calendar_id: int, video_id: str = Query(..
         )
         if production_run_id and isinstance(result, dict):
             result["production_run_id"] = production_run_id
+            if result.get("status") == "Published" and result.get("youtube_video_id"):
+                try:
+                    complete_owner_evidence_stage(
+                        production_run_id, run_owner, "publishing",
+                        json.dumps({
+                            "source": "verified YouTube resumable upload",
+                            "calendar_id": calendar_id,
+                            "youtube_video_id": result["youtube_video_id"],
+                            "privacy_status": result.get("privacy_status"),
+                            "verified": True,
+                        }, ensure_ascii=False, sort_keys=True),
+                    )
+                    result["pipeline_publishing_stage"] = "completed"
+                except (ValueError, PermissionError, LookupError) as exc:
+                    result["pipeline_publishing_stage"] = "pending_evidence_reconciliation"
+                    result["pipeline_stage_warning"] = str(exc)
         return result
     finally:
         _release_youtube_upload_lock(calendar_id, owner)
@@ -5658,14 +5674,70 @@ def sync_production_run_youtube_analytics(
         snapshot = record_youtube_analytics_snapshot(
             run_id, owner, video_id, start_value.isoformat(), end_value.isoformat(), metrics,
         )
+        analytics_evidence = json.dumps({
+            "source": "YouTube Analytics API",
+            "youtube_video_id": video_id,
+            "date_range": [start_value.isoformat(), end_value.isoformat()],
+            "metrics": snapshot["metrics"],
+            "captured_at": snapshot["captured_at"],
+        }, ensure_ascii=False, sort_keys=True)
+        complete_owner_evidence_stage(run_id, owner, "analytics_earnings", analytics_evidence)
     except LookupError:
         raise HTTPException(status_code=404, detail="Production run not found.") from None
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    # Create a minimal evidence-based retrospective only after two non-overlapping
+    # reporting windows exist for this exact published video. A single snapshot is
+    # a baseline, not a trend and must not be mislabeled as a learning result.
+    learning_report = None
+    snapshots = list_youtube_analytics_snapshots(run_id, owner) or []
+    same_video = [item for item in snapshots if item.get("youtube_video_id") == video_id]
+    same_video.sort(key=lambda item: (item.get("end_date", ""), item.get("start_date", "")), reverse=True)
+    current_window = next((item for item in same_video
+                           if item.get("start_date") == start_value.isoformat()
+                           and item.get("end_date") == end_value.isoformat()), None)
+    prior_window = next((item for item in same_video
+                         if item is not current_window and item.get("end_date", "") < start_value.isoformat()), None)
+    if current_window and prior_window:
+        current_metrics = current_window.get("metrics") or {}
+        prior_metrics = prior_window.get("metrics") or {}
+        comparisons = {}
+        for metric in ("views", "estimatedMinutesWatched", "subscribersGained", "subscribersLost", "estimatedRevenue"):
+            if metric in current_metrics and metric in prior_metrics:
+                before = float(prior_metrics[metric])
+                after = float(current_metrics[metric])
+                comparisons[metric] = {
+                    "previous": before, "current": after, "absolute_change": after - before,
+                    "percent_change": ((after - before) / before * 100.0) if before else None,
+                }
+        learning_report = {
+            "type": "two-window descriptive retrospective",
+            "source": "YouTube Analytics API",
+            "youtube_video_id": video_id,
+            "previous_period": [prior_window["start_date"], prior_window["end_date"]],
+            "current_period": [current_window["start_date"], current_window["end_date"]],
+            "comparisons": comparisons,
+            "limitations": [
+                "Descriptive comparison only; it does not prove causation.",
+                "No optimization is applied automatically from two reporting windows.",
+                "Revenue is omitted unless YouTube returns it in both windows.",
+            ],
+        }
+        try:
+            complete_owner_evidence_stage(
+                run_id, owner, "learning", json.dumps(learning_report, ensure_ascii=False, sort_keys=True),
+            )
+        except (ValueError, PermissionError):
+            learning_report["pipeline_stage_status"] = "awaiting_prior_pipeline_gates"
     return {
         "run_id": run_id, "youtube_video_id": video_id, "snapshot": snapshot,
         "source": "YouTube Analytics API",
-        "note": "Official per-video metrics stored as evidence. Analytics stage is not auto-completed; its worker lease and evidence gate remain mandatory.",
+        "pipeline_analytics_stage": "completed",
+        "learning_report": learning_report,
+        "note": "Official analytics evidence is stored. A descriptive learning checkpoint is completed only when two non-overlapping windows exist for this video.",
     }
 
 
