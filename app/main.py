@@ -5854,12 +5854,12 @@ def _build_continuity_scene_prompts(scene_prompts: list[str], character_bible: s
         # Respect an explicitly authored camera instruction; otherwise use a
         # restrained, deterministic shot progression rather than random motion.
         has_camera = bool(re.search(
-            r"\\b(camera|shot|dolly|tracking|pan(?:ning)?|tilt|crane|orbit|push[- ]?in|pull[- ]?out)\\b",
+            r"\b(camera|shot|dolly|tracking|pan(?:ning)?|tilt|crane|orbit|push[- ]?in|pull[- ]?out)\b",
             source, re.I,
         ))
         camera = "" if has_camera else _CAMERA_MOVEMENTS[index % len(_CAMERA_MOVEMENTS)]
         identity = (
-            "CHARACTER CONTINUITY LOCK: " + character_bible.replace("\\n", " ").strip()
+            "CHARACTER CONTINUITY LOCK: " + character_bible.replace("\n", " ").strip()
             if character_bible else
             "CHARACTER CONTINUITY: Keep any recurring subject's appearance, age presentation, face, hair, clothing, accessories and proportions identical to the established scene reference. Do not redesign recurring characters."
         )
@@ -5870,7 +5870,6 @@ def _build_continuity_scene_prompts(scene_prompts: list[str], character_bible: s
         budget = max(1, 2990 - len(suffix))
         result.append(source[:budget].rstrip() + " " + suffix)
     return result
-
 
 def _scene_prompts_from_deliverables(deliverables: dict) -> list[str]:
     """Extract clean, numbered visual prompts from an approved storyboard deliverable."""
