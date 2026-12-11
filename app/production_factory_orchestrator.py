@@ -26,13 +26,13 @@ _STAGE_DEFINITIONS = (
     ("storyboard", "Shot list, scene order and timing", "preproduction", ("script", "planning"), "automatic"),
     ("character_bible", "Character identity, voice and continuity rules", "preproduction", ("planning", "image"), "automatic"),
     ("visual_development", "Art direction, scene prompts, locations, props and visual references", "visuals", ("image", "3d", "painting"), "automatic"),
+    ("generation", "AI scene-image generation and validated visual-engine handoff", "generation", ("image", "video_generation", "animation"), "automatic"),
+    ("audio", "Hindi voice, music, ambience and sound-effect generation", "audio", ("text_to_speech", "audio", "licensed_music", "sound_effects"), "automatic"),
+    ("editing", "Edit timeline and audio-mix preparation", "editing", ("video_editing", "video", "transcode"), "automatic"),
+    ("localization", "Subtitle/caption preparation and language assets", "localization", ("speech_to_text", "text_to_speech", "text"), "automatic"),
+    ("branding", "Watermark and channel-identity configuration", "branding", ("thumbnail", "social_graphics"), "automatic"),
     ("quality", "Independent creative-package, factual traceability and policy checks", "quality", ("quality_check", "analysis", "browser_testing"), "automatic"),
     ("owner_review", "Owner approval of the creative package before local media generation", "approval", (), "owner_required"),
-    ("generation", "AI scene-image generation or visual-engine handoff; procedural 2D clips are produced during render", "generation", ("image", "video_generation", "animation"), "automatic"),
-    ("audio", "Actual Hindi voice, music, ambience and sound-effect generation", "audio", ("text_to_speech", "audio", "licensed_music", "sound_effects"), "automatic"),
-    ("editing", "Edit timeline and audio-mix preparation for final render", "editing", ("video_editing", "video", "transcode"), "automatic"),
-    ("localization", "Subtitle/caption preparation and language asset generation", "localization", ("speech_to_text", "text_to_speech", "text"), "automatic"),
-    ("branding", "Watermark and channel-identity configuration for final render and delivery", "branding", ("thumbnail", "social_graphics"), "automatic"),
     ("render", "Final export at a verified resolution and codec", "rendering", ("video", "transcode"), "automatic"),
     ("package", "Manifest, metadata, captions and delivery bundle", "delivery", ("transcode", "documents"), "automatic"),
     ("publishing", "YouTube and social publishing after per-action approval", "publishing", (), "owner_required"),
@@ -62,20 +62,21 @@ _ROLE_STAGE_RULES = (
     ("visual_development", ("concept artist", "layout agent", "visual designer", "graphic designer",
                             "art director", "background designer", "infographic designer",
                             "product designer", "product demo agent", "logo designer")),
-    ("visual_development", ("ai video generator", "video generation agent", "image generator",
+    ("generation", ("ai video generator", "video generation agent", "image generator",
                     "image generation agent", "scene generation agent", "background generation agent",
                     "visual effects artist", "visual effects agent", "modeling agent", "3d modeler",
                     "texturing agent", "rigging setup agent", "rigging agent", "lighting agent",
                     "animation director", "2d animator", "3d animator", "character animator",
                     "stop motion", "motion graphics artist", "ai avatar agent", "lip sync agent", "vfx agent")),
-    ("script", ("voice generator", "voice generation agent", "voice artist", "voice actor", "voice director",
+    ("audio", ("voice generator", "voice generation agent", "voice artist", "voice actor", "voice director",
                "narrator", "recording agent", "consent-based voice cloning", "music composer",
-               "background music agent", "hindi narration agent", "sound effects agent", "sound designer", "audio editor", "audio mixer")),
-    ("storyboard", ("video editor", "visual editor", "cinematic editor", "colorist", "color correction agent",
+               "background music agent", "hindi narration agent", "sound effects agent", "sound designer",
+               "audio editor", "audio mixer")),
+    ("editing", ("video editor", "visual editor", "cinematic editor", "colorist", "color correction agent",
                  "editing specialist", "motion graphics editor", "compositing agent", "green screen compositor",
                  "vfx compositor", "2d vfx agent", "transition designer")),
-    ("script", ("subtitle creator", "subtitle agent", "localization", "translator", "caption specialist")),
-    ("strategy", ("thumbnail designer", "thumbnail optimizer", "title generator", "title writer",
+    ("localization", ("subtitle creator", "subtitle agent", "localization", "translator", "caption specialist")),
+    ("branding", ("thumbnail designer", "thumbnail optimizer", "title generator", "title writer",
                   "description writer", "hashtag", "tag expert", "tags researcher", "youtube seo",
                   "ctr optimizer", "branding agent")),
     ("quality", ("quality enhancer", "testing & qa", "quality reviewer", "compliance reviewer",
@@ -201,15 +202,13 @@ def build_pipeline_plan(
         "format_id": clean_format,
         "execution_started": False,
         "execution_allowed": False,
-        "stage_execution_implemented": True,
+        "stage_execution_implemented": False,
         "stage_role_dispatch_integrated": True,
         "stage_execution_note": (
-            "The queued worker executes assigned specialist/checker roles through the pre-approval creative package. "
-            "After explicit Owner review, the local media endpoint executes generation, audio, edit preparation, "
-            "localization, branding, render and package checkpoints. YouTube publishing remains a separate "
-            "per-upload Owner-authorized action; analytics sync requires a connected channel and learning "
-            "requires verified production and analytics evidence. The 21-stage plan is therefore not a claim "
-            "that every stage auto-executes without its required inputs or approvals."
+            "Existing specialist/checker roles execute a bounded creative-package workflow, and a separate "
+            "Owner-authorized local media worker handles generation through delivery checkpoints. This is not "
+            "full 21-stage execution: several planning, integration, publishing, analytics and learning stages "
+            "still require dedicated executors, verified external inputs or explicit Owner action."
         ),
         "free_first": True,
         "paid_auto_activation": False,
