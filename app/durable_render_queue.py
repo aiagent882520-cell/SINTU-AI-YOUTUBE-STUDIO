@@ -291,7 +291,23 @@ def update_progress(item_id: str, lease_token: str, progress: dict) -> bool:
         if row is None:
             return False
         current = json.loads(row["progress_json"] or "{}")
+        # Preserve a bounded, append-only execution trace as well as the latest
+        # checkpoint fields. This lets the Owner dashboard show what actually
+        # happened across retries without growing the SQLite row indefinitely.
+        previous_history = current.get("history")
+        history = list(previous_history) if isinstance(previous_history, list) else []
+        event = {
+            key: progress[key]
+            for key in ("phase", "detail", "updated_at", "render_percent",
+                        "scene_completed", "scene_total", "render_reused")
+            if key in progress
+        }
+        if event:
+            history.append(event)
+            history = history[-100:]
         current.update(progress)
+        if history:
+            current["history"] = history
         encoded = json.dumps(current, ensure_ascii=False, sort_keys=True)
         changed = conn.execute(
             "UPDATE studio_render_queue SET progress_json=?,updated_at=? WHERE id=? AND status='running' AND lease_token=? AND lease_expires_at>?",
