@@ -42,7 +42,11 @@ jobs:
           retention-days: 14
       - name: Fail workflow when recorded pytest evidence is not passing
         run: |
-          if ! grep -q '^Exit code: 0 dist_sintu/TEST_EVIDENCE.md; then
+          if ! grep -q '^Exit code: 0
+            echo 'pytest did not pass; inspect the uploaded TEST_EVIDENCE.md artifact.'
+            exit 1
+          fi
+ dist_sintu/TEST_EVIDENCE.md; then
             echo 'pytest did not pass; inspect the uploaded TEST_EVIDENCE.md artifact.'
             exit 1
           fi
