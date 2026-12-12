@@ -275,6 +275,12 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
     assert script_evidence["roles"][0]["role"] == "Prompt Writer"
     assert script_evidence["roles"][0]["output_sha256"]
     assert script_evidence["roles"][0]["checker_sequence"] > script_evidence["roles"][0]["builder_sequence"]
+    generation_stage = next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "generation")
+    generation_evidence = json.loads(generation_stage["evidence"])
+    assert generation_stage["status"] == "completed"
+    assert generation_evidence["kind"] == "approved_media_handoff"
+    assert generation_evidence["execution_status"] == "PLAN_APPROVED_NOT_EXECUTED"
+    assert generation_evidence["actual_execution"] == "deferred_until_authenticated_owner_approval_and_local_media_worker"
     quality_stage = next(stage for stage in result["pipeline_stages"] if stage["stage_id"] == "quality")
     quality_evidence = json.loads(quality_stage["evidence"])
     assert quality_evidence["kind"] == "independent_quality_review"

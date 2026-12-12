@@ -26,7 +26,7 @@ _STAGE_DEFINITIONS = (
     ("storyboard", "Shot list, scene order and timing", "preproduction", ("script", "planning"), "automatic"),
     ("character_bible", "Character identity, voice and continuity rules", "preproduction", ("planning", "image"), "automatic"),
     ("visual_development", "Art direction, scene prompts, locations, props and visual references", "visuals", ("image", "3d", "painting"), "automatic"),
-    ("generation", "AI scene-image generation and validated visual-engine handoff", "generation", ("image", "video_generation", "animation"), "automatic"),
+    ("generation", "AI scene-image generation brief and validated visual-engine handoff; actual inference after Owner approval", "generation", ("image", "video_generation", "animation"), "automatic"),
     ("audio", "Hindi voice, music, ambience and sound-effect generation", "audio", ("text_to_speech", "audio", "licensed_music", "sound_effects"), "automatic"),
     ("editing", "Edit timeline and audio-mix preparation", "editing", ("video_editing", "video", "transcode"), "automatic"),
     ("localization", "Subtitle/caption preparation and language assets", "localization", ("speech_to_text", "text_to_speech", "text"), "automatic"),

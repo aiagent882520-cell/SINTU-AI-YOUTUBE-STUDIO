@@ -1402,11 +1402,20 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                         "output_sha256": hashlib.sha256(builder["output_text"].encode("utf-8")).hexdigest(),
                         "checker_evidence": checker.get("evidence", []),
                     })
-                evidence_payload = {
-                    "kind": "approved_specialist_stage",
-                    "stage_id": stage_id,
-                    "roles": role_evidence,
-                }
+                if stage_id in {"generation", "audio", "editing", "localization", "branding"}:
+                    evidence_payload = {
+                        "kind": "approved_media_handoff",
+                        "stage_id": stage_id,
+                        "roles": role_evidence,
+                        "execution_status": "PLAN_APPROVED_NOT_EXECUTED",
+                        "actual_execution": "deferred_until_authenticated_owner_approval_and_local_media_worker",
+                    }
+                else:
+                    evidence_payload = {
+                        "kind": "approved_specialist_stage",
+                        "stage_id": stage_id,
+                        "roles": role_evidence,
+                    }
             if stage_id == "storyboard":
                 storyboard_roles = [
                     role for role in stage_roles
