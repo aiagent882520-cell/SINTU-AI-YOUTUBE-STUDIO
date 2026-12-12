@@ -58,3 +58,13 @@ def test_registered_source_paths_exist_in_checkout():
         if not (root / path).exists()
     }
     assert not missing, f"Feature register references missing paths: {sorted(missing)}"
+
+
+def test_source_inventory_counts_and_declared_paths_are_complete(tmp_path):
+    report = build_readiness_report(tmp_path)
+    assert report["source_present_count"] + report["source_missing_count"] == report["feature_count"]
+    assert report["source_present_count"] == 0
+    assert report["source_missing_count"] == report["feature_count"]
+    for feature, row in zip(FEATURES, report["features"]):
+        assert row["source_paths"] == list(feature["files"])
+        assert set(row["missing_paths"]).issubset(set(row["source_paths"]))
