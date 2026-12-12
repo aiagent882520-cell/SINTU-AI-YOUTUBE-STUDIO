@@ -34,6 +34,7 @@ def test_schema_migrates_existing_admin_users_and_creates_permission_store():
 def test_feature_route_registry_maps_known_paths_and_fails_closed():
     assert access_control.feature_for_path("/") == "dashboard"
     assert access_control.feature_for_path("/api/admin/youtube/status") == "youtube"
+    assert access_control.feature_for_path("/api/admin/feature-readiness") == "dashboard"
     assert access_control.feature_for_path("/api/admin/provider-settings") == "ai_settings"
     assert access_control.feature_for_path("/api/production/runs") == "production"
     assert access_control.feature_for_path("/api/offline-media") == "media_library"
