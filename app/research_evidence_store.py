@@ -99,3 +99,84 @@ def get_research_evidence(db_path, run_id, owner_username):
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
+
+def save_research_review_attestation(db_path, package, reviewer_username, reviewer_notes, validation):
+    """Persist an immutable principal-Owner attestation for one exact package digest."""
+    owner = str(reviewer_username or "").strip()
+    notes = str(reviewer_notes or "").strip()
+    if not owner or len(owner) > 120:
+        raise ValueError("Research reviewer identity is invalid.")
+    if not 20 <= len(notes) <= 4000:
+        raise ValueError("Research reviewer notes must contain 20 to 4000 characters.")
+    if not isinstance(package, dict) or not isinstance(validation, dict) or validation.get("valid") is not True:
+        raise ValueError("Only a structurally valid research package can receive a review attestation.")
+    canonical = json.dumps(package, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if validation.get("sha256") != digest:
+        raise ValueError("Research review digest does not match the submitted package.")
+    reviewed_at = datetime.now(timezone.utc).isoformat()
+    conn = _connect(db_path)
+    try:
+        _ensure_table(conn)
+        conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS production_research_review_attestations (
+                package_sha256 TEXT PRIMARY KEY,
+                reviewer_username TEXT NOT NULL,
+                reviewer_notes TEXT NOT NULL,
+                validation_json TEXT NOT NULL,
+                reviewed_at TEXT NOT NULL
+            )"""
+        )
+        conn.execute(
+            """INSERT OR IGNORE INTO production_research_review_attestations
+               (package_sha256,reviewer_username,reviewer_notes,validation_json,reviewed_at)
+               VALUES(?,?,?,?,?)""",
+            (digest, owner, notes, json.dumps(validation, ensure_ascii=False, sort_keys=True), reviewed_at),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return get_research_review_attestation(db_path, digest)
+
+
+def get_research_review_attestation(db_path, package_sha256):
+    """Read an attestation only when its key and stored validation digest agree."""
+    if not isinstance(package_sha256, str) or not re.fullmatch(r"[a-f0-9]{64}", package_sha256):
+        return None
+    conn = _connect(db_path)
+    try:
+        _ensure_table(conn)
+        conn.execute(
+            """CREATE TABLE IF NOT EXISTS production_research_review_attestations (
+                package_sha256 TEXT PRIMARY KEY,
+                reviewer_username TEXT NOT NULL,
+                reviewer_notes TEXT NOT NULL,
+                validation_json TEXT NOT NULL,
+                reviewed_at TEXT NOT NULL
+            )"""
+        )
+        conn.commit()
+        row = conn.execute(
+            """SELECT package_sha256,reviewer_username,reviewer_notes,validation_json,reviewed_at
+               FROM production_research_review_attestations WHERE package_sha256=?""",
+            (package_sha256,),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        return None
+    validation = json.loads(row["validation_json"])
+    if validation.get("valid") is not True or validation.get("sha256") != package_sha256:
+        raise ValueError("Stored research review attestation failed its integrity check.")
+    return {
+        "package_sha256": row["package_sha256"],
+        "reviewer_username": row["reviewer_username"],
+        "reviewer_notes": row["reviewer_notes"],
+        "validation": validation,
+        "reviewed_at": row["reviewed_at"],
+    }
