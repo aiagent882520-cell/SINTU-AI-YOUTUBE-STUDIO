@@ -5847,7 +5847,7 @@ class ResearchReviewInput(BaseModel):
 @app.post("/api/production/research/review")
 def review_production_research(payload: ResearchReviewInput, request: Request):
     """Run the documentary evidence gate after an explicit human review attestation."""
-    owner = _production_project_owner(request)
+    owner = _require_principal_ai_owner(request)
     if payload.reviewer_attestation is not True:
         raise HTTPException(
             status_code=403,
