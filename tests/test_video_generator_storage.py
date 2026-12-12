@@ -24,3 +24,23 @@ def test_store_video_atomically_cleans_partial_file_on_replace_error(tmp_path, m
     else:
         raise AssertionError("Expected a safe storage failure")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_production_requires_local_image_to_video_even_if_paid_video_is_available(monkeypatch):
+    monkeypatch.setattr(video_generator, "video_status", lambda: {
+        "local_available": False,
+        "local_image_to_video_available": False,
+        "local_image_to_video_diagnostics": {"reason": "I2V workflow is not configured"},
+        "paid_available": True,
+    })
+    try:
+        video_generator.generate_video(
+            "A cinematic moving scene",
+            reference_image_id="a" * 32,
+            require_local=True,
+        )
+    except video_generator.VideoUnavailable as exc:
+        assert "paid generation" in str(exc).lower()
+        assert "I2V workflow is not configured" in str(exc)
+    else:
+        raise AssertionError("Production must not silently switch to a paid video provider.")
