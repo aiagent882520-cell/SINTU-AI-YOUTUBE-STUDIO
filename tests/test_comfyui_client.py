@@ -1060,3 +1060,26 @@ def test_image_to_video_workflow_rejects_missing_video_conditioning_node():
         "3": {"class_type": "KSampler", "inputs": {"latent_image": ["2", 0]}},
     }
     assert "conditioning node" in comfyui_client._image_to_video_workflow_error(workflow)
+
+
+def test_image_to_video_status_fails_closed_for_disconnected_reference_graph(tmp_path, monkeypatch):
+    workflow = tmp_path / "disconnected-i2v.json"
+    workflow.write_text(json.dumps({
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_IMAGE__"}},
+        "2": {"class_type": "WanImageToVideo", "inputs": {
+            "width": "__SINTU_WIDTH__", "height": "__SINTU_HEIGHT__",
+            "length": "__SINTU_FRAMES__", "fps": "__SINTU_FPS__",
+            "prompt": "__SINTU_PROMPT__",
+        }},
+    }), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
+    monkeypatch.setenv("COMFYUI_IMAGE_TO_VIDEO_WORKFLOW_PATH", str(workflow))
+    monkeypatch.setattr(comfyui_client, "_request", mock_comfy_request)
+
+    status = comfyui_client.image_to_video_workflow_status()
+
+    assert status["server_reachable"] is True
+    assert status["workflow_configured"] is True
+    assert status["workflow_valid"] is False
+    assert status["available"] is False
+    assert "disconnected" in status["reason"]
