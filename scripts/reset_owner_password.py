@@ -37,7 +37,11 @@ def read_env_value(name: str) -> str:
 
 def database_path() -> Path:
     data_dir = os.environ.get("SINTU_DATA_DIR") or read_env_value("SINTU_DATA_DIR")
-    return (Path(data_dir).expanduser() if data_dir else ROOT.parent).resolve() / "sintu_studio.db"
+    base = Path(data_dir).expanduser() if data_dir else ROOT.parent
+    if not base.is_absolute():
+        base = Path.cwd() / base
+    # Keep the final path unresolved so main() can detect a symlink before opening it.
+    return base / "sintu_studio.db"
 
 
 def hash_password(password: str) -> str:
