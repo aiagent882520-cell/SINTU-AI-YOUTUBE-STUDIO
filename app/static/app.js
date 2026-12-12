@@ -1229,7 +1229,7 @@ checkVoiceService();
 async function checkImageService() {
   try {
     const info = await request("/api/images/capabilities");
-    window.SINTU_IMAGE_LOCAL_AVAILABLE=!!info.local_available;
+    window.SINTU_IMAGE_LOCAL_AVAILABLE=!!info.ai_available;
     window.SINTU_IMAGE_CONSISTENCY_AVAILABLE=!!info.image_consistency_available;
     const referenceDiagnostic = info.image_consistency_diagnostics || {};
     $("imageReferenceNotice").textContent = info.image_consistency_available
@@ -1243,10 +1243,8 @@ async function checkImageService() {
     const detail = issues.length ? issues.join(" · ") : (diagnostic.reason || "");
     $("imageNotice").textContent = info.ai_available
       ? "Ready: ComfyUI generative AI image workflow · no paid API."
-      : info.available && info.enabled_by_admin && info.provider_configured && info.access_token_configured
-        ? "Optional paid image provider is configured. " + (detail || "")
-        : "AI image engine not ready. Procedural fallback is illustration, not generative AI. " + (detail || "Configure COMFYUI_IMAGE_WORKFLOW_PATH and start ComfyUI.");
-    $("imageButton").disabled = !info.available;
+      : "AI image engine not ready. Procedural illustration is a separate fallback, not generative AI; AI Image Studio is disabled until ComfyUI is ready. " + (detail || "Configure COMFYUI_IMAGE_WORKFLOW_PATH and start ComfyUI.");
+    $("imageButton").disabled = !info.ai_available;
   } catch (error) {
     $("imageNotice").textContent = "Image service status unavailable.";
     $("imageButton").disabled = true;
