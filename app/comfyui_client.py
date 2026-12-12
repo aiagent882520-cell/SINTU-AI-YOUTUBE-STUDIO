@@ -256,6 +256,7 @@ def _request(url, data=None, timeout=30):
         return response.read()
 
 _MAX_IMAGE_OUTPUT_BYTES = 25 * 1024 * 1024
+_MAX_REFERENCE_IMAGE_PIXELS = 40_000_000
 _MAX_VIDEO_OUTPUT_BYTES = 256 * 1024 * 1024
 
 
@@ -430,6 +431,11 @@ def _upload_reference_image(base, image_path):
     try:
         with Image.open(path) as image:
             image_format = image.format
+            width, height = image.size
+            if (not isinstance(width, int) or not isinstance(height, int)
+                    or width <= 0 or height <= 0
+                    or width * height > _MAX_REFERENCE_IMAGE_PIXELS):
+                raise ComfyUIUnavailable("Reference image dimensions exceed the safe 40-megapixel limit.")
             image.verify()
     except Exception:
         raise ComfyUIUnavailable("Reference image is not a valid supported image.") from None

@@ -855,3 +855,26 @@ def test_reference_image_upload_rejects_non_image_before_network(tmp_path, monke
                         lambda *args, **kwargs: pytest.fail("invalid image must not be uploaded"))
     with pytest.raises(comfyui_client.ComfyUIUnavailable, match="not a valid supported image"):
         comfyui_client._upload_reference_image("http://127.0.0.1:8188", image_path)
+
+
+def test_reference_image_upload_rejects_decompression_bomb_dimensions(tmp_path, monkeypatch):
+    import pytest
+
+    image_path = tmp_path / "reference.png"
+    image_path.write_bytes(b"placeholder")
+
+    class OversizedImage:
+        format = "PNG"
+        size = (100_000, 100_000)
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def verify(self):
+            pytest.fail("oversized image must be rejected before full decode")
+
+    monkeypatch.setattr(comfyui_client.Image, "open", lambda path: OversizedImage())
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen",
+                        lambda *args, **kwargs: pytest.fail("oversized image must not be uploaded"))
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="40-megapixel limit"):
+        comfyui_client._upload_reference_image("http://127.0.0.1:8188", image_path)
