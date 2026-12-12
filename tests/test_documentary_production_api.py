@@ -146,3 +146,18 @@ def test_documentary_video_gate_rejects_still_image_slideshow_fallback():
     assert main._documentary_video_requirement_error({
         "local_image_to_video_available": True,
     }) is None
+
+
+
+def test_cinematic_video_gate_rejects_still_image_slideshow_fallback():
+    assert main._cinematic_video_requirement_error({
+        "local_image_to_video_available": False,
+        "local_image_to_video_diagnostics": {"reason": "I2V model is not installed."},
+    }) == (
+        "AI cinematic video production requires real local image-to-video motion for every scene; "
+        "still-image camera pans and slideshow output are not accepted as AI video. "
+        "I2V model is not installed."
+    )
+    assert main._cinematic_video_requirement_error({
+        "local_image_to_video_available": True,
+    }) is None

@@ -6123,9 +6123,22 @@ def _documentary_image_requirement_error(image_health: dict) -> str | None:
     )
 
 
+def _cinematic_video_requirement_error(video_health: dict) -> str | None:
+    """Require real local image-to-video inference instead of silently exporting a still-image slideshow."""
+    if video_health.get("local_image_to_video_available") is True:
+        return None
+    diagnostics = video_health.get("local_image_to_video_diagnostics") or {}
+    reason = diagnostics.get("reason") or "Configure and validate a local ComfyUI image-to-video workflow."
+    return (
+        "AI cinematic video production requires real local image-to-video motion for every scene; "
+        "still-image camera pans and slideshow output are not accepted as AI video. " + str(reason)
+    )
+
+
 def _documentary_video_requirement_error(video_health: dict) -> str | None:
     """Require real local image-to-video inference for documentary motion; never downgrade to a slideshow."""
-    if video_health.get("local_image_to_video_available") is True:
+    error = _cinematic_video_requirement_error(video_health)
+    if error is None:
         return None
     diagnostics = video_health.get("local_image_to_video_diagnostics") or {}
     reason = diagnostics.get("reason") or "Configure and validate a local ComfyUI image-to-video workflow."
@@ -6133,7 +6146,6 @@ def _documentary_video_requirement_error(video_health: dict) -> str | None:
         "Documentary production requires real local AI image-to-video motion for every scene; "
         "still-image camera pans and procedural slideshow output are not accepted. " + str(reason)
     )
-
 
 def _documentary_voice_requirement_error(format_id: str, voice_health: dict) -> str | None:
     """Prevent synthetic eSpeak fallback from silently degrading documentary narration."""
@@ -6377,7 +6389,12 @@ def _produce_approved_run_media(
     if image_error:
         raise HTTPException(status_code=503, detail=image_error)
     video_capability = video_status()
-    video_error = _documentary_video_requirement_error(video_capability) if is_documentary else None
+    video_error = (
+        _documentary_video_requirement_error(video_capability)
+        if is_documentary else
+        _cinematic_video_requirement_error(video_capability)
+        if not use_procedural_2d else None
+    )
     if video_error:
         raise HTTPException(status_code=503, detail=video_error)
     if not is_documentary and not use_procedural_2d and not image_health.get("local_available"):
