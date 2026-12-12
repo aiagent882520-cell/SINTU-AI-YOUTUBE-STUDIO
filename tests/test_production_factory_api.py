@@ -593,6 +593,7 @@ def test_documentary_run_requires_persisted_owner_attestation_for_exact_package(
 
 
 def test_documentary_run_accepts_only_the_exact_owner_reviewed_package(monkeypatch, tmp_path):
+    import pytest
     from fastapi import BackgroundTasks, HTTPException
 
     monkeypatch.setattr(main, "DB_PATH", tmp_path / "review.sqlite3")
