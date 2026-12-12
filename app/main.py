@@ -6709,7 +6709,15 @@ def _produce_approved_run_media(
             voice_result = generate_voiceover(narration)
             try:
                 audio_checkpoint, _audio_path = create_media_asset_checkpoint(
-                    AUDIO_DIR, voice_result, id_field="audio_id",
+                    AUDIO_DIR,
+                    {
+                        **voice_result,
+                        "provider": str(
+                            voice_result.get("provider")
+                            or ("Local TTS" if voice_result.get("local") else "configured voice provider")
+                        ),
+                    },
+                    id_field="audio_id",
                     allowed_extensions={".wav", ".mp3"},
                 )
             except ValueError as exc:
