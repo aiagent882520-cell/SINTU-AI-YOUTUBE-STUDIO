@@ -5838,6 +5838,45 @@ def create_production_research_draft(payload: ResearchDraftInput, request: Reque
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
+class ResearchReviewInput(BaseModel):
+    package: dict
+    reviewer_attestation: bool = False
+    reviewer_notes: str = Field(min_length=20, max_length=4000)
+
+
+@app.post("/api/production/research/review")
+def review_production_research(payload: ResearchReviewInput, request: Request):
+    """Run the documentary evidence gate after an explicit human review attestation."""
+    owner = _production_project_owner(request)
+    if payload.reviewer_attestation is not True:
+        raise HTTPException(
+            status_code=403,
+            detail="A human reviewer must inspect the source material and explicitly attest before this review gate can pass.",
+        )
+    if not payload.reviewer_notes.strip():
+        raise HTTPException(status_code=422, detail="Reviewer notes are required.")
+    validation = validate_documentary_evidence_for_production(payload.package)
+    return {
+        "reviewer": owner,
+        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "reviewer_notes": payload.reviewer_notes.strip(),
+        "validation": validation,
+        "production_gate_passed": validation["valid"] is True,
+        "gate_type": "STRUCTURAL_TRACEABILITY_WITH_HUMAN_ATTESTATION",
+        "acceptance_boundary": (
+            "Human attestation and structural traceability only. This endpoint does not "
+            "independently authenticate publishers, prove source independence, or determine "
+            "whether a cited source actually supports its claim. A reviewer must inspect the "
+            "original source material before attesting."
+        ),
+        "next_action": (
+            "Submit this exact package as research_evidence to the production run endpoint."
+            if validation["valid"] else
+            "Resolve every validation error and review the original sources before retrying."
+        ),
+    }
+
+
 @app.get("/api/production/runs/{run_id}/research-evidence")
 def production_run_research_evidence(run_id: str, request: Request):
     if not re.fullmatch(r"[a-f0-9]{32}", run_id):
