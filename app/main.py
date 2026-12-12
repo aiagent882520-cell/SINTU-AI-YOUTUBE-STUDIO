@@ -6552,127 +6552,9 @@ def _produce_approved_run_media(
                 "generation", "Preparing the selected scene-aware procedural 2D animation.",
                 scene_total=len(scene_prompts), scene_completed=len(scene_prompts),
             )
-        # Generate real image-conditioned motion clips only when a separately
-        # validated local ComfyUI I2V workflow is configured. Never label a still
-        # image/zoom render as an AI-generated video clip.
-        if (created_images and len(created_images) == len(scene_prompts)
-                and 3 <= payload.seconds_per_scene <= 10
-                and video_capability.get("local_image_to_video_available")):
-            report_progress(
-                "generation", "Local image-to-video clip generation started.",
-                video_scene_total=len(scene_prompts), video_scene_completed=0,
-                video_clip_mode="ComfyUI image-to-video",
-                scene_transition_mode="owner_defined_per_scene" if payload.scene_transitions else "default_fade",
-            )
-            clip_resolution = "1080p" if resolution in {"1080x1920", "1920x1080"} else "720p"
-            clip_aspect = "9:16" if resolution in {"720x1280", "1080x1920"} else "16:9"
-            for scene_number, (prompt, image_id) in enumerate(zip(visual_scene_prompts, created_images), start=1):
-                cached_clip = cached_scene_video_clips[scene_number - 1] if scene_number <= len(cached_scene_video_clips) else None
-                cached_video_id = cached_clip.get("video_id") if isinstance(cached_clip, dict) else None
-                cached_video_provider = cached_clip.get("provider") if isinstance(cached_clip, dict) else None
-                cached_video_sha = cached_clip.get("sha256") if isinstance(cached_clip, dict) else None
-                cached_video_size = cached_clip.get("size_bytes") if isinstance(cached_clip, dict) else None
-                clip_prompt_hash = hashlib.sha256(
-                    (prompt + "\nreference_image_id=" + image_id).encode("utf-8")
-                ).hexdigest()
-                cached_video_prompt_hash = cached_clip.get("prompt_sha256") if isinstance(cached_clip, dict) else None
-                cached_video_reference_id = cached_clip.get("reference_image_id") if isinstance(cached_clip, dict) else None
-                clip_path = AI_VIDEO_DIR / f"{cached_video_id}.mp4" if isinstance(cached_video_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_video_id) else None
-                cached_video_valid = False
-                if (clip_path is not None and clip_path.is_file() and not clip_path.is_symlink()
-                        and clip_path.resolve().is_relative_to(AI_VIDEO_DIR.resolve())
-                        and cached_video_provider == "ComfyUI (local)"
-                        and cached_video_prompt_hash == clip_prompt_hash
-                        and cached_video_reference_id == image_id
-                        and isinstance(cached_video_sha, str) and re.fullmatch(r"[a-f0-9]{64}", cached_video_sha)
-                        and isinstance(cached_video_size, int) and not isinstance(cached_video_size, bool)):
-                    try:
-                        cached_video_valid = (
-                            clip_path.stat().st_size == cached_video_size
-                            and _sha256_file(clip_path) == cached_video_sha
-                        )
-                    except OSError:
-                        cached_video_valid = False
-                if cached_video_valid:
-                    video_id = cached_video_id
-                    video_provider = cached_video_provider
-                    reused_video_clips += 1
-                else:
-                    clip_result = None
-                    last_clip_error = None
-                    for clip_attempt in range(1, 3):
-                        report_progress(
-                            "generation",
-                            f"Scene {scene_number}/{len(scene_prompts)} AI clip attempt {clip_attempt}/2.",
-                            video_scene_total=len(scene_prompts),
-                            video_scene_completed=scene_number - 1,
-                            video_clip_attempt=clip_attempt,
-                            video_clip_retries=clip_attempt - 1,
-                        )
-                        try:
-                            clip_result = generate_video(
-                                prompt, aspect_ratio=clip_aspect, resolution=clip_resolution,
-                                style="documentary" if is_documentary else "cinematic",
-                                reference_image_id=image_id,
-                                duration_seconds=payload.seconds_per_scene,
-                                _status=video_capability,
-                            )
-                            last_clip_error = None
-                            break
-                        except Exception as exc:
-                            last_clip_error = exc
-                            report_progress(
-                                "generation",
-                                f"Scene {scene_number} AI clip attempt {clip_attempt}/2 failed: {str(exc)[:220]}",
-                                video_scene_total=len(scene_prompts),
-                                video_scene_completed=scene_number - 1,
-                                video_clip_attempt=clip_attempt,
-                                video_clip_retrying=clip_attempt < 2,
-                            )
-                    if last_clip_error is not None or not isinstance(clip_result, dict):
-                        raise RenderFailed(
-                            f"Scene {scene_number} AI image-to-video failed after 2 attempts: "
-                            + str(last_clip_error or "No valid clip result.")
-                        )
-                    video_id = clip_result.get("video_id")
-                    video_provider = str(clip_result.get("provider") or "").strip()
-                    if (not isinstance(video_id, str) or not re.fullmatch(r"[a-f0-9]{32}", video_id)
-                            or video_provider != "ComfyUI (local)"):
-                        raise RenderFailed("Image-to-video engine returned an invalid or non-local clip.")
-                    clip_path = AI_VIDEO_DIR / f"{video_id}.mp4"
-                    if (clip_path.is_symlink() or not clip_path.is_file()
-                            or not clip_path.resolve().is_relative_to(AI_VIDEO_DIR.resolve())):
-                        raise RenderFailed("Image-to-video engine did not persist a safe MP4 clip.")
-                    cached_video_sha = _sha256_file(clip_path)
-                    cached_video_size = clip_path.stat().st_size
-                created_video_clips.append(video_id)
-                created_video_providers.append(video_provider)
-                created_video_checkpoints.append({
-                    "video_id": video_id, "provider": video_provider,
-                    "prompt_sha256": clip_prompt_hash,
-                    "reference_image_id": image_id,
-                    "sha256": cached_video_sha, "size_bytes": cached_video_size,
-                })
-                report_progress(
-                    "generation", f"Scene {scene_number}/{len(scene_prompts)} AI motion clip ready.",
-                    video_scene_total=len(scene_prompts), video_scene_completed=scene_number,
-                    video_clips_reused=reused_video_clips,
-                    scene_video_clips=list(created_video_checkpoints),
-                )
-        elif created_images:
-            reason = (video_capability.get("local_image_to_video_diagnostics") or {}).get("reason")
-            if not 3 <= payload.seconds_per_scene <= 10:
-                reason = "Per-scene duration must be 3–10 seconds for the current AI video generator."
-            report_progress(
-                "generation",
-                "AI image-to-video unavailable; retaining still-image storyboard mode. " + str(reason or "Configure a local ComfyUI I2V workflow."),
-                video_scene_total=len(scene_prompts), video_scene_completed=0,
-                video_clip_mode="unavailable; still-image mode only",
-            )
         generation_evidence = (
             f"Generated {len(created_images)} scene images; providers={json.dumps(created_image_providers, ensure_ascii=False)}; "
-            f"character_consistency={'reference_image_conditioned' if image_health.get('image_consistency_available') else 'prompt_anchor_only'}; "
-            f"AI video clips={len(created_video_clips)}; clip providers={json.dumps(created_video_providers, ensure_ascii=False)}."
+            f"character_consistency={'reference_image_conditioned' if image_health.get('image_consistency_available') else 'prompt_anchor_only'}."
             if created_images else
             "Scene prompt set accepted for the selected procedural 2D format; native clip synthesis is performed by the animation renderer."
         )
@@ -6827,11 +6709,133 @@ def _produce_approved_run_media(
             run_id, "audio", "completed", owner_username=owner,
             evidence=f"Verified local narration file and original music file; voice={voice_result.get('provider', 'local')}; music={music_result.get('provider', 'local')}.",
         )
-        report_progress("editing", "Preparing ordered scene edit timeline.", scene_total=len(scene_prompts), scene_completed=len(scene_prompts))
+        report_progress("editing", "Preparing image-conditioned motion and ordered scene edit timeline.", scene_total=len(scene_prompts), scene_completed=len(scene_prompts))
         transition_owner_media_stage(run_id, "editing", "running", owner_username=owner)
+        # Generate real image-conditioned motion clips only when a separately
+        # validated local ComfyUI I2V workflow is configured. Never label a still
+        # image/zoom render as an AI-generated video clip.
+        if (created_images and len(created_images) == len(scene_prompts)
+                and 3 <= payload.seconds_per_scene <= 10
+                and video_capability.get("local_image_to_video_available")):
+            report_progress(
+                "editing", "Local image-to-video clip generation started.",
+                video_scene_total=len(scene_prompts), video_scene_completed=0,
+                video_clip_mode="ComfyUI image-to-video",
+                scene_transition_mode="owner_defined_per_scene" if payload.scene_transitions else "default_fade",
+            )
+            clip_resolution = "1080p" if resolution in {"1080x1920", "1920x1080"} else "720p"
+            clip_aspect = "9:16" if resolution in {"720x1280", "1080x1920"} else "16:9"
+            for scene_number, (prompt, image_id) in enumerate(zip(visual_scene_prompts, created_images), start=1):
+                cached_clip = cached_scene_video_clips[scene_number - 1] if scene_number <= len(cached_scene_video_clips) else None
+                cached_video_id = cached_clip.get("video_id") if isinstance(cached_clip, dict) else None
+                cached_video_provider = cached_clip.get("provider") if isinstance(cached_clip, dict) else None
+                cached_video_sha = cached_clip.get("sha256") if isinstance(cached_clip, dict) else None
+                cached_video_size = cached_clip.get("size_bytes") if isinstance(cached_clip, dict) else None
+                clip_prompt_hash = hashlib.sha256(
+                    (prompt + "\nreference_image_id=" + image_id).encode("utf-8")
+                ).hexdigest()
+                cached_video_prompt_hash = cached_clip.get("prompt_sha256") if isinstance(cached_clip, dict) else None
+                cached_video_reference_id = cached_clip.get("reference_image_id") if isinstance(cached_clip, dict) else None
+                clip_path = AI_VIDEO_DIR / f"{cached_video_id}.mp4" if isinstance(cached_video_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_video_id) else None
+                cached_video_valid = False
+                if (clip_path is not None and clip_path.is_file() and not clip_path.is_symlink()
+                        and clip_path.resolve().is_relative_to(AI_VIDEO_DIR.resolve())
+                        and cached_video_provider == "ComfyUI (local)"
+                        and cached_video_prompt_hash == clip_prompt_hash
+                        and cached_video_reference_id == image_id
+                        and isinstance(cached_video_sha, str) and re.fullmatch(r"[a-f0-9]{64}", cached_video_sha)
+                        and isinstance(cached_video_size, int) and not isinstance(cached_video_size, bool)):
+                    try:
+                        cached_video_valid = (
+                            clip_path.stat().st_size == cached_video_size
+                            and _sha256_file(clip_path) == cached_video_sha
+                        )
+                    except OSError:
+                        cached_video_valid = False
+                if cached_video_valid:
+                    video_id = cached_video_id
+                    video_provider = cached_video_provider
+                    reused_video_clips += 1
+                else:
+                    clip_result = None
+                    last_clip_error = None
+                    for clip_attempt in range(1, 3):
+                        report_progress(
+                            "editing",
+                            f"Scene {scene_number}/{len(scene_prompts)} AI clip attempt {clip_attempt}/2.",
+                            video_scene_total=len(scene_prompts),
+                            video_scene_completed=scene_number - 1,
+                            video_clip_attempt=clip_attempt,
+                            video_clip_retries=clip_attempt - 1,
+                        )
+                        try:
+                            clip_result = generate_video(
+                                prompt, aspect_ratio=clip_aspect, resolution=clip_resolution,
+                                style="documentary" if is_documentary else "cinematic",
+                                reference_image_id=image_id,
+                                duration_seconds=payload.seconds_per_scene,
+                                _status=video_capability,
+                            )
+                            last_clip_error = None
+                            break
+                        except Exception as exc:
+                            last_clip_error = exc
+                            report_progress(
+                                "editing",
+                                f"Scene {scene_number} AI clip attempt {clip_attempt}/2 failed: {str(exc)[:220]}",
+                                video_scene_total=len(scene_prompts),
+                                video_scene_completed=scene_number - 1,
+                                video_clip_attempt=clip_attempt,
+                                video_clip_retrying=clip_attempt < 2,
+                            )
+                    if last_clip_error is not None or not isinstance(clip_result, dict):
+                        raise RenderFailed(
+                            f"Scene {scene_number} AI image-to-video failed after 2 attempts: "
+                            + str(last_clip_error or "No valid clip result.")
+                        )
+                    video_id = clip_result.get("video_id")
+                    video_provider = str(clip_result.get("provider") or "").strip()
+                    if (not isinstance(video_id, str) or not re.fullmatch(r"[a-f0-9]{32}", video_id)
+                            or video_provider != "ComfyUI (local)"):
+                        raise RenderFailed("Image-to-video engine returned an invalid or non-local clip.")
+                    clip_path = AI_VIDEO_DIR / f"{video_id}.mp4"
+                    if (clip_path.is_symlink() or not clip_path.is_file()
+                            or not clip_path.resolve().is_relative_to(AI_VIDEO_DIR.resolve())):
+                        raise RenderFailed("Image-to-video engine did not persist a safe MP4 clip.")
+                    cached_video_sha = _sha256_file(clip_path)
+                    cached_video_size = clip_path.stat().st_size
+                created_video_clips.append(video_id)
+                created_video_providers.append(video_provider)
+                created_video_checkpoints.append({
+                    "video_id": video_id, "provider": video_provider,
+                    "prompt_sha256": clip_prompt_hash,
+                    "reference_image_id": image_id,
+                    "sha256": cached_video_sha, "size_bytes": cached_video_size,
+                })
+                report_progress(
+                    "editing", f"Scene {scene_number}/{len(scene_prompts)} AI motion clip ready.",
+                    video_scene_total=len(scene_prompts), video_scene_completed=scene_number,
+                    video_clips_reused=reused_video_clips,
+                    scene_video_clips=list(created_video_checkpoints),
+                )
+        elif created_images:
+            reason = (video_capability.get("local_image_to_video_diagnostics") or {}).get("reason")
+            if not 3 <= payload.seconds_per_scene <= 10:
+                reason = "Per-scene duration must be 3–10 seconds for the current AI video generator."
+            report_progress(
+                "editing",
+                "AI image-to-video unavailable; retaining still-image storyboard mode. " + str(reason or "Configure a local ComfyUI I2V workflow."),
+                video_scene_total=len(scene_prompts), video_scene_completed=0,
+                video_clip_mode="unavailable; still-image mode only",
+            )
         transition_owner_media_stage(
             run_id, "editing", "completed", owner_username=owner,
-            evidence=f"Prepared ordered {len(scene_prompts)}-scene edit timeline; {payload.seconds_per_scene}s per scene; fade transitions; final mux follows in render stage.",
+            evidence=(
+                f"Prepared ordered {len(scene_prompts)}-scene edit timeline; {payload.seconds_per_scene}s per scene; "
+                f"image-conditioned AI motion clips={len(created_video_clips)}; "
+                f"motion providers={json.dumps(created_video_providers, ensure_ascii=False)}; "
+                "final mux follows in render stage."
+            ),
         )
         report_progress("localization", "Preparing Hindi subtitle cues.")
         transition_owner_media_stage(run_id, "localization", "running", owner_username=owner)
