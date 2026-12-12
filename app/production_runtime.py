@@ -1371,7 +1371,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 return
             start_pipeline_stage("research")
             try:
-                language = "hi" if re.search(r"[\\u0900-\\u097f]", str(run.get("topic", ""))) else "en"
+                language = "hi" if re.search(r"[\u0900-\u097f]", str(run.get("topic", ""))) else "en"
                 discovery = discover_research_sources(
                     str(run.get("topic", ""))[:1000], language=language, max_results_per_provider=3,
                 )
