@@ -1,6 +1,7 @@
 """Local-only ComfyUI API workflow runner for free image generation."""
 import json
 import os
+from io import BytesIO
 import secrets
 import time
 import urllib.parse
@@ -338,10 +339,11 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240, reference_i
                     "subfolder": image_info.get("subfolder", ""),
                     "type": image_info.get("type", "output")
                 })
-                return _request_media(
+                image_bytes = _request_media(
                     base + "/view?" + query, timeout=30,
                     max_bytes=_MAX_IMAGE_OUTPUT_BYTES, media_kind="image"
                 )
+                return _validate_generated_image(image_bytes, width, height)
         raise ComfyUIUnavailable("ComfyUI image generation timed out.")
     except ComfyUIUnavailable:
         raise
@@ -350,6 +352,24 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240, reference_i
 
 
 
+
+
+def _validate_generated_image(payload, expected_width, expected_height):
+    """Require ComfyUI's image result to be a decodable image at requested dimensions."""
+    try:
+        with Image.open(BytesIO(payload)) as image:
+            image_format = image.format
+            actual_size = image.size
+            image.verify()
+    except Exception:
+        raise ComfyUIUnavailable("ComfyUI returned an undecodable image artifact.") from None
+    if image_format not in {"PNG", "JPEG", "WEBP"}:
+        raise ComfyUIUnavailable("ComfyUI returned an unsupported image format.")
+    if actual_size != (expected_width, expected_height):
+        raise ComfyUIUnavailable(
+            "ComfyUI image dimensions do not match the requested output dimensions."
+        )
+    return payload
 
 def _image_output_items(history_entry):
     """Return valid image file descriptors from ComfyUI history output nodes."""

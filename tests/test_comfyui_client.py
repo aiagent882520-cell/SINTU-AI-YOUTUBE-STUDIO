@@ -318,13 +318,18 @@ def test_comfyui_image_generation_submits_replaced_workflow_and_downloads_output
         raise AssertionError("Unexpected ComfyUI URL: " + url)
 
     monkeypatch.setattr(comfyui_client, "_request", fake_request)
+    from io import BytesIO
+    from PIL import Image
+    image_buffer = BytesIO()
+    Image.new("RGB", (768, 1360), (30, 60, 90)).save(image_buffer, format="PNG")
+    valid_png = image_buffer.getvalue()
     def fake_media(url, timeout, max_bytes, media_kind):
         assert "/view?" in url and "scene.png" in url
         assert media_kind == "image"
-        return b"realistic-png-test-bytes"
+        return valid_png
     monkeypatch.setattr(comfyui_client, "_request_media", fake_media)
     result = comfyui_client.generate_image_bytes("A cinematic forest", 768, 1360, timeout_seconds=5)
-    assert result == b"realistic-png-test-bytes"
+    assert result == valid_png
     inputs = submitted_workflows[0]["2"]["inputs"]
     assert inputs["text"] == "A cinematic forest"
     assert inputs["width"] == 768
@@ -878,3 +883,18 @@ def test_reference_image_upload_rejects_decompression_bomb_dimensions(tmp_path, 
                         lambda *args, **kwargs: pytest.fail("oversized image must not be uploaded"))
     with pytest.raises(comfyui_client.ComfyUIUnavailable, match="40-megapixel limit"):
         comfyui_client._upload_reference_image("http://127.0.0.1:8188", image_path)
+
+
+def test_generated_image_validation_rejects_corrupt_and_wrong_sized_artifacts():
+    from io import BytesIO
+    from PIL import Image
+    import pytest
+
+    image_buffer = BytesIO()
+    Image.new("RGB", (64, 96), (10, 20, 30)).save(image_buffer, format="PNG")
+    valid_png = image_buffer.getvalue()
+    assert comfyui_client._validate_generated_image(valid_png, 64, 96) == valid_png
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="undecodable image"):
+        comfyui_client._validate_generated_image(b"not-an-image", 64, 96)
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="dimensions do not match"):
+        comfyui_client._validate_generated_image(valid_png, 96, 64)
