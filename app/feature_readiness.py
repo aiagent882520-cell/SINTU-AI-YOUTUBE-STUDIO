@@ -66,7 +66,7 @@ FEATURES: tuple[dict, ...] = (
              ("ComfyUI health check", "workflow schema validation", "real queued prompt and output retrieval"),
              device_required=True, external_dependencies=("ComfyUI runtime, model weights, and compatible memory capacity",)),
     _feature("image_provenance", "Media provenance and image source tracking", "image_video",
-             ("app/media_provenance.py", "app/commons_image_source.py"),
+             ("app/media_provenance.py", "app/commons_image_source.py", "app/media_asset_checkpoint.py"),
              ("source attribution", "generated-versus-retrieved labeling", "metadata persistence")),
     _feature("video_generation", "AI video generation adapter", "image_video",
              ("app/video_generator.py", "app/comfyui_client.py"),
