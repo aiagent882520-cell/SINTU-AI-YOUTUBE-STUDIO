@@ -1366,44 +1366,45 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 evidence=json.dumps(evidence_payload, ensure_ascii=False, sort_keys=True),
             )
         def execute_candidate_research():
+            nonlocal research_context_instruction
             if stage_status("research") not in {"pending", "paused"}:
-                return
-                start_pipeline_stage("research")
-                try:
-                    language = "hi" if re.search(r"[\\u0900-\\u097f]", str(run.get("topic", ""))) else "en"
-                    discovery = discover_research_sources(
-                        str(run.get("topic", ""))[:1000], language=language, max_results_per_provider=3,
-                    )
-                    candidate_sources = discovery.get("sources", []) if isinstance(discovery, dict) else []
-                    if not candidate_sources:
-                        raise ResearchDiscoveryError("No public source candidates were returned.")
-                    discovery_payload = {
-                        "kind": "public_research_candidate_discovery",
-                        "schema_version": 1,
-                        "provider_status": discovery.get("provider_status", {}),
-                        "source_count": len(candidate_sources),
-                        "sources": candidate_sources[:10],
-                        "claim_verification": "NOT_PERFORMED",
-                        "claim_source_links_created_automatically": False,
-                        "human_source_review_required": True,
-                        "production_fact_check_pass": False,
-                    }
-                    transition_pipeline_stage(
-                        run_id, "research", "completed", owner_username=owner_username or "local",
-                        worker_token=worker_token,
-                        evidence=json.dumps(discovery_payload, ensure_ascii=False, sort_keys=True),
-                    )
-                    research_context_instruction += (
-                        "PUBLIC RESEARCH CANDIDATES (unverified; do not cite as proof or infer claim support):\\n"
-                        + json.dumps(candidate_sources[:10], ensure_ascii=False)
-                        + "\\nEvery factual claim remains unverified until a human links and reviews source evidence.\\n"
-                    )
-                except (ResearchDiscoveryError, ValueError, TypeError) as exc:
-                    transition_pipeline_stage(
-                        run_id, "research", "skipped", owner_username=owner_username or "local",
-                        worker_token=worker_token,
-                        issues=[f"Research discovery not completed: {str(exc)[:300]}", "Factual claims remain unverified."],
-                    )
+            return
+            start_pipeline_stage("research")
+            try:
+                language = "hi" if re.search(r"[\\u0900-\\u097f]", str(run.get("topic", ""))) else "en"
+                discovery = discover_research_sources(
+                    str(run.get("topic", ""))[:1000], language=language, max_results_per_provider=3,
+                )
+                candidate_sources = discovery.get("sources", []) if isinstance(discovery, dict) else []
+                if not candidate_sources:
+                    raise ResearchDiscoveryError("No public source candidates were returned.")
+                discovery_payload = {
+                    "kind": "public_research_candidate_discovery",
+                    "schema_version": 1,
+                    "provider_status": discovery.get("provider_status", {}),
+                    "source_count": len(candidate_sources),
+                    "sources": candidate_sources[:10],
+                    "claim_verification": "NOT_PERFORMED",
+                    "claim_source_links_created_automatically": False,
+                    "human_source_review_required": True,
+                    "production_fact_check_pass": False,
+                }
+                transition_pipeline_stage(
+                    run_id, "research", "completed", owner_username=owner_username or "local",
+                    worker_token=worker_token,
+                    evidence=json.dumps(discovery_payload, ensure_ascii=False, sort_keys=True),
+                )
+                research_context_instruction += (
+                    "PUBLIC RESEARCH CANDIDATES (unverified; do not cite as proof or infer claim support):\\n"
+                    + json.dumps(candidate_sources[:10], ensure_ascii=False)
+                    + "\\nEvery factual claim remains unverified until a human links and reviews source evidence.\\n"
+                )
+            except (ResearchDiscoveryError, ValueError, TypeError) as exc:
+                transition_pipeline_stage(
+                    run_id, "research", "skipped", owner_username=owner_username or "local",
+                    worker_token=worker_token,
+                    issues=[f"Research discovery not completed: {str(exc)[:300]}", "Factual claims remain unverified."],
+                )
         # Deterministic intake executor: validate and fingerprint the actual run brief
         # before any model handoff. This is evidence-backed execution, not a model claim.
         if stage_status("intake") in {"pending", "paused"}:
