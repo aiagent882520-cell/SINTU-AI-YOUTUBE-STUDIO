@@ -33,7 +33,7 @@ is_our_server() {
   mapfile -d '' -t argv < "/proc/$pid/cmdline" 2>/dev/null || true
   local has_server=0 has_host=0 has_port=0
   for ((i=0; i<${#argv[@]}; i++)); do
-    [[ "${argv[$i]}" == "llama-server" ]] && has_server=1
+    [[ "${argv[$i]##*/}" == "llama-server" ]] && has_server=1
     [[ "${argv[$i]}" == "--host" && "${argv[$((i+1))]:-}" == "127.0.0.1" ]] && has_host=1
     [[ "${argv[$i]}" == "--port" && "${argv[$((i+1))]:-}" == "$PORT" ]] && has_port=1
   done
