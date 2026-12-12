@@ -266,10 +266,10 @@ def build_research_draft(discovery_result: dict, claims: list[str]) -> dict:
             continue
         seen.add(source_id)
         published_at = item.get("published_at")
-        if not isinstance(published_at, str) or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", published_at):
+        if not isinstance(published_at, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", published_at):
             published_at = None
         accessed_at = item.get("accessed_at")
-        if not isinstance(accessed_at, str) or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", accessed_at):
+        if not isinstance(accessed_at, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", accessed_at):
             continue
         source_type = item.get("source_type")
         if not isinstance(source_type, str) or source_type not in {"primary", "academic", "government", "reputable_news", "reference", "other"}:
