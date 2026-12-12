@@ -63,3 +63,23 @@ def test_reference_conditioning_is_recorded_in_generated_image_provenance(tmp_pa
     sidecar = tmp_path / f"{result['image_id']}.source.json"
     assert sidecar.is_file()
     assert f'"reference_image_id": "{reference_id}"' in sidecar.read_text(encoding="utf-8")
+
+
+def test_production_can_require_real_ai_and_never_fall_back_to_procedural(tmp_path, monkeypatch):
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "auto")
+    monkeypatch.setattr(image_generator, "generate_procedural_scene_bytes", lambda *args: (
+        (_ for _ in ()).throw(AssertionError("procedural fallback must not run"))
+    ))
+    status = {
+        "comfyui_available": False,
+        "local_available": True,
+        "local_diagnostics": {"reason": "ComfyUI is offline"},
+        "enabled_by_admin": False,
+        "provider_configured": False,
+        "access_token_configured": False,
+    }
+    with pytest.raises(image_generator.ImageUnavailable, match="AI-only mode"):
+        image_generator.generate_image(
+            "cinematic scene", _status=status, require_ai=True,
+        )
