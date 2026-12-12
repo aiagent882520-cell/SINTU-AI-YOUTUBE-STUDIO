@@ -162,6 +162,52 @@ def _missing_model_files(workflow, object_info):
     return missing
 
 
+def _image_to_video_workflow_error(workflow):
+    """Require the uploaded LoadImage reference to reach a real I2V conditioning node."""
+    reference_nodes = []
+    for node_id, node in workflow.items():
+        if not isinstance(node, dict) or node.get("class_type") != "LoadImage":
+            continue
+        inputs = node.get("inputs", {})
+        if isinstance(inputs, dict) and inputs.get("image") == "__SINTU_IMAGE__":
+            reference_nodes.append(str(node_id))
+    if len(reference_nodes) != 1:
+        return "Image-to-video workflow must contain exactly one LoadImage node using __SINTU_IMAGE__."
+
+    target_tokens = ("img2vid", "image_to_video", "imagetovideo", "wanimage", "svd")
+    targets = {
+        str(node_id) for node_id, node in workflow.items()
+        if isinstance(node, dict)
+        and any(token in str(node.get("class_type", "")).lower() for token in target_tokens)
+    }
+    if not targets:
+        return "Image-to-video workflow must include a supported image-to-video conditioning node (SVD, Wan or equivalent)."
+
+    downstream = {str(node_id): set() for node_id in workflow}
+    for node_id, node in workflow.items():
+        inputs = node.get("inputs", {}) if isinstance(node, dict) else {}
+        if not isinstance(inputs, dict):
+            continue
+        for value in inputs.values():
+            if (isinstance(value, list) and len(value) >= 2
+                    and isinstance(value[0], (str, int))):
+                source_id = str(value[0])
+                if source_id in downstream:
+                    downstream[source_id].add(str(node_id))
+
+    pending = [reference_nodes[0]]
+    visited = set()
+    while pending:
+        current = pending.pop()
+        if current in visited:
+            continue
+        visited.add(current)
+        if current in targets:
+            return None
+        pending.extend(downstream.get(current, ()))
+    return "Image-to-video conditioning node is disconnected from the uploaded reference image."
+
+
 def _engine_status(env_name):
     required = ("__SINTU_PROMPT__", "__SINTU_WIDTH__", "__SINTU_HEIGHT__")
     if env_name in {"COMFYUI_VIDEO_WORKFLOW_PATH", "COMFYUI_IMAGE_TO_VIDEO_WORKFLOW_PATH"}:
@@ -181,6 +227,11 @@ def _engine_status(env_name):
     workflow, configured, reason = _load_api_workflow(env_name, required)
     valid = bool(configured and workflow is not None)
     workflow = workflow or {}
+    if valid and env_name == "COMFYUI_IMAGE_TO_VIDEO_WORKFLOW_PATH":
+        image_to_video_error = _image_to_video_workflow_error(workflow)
+        if image_to_video_error:
+            valid = False
+            reason = image_to_video_error
     if valid and env_name == "COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH":
         reference_error = _reference_conditioning_error(workflow)
         if reference_error:
