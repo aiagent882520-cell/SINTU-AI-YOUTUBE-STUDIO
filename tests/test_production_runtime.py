@@ -338,6 +338,12 @@ def test_runtime_revises_once_then_continues_after_checker_pass(tmp_path, monkey
     stages = {stage["stage_id"]: stage for stage in result["pipeline_stages"]}
     assert stages["script"]["status"] == "completed"
     assert stages["intake"]["status"] == "completed"
+    assert stages["planning"]["status"] == "completed"
+    planning_evidence = json.loads(stages["planning"]["evidence"])
+    assert planning_evidence["kind"] == "deterministic_production_plan"
+    assert planning_evidence["status"] == "PLAN_CREATED_NOT_EXECUTED"
+    assert planning_evidence["resource_constraints"]["paid_services_enabled"] is False
+    assert planning_evidence["gated_actions"]["public_publishing"] == "explicit_owner_approval_per_action"
     intake_evidence = json.loads(stages["intake"]["evidence"])
     assert intake_evidence["kind"] == "deterministic_production_intake"
     assert intake_evidence["validation"] == "PASS"
