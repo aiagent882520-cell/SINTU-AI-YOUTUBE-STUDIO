@@ -1015,3 +1015,48 @@ def test_reference_conditioned_image_generation_uploads_and_uses_reference(tmp_p
     assert submitted[0]["10"]["inputs"]["image"] == "input/reference.png"
     assert submitted[0]["11"]["inputs"]["text"] == "same character walking through a market"
     assert submitted[0]["12"]["inputs"]["image"] == ["10", 0]
+
+
+def test_image_to_video_workflow_requires_reference_to_reach_conditioning_node():
+    workflow = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_IMAGE__"}},
+        "2": {"class_type": "WanImageToVideo", "inputs": {
+            "image": ["1", 0], "width": "__SINTU_WIDTH__",
+            "height": "__SINTU_HEIGHT__", "length": "__SINTU_FRAMES__",
+            "fps": "__SINTU_FPS__", "prompt": "__SINTU_PROMPT__",
+        }},
+        "3": {"class_type": "KSampler", "inputs": {"latent_image": ["2", 0]}},
+    }
+    assert comfyui_client._image_to_video_workflow_error(workflow) is None
+
+
+def test_image_to_video_workflow_rejects_disconnected_reference_image():
+    workflow = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_IMAGE__"}},
+        "2": {"class_type": "WanImageToVideo", "inputs": {
+            "width": "__SINTU_WIDTH__", "height": "__SINTU_HEIGHT__",
+            "length": "__SINTU_FRAMES__", "fps": "__SINTU_FPS__",
+            "prompt": "__SINTU_PROMPT__",
+        }},
+    }
+    assert "disconnected" in comfyui_client._image_to_video_workflow_error(workflow)
+
+
+def test_image_to_video_workflow_rejects_missing_load_image_node():
+    workflow = {
+        "1": {"class_type": "WanImageToVideo", "inputs": {
+            "image": "some-file.png", "width": "__SINTU_WIDTH__",
+            "height": "__SINTU_HEIGHT__", "length": "__SINTU_FRAMES__",
+            "fps": "__SINTU_FPS__", "prompt": "__SINTU_PROMPT__",
+        }},
+    }
+    assert "LoadImage" in comfyui_client._image_to_video_workflow_error(workflow)
+
+
+def test_image_to_video_workflow_rejects_missing_video_conditioning_node():
+    workflow = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_IMAGE__"}},
+        "2": {"class_type": "VAEEncode", "inputs": {"pixels": ["1", 0]}},
+        "3": {"class_type": "KSampler", "inputs": {"latent_image": ["2", 0]}},
+    }
+    assert "conditioning node" in comfyui_client._image_to_video_workflow_error(workflow)
