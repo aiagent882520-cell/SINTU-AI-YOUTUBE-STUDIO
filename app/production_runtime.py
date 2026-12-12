@@ -1368,7 +1368,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
         def execute_candidate_research():
             nonlocal research_context_instruction
             if stage_status("research") not in {"pending", "paused"}:
-            return
+                return
             start_pipeline_stage("research")
             try:
                 language = "hi" if re.search(r"[\\u0900-\\u097f]", str(run.get("topic", ""))) else "en"
