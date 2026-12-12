@@ -87,7 +87,8 @@ def main() -> int:
         parser.error("Owner username is empty; pass --username with the exact existing Owner username.")
 
     db_path = database_path()
-    if not db_path.is_file() or db_path.is_symlink():
+    if (not db_path.is_file() or db_path.is_symlink()
+            or db_path.parent.is_symlink() or not db_path.parent.is_dir()):
         parser.error(f"Expected SINTU database was not found or is unsafe: {db_path}")
     try:
         with sqlite3.connect(db_path) as conn:
