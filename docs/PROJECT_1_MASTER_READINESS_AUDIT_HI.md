@@ -89,3 +89,50 @@ Do not infer completion from UI presence, route presence, a planned executor, a 
 ## Required audit output before workstream 1 can be closed
 
 Attach a current repository inventory, module-to-feature map, API/UI map, test map, security/governance map, active PR dependency map, and a dated Android runtime evidence report. Any item unavailable through GitHub-only inspection must remain marked "device verification pending" until verified on the user's Termux device.
+
+
+## Repository inventory — exact audited tree counts
+
+Audited recursively from main commit `57a9c7c159888d657f1fa90e5b5ce88f82e6eb24`:
+
+- 68 files under `app/` (including static UI assets).
+- 104 files under `tests/` (including browser tests).
+- 39 files under `scripts/`.
+- 27 files under `docs/`.
+- 3 GitHub Actions workflows: Android app, project health, and tests.
+
+### Core module map
+
+| Domain | Main source modules | Related tests |
+|---|---|---|
+| API and app lifecycle | `app/main.py` | `test_api.py`, `test_app_lifespan.py` |
+| Identity and security | `app/access_control.py`, `app/security.py`, `app/policy.py` | access-control, OTP, firewall and security tests |
+| AI provider / agent orchestration | `app/ai_brain.py`, `app/provider_registry.py`, `app/agents.py`, `app/agent_orchestrator.py`, `app/principal_ai_council.py` | AI brain, provider, agent and council tests |
+| Production workflow | `app/production_runtime.py`, `app/production_factory_orchestrator.py`, `app/production_factory_worker.py`, `app/studio_scope.py` | production runtime, factory, worker and automation tests |
+| Media generation | `app/image_generator.py`, `app/video_generator.py`, `app/comfyui_client.py`, `app/voice_generator.py`, `app/music_generator.py` | image, video, ComfyUI, voice and music-related tests |
+| Editing and delivery | `app/video_renderer.py`, `app/render_process.py`, `app/media_provenance.py`, `app/durable_render_queue.py` | renderer, queue, provenance and media validation tests |
+| Research and evidence | `app/documentary_research.py`, `app/research_evidence_store.py`, `app/publishing_quality_gate.py` | documentary research, evidence and publishing gate tests |
+| YouTube and earnings | `app/youtube_upload.py`, `app/earning_system.py` | OAuth, upload recovery/concurrency/history and earnings tests |
+| Backup and local operations | `app/backup_restore.py`, `app/termux_bridge.py`, `app/flow_auto_import.py` | backup, bridge, relay, watchdog and Termux tests |
+| User interface | `app/static/` | browser preview, PWA and navigation tests |
+
+### Operational scripts and workflow map
+
+- Termux setup/start/recovery: `termux_one_command.sh`, `start_services.sh`, `termux_boot.sh`, `restart_termux_workers.sh`.
+- Local AI and media engines: `start_local_ai_termux.sh`, `setup_local_ai_termux.sh`, `start_comfyui_cpu.sh`, `setup_comfyui_image.sh`, `setup_hindi_voice.sh`.
+- Diagnostics and evidence: `operational_readiness.py`, `project_health_audit.py`, `android_device_diagnostic.py`, `media_forensics.py`, `live_e2e.py`.
+- GitHub Actions: `.github/workflows/tests.yml`, `.github/workflows/android-app.yml`, `.github/workflows/project-health.yml`.
+
+These are source-tree counts and mappings only. They do not establish that every listed module is connected, that every test currently passes, or that each workflow runs successfully on the user's phone.
+
+## Audit completion ledger
+
+- [x] Read current README and app entrypoint on audited main.
+- [x] Record main commit SHA.
+- [x] Inventory app/tests/scripts/docs/workflow file counts from recursive Git tree.
+- [x] Map major source domains to representative test suites.
+- [ ] Inspect every module and route for actual feature completeness and duplicated implementations.
+- [ ] Inspect active PR dependency chain and exact-head CI results.
+- [ ] Obtain fresh sanitized Termux diagnostics and device runtime evidence.
+- [ ] Produce final module-by-module feature matrix with verified test references.
+- [ ] Close all material gaps and obtain Owner approval for any protected merge.
