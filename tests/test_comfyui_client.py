@@ -937,6 +937,11 @@ def test_reference_consistency_status_rejects_placeholder_only_workflow(tmp_path
     }), encoding="utf-8")
     monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
     monkeypatch.setenv("COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH", str(workflow_path))
+    def mock_request(url, data=None, timeout=30):
+        if url.endswith("/system_stats"):
+            return b'{"system":{}}'
+        return b'{"CLIPTextEncode": {}}'
+    monkeypatch.setattr(comfyui_client, "_request", mock_request)
     status = comfyui_client.image_consistency_workflow_status()
     assert status["workflow_valid"] is False
     assert status["available"] is False
