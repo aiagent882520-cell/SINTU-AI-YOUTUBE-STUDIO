@@ -93,3 +93,79 @@ def test_wikipedia_language_is_validated_before_host_construction(monkeypatch):
         assert "language" in str(exc)
     else:
         raise AssertionError("invalid language code must be rejected")
+
+def test_build_research_draft_preserves_candidates_but_never_links_or_verifies_claims():
+    discovery_result = {
+        "topic": "Indian independence movement",
+        "researched_at": "2026-12-12T10:00:00+00:00",
+        "sources": [{
+            "id": "oa-1234567890abcdef",
+            "title": "A historical research paper",
+            "publisher": "University Press",
+            "url": "https://journal.example.org/paper",
+            "published_at": None,
+            "accessed_at": "2026-12-12",
+            "source_type": "academic",
+            "evidence_excerpt": "An abstract candidate, not a verified quotation.",
+            "discovery_provider": "OpenAlex",
+            "discovery_note": "Candidate only.",
+        }],
+    }
+    result = discovery.build_research_draft(
+        discovery_result,
+        ["A historical event took place in a documented year."],
+    )
+
+    package = result["package"]
+    assert result["structural_validation"]["valid"] is True
+    assert result["production_gate"]["valid"] is False
+    assert package["claims"][0]["status"] == "unverified"
+    assert package["claims"][0]["source_ids"] == []
+    assert package["claims"][0]["evidence_notes"] == ""
+    assert package["claim_source_links_created_automatically"] is False
+    assert package["sources"][0]["id"] == "oa-1234567890abcdef"
+    assert "Review each source" in result["next_required_action"]
+
+
+def test_build_research_draft_rejects_unsafe_or_unusable_source_candidates():
+    bad = {
+        "topic": "Topic",
+        "researched_at": "2026-12-12T10:00:00+00:00",
+        "sources": [{
+            "id": "unsafe",
+            "title": "Private host",
+            "publisher": "Unknown",
+            "url": "http://127.0.0.1/admin",
+            "accessed_at": "2026-12-12",
+            "source_type": "reference",
+        }],
+    }
+    try:
+        discovery.build_research_draft(bad, ["A factual claim"])
+    except ValueError as exc:
+        assert "no usable public source candidates" in str(exc)
+    else:
+        raise AssertionError("unsafe source candidate must not enter the evidence draft")
+
+
+def test_build_research_draft_rejects_empty_or_oversized_claim_lists():
+    base = {
+        "topic": "Topic",
+        "researched_at": "2026-12-12T10:00:00+00:00",
+        "sources": [{
+            "id": "oa-1234567890abcdef",
+            "title": "Paper",
+            "publisher": "University",
+            "url": "https://journal.example.org/paper",
+            "accessed_at": "2026-12-12",
+            "source_type": "academic",
+        }],
+    }
+    for claims in ([], [" "], ["x" * 5001], ["Claim"] * 101):
+        try:
+            discovery.build_research_draft(base, claims)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid claim list must be rejected")
+
