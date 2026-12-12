@@ -18,6 +18,7 @@ def test_deterministic_strategy_payload_is_explicit_about_unverified_assumptions
 
 
 def test_deterministic_strategy_payload_rejects_missing_run_inputs():
+    import pytest
     import app.production_runtime as runtime
 
     with pytest.raises(ValueError, match="valid topic and format"):
