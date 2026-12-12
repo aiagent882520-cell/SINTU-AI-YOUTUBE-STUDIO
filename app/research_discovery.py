@@ -1,0 +1,246 @@
+"""Free, bounded source discovery for documentary research.
+
+Discovery returns candidate references only. It does not authenticate publishers,
+verify source independence, or decide whether a source supports a claim.
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import re
+from datetime import datetime, timezone
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+MAX_TOPIC_CHARS = 1000
+MAX_RESPONSE_BYTES = 1_000_000
+DEFAULT_TIMEOUT_SECONDS = 8
+_ALLOWED_HOSTS = {"api.openalex.org"}
+_LANGUAGE = re.compile(r"^[a-z]{2,3}$")
+
+
+class ResearchDiscoveryError(RuntimeError):
+    """Raised when a configured public discovery provider cannot be queried."""
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _request_json(url: str, *, allowed_host: str, timeout: int = DEFAULT_TIMEOUT_SECONDS):
+    """Fetch JSON only from a fixed provider host; redirects and oversized bodies fail closed."""
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.hostname != allowed_host or parsed.username or parsed.password:
+        raise ResearchDiscoveryError("Research provider URL did not match its fixed HTTPS host.")
+    request = Request(
+        url,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": "SINTU-AI-YouTube-Studio/1.0 (documentary research discovery)",
+        },
+        method="GET",
+    )
+    opener = build_opener(_NoRedirect)
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            if response.geturl() != url:
+                raise ResearchDiscoveryError("Research provider redirected; redirects are disabled.")
+            content_type = response.headers.get("Content-Type", "").lower()
+            if "json" not in content_type:
+                raise ResearchDiscoveryError("Research provider returned a non-JSON response.")
+            raw = response.read(MAX_RESPONSE_BYTES + 1)
+    except HTTPError as exc:
+        raise ResearchDiscoveryError(f"Research provider returned HTTP {exc.code}.") from None
+    except (URLError, TimeoutError, OSError) as exc:
+        raise ResearchDiscoveryError(f"Research provider is unavailable ({type(exc).__name__}).") from None
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise ResearchDiscoveryError("Research provider response exceeded the size limit.")
+    try:
+        value = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise ResearchDiscoveryError("Research provider returned invalid JSON.") from None
+    if not isinstance(value, dict):
+        raise ResearchDiscoveryError("Research provider returned an unexpected response shape.")
+    return value
+
+
+def _clean_excerpt(value, maximum: int = 1800) -> str:
+    if not isinstance(value, str):
+        return ""
+    value = re.sub(r"<[^>]{0,500}>", " ", value)
+    value = html.unescape(value)
+    return re.sub(r"\s+", " ", value).strip()[:maximum]
+
+
+def _abstract_from_inverted_index(index) -> str:
+    if not isinstance(index, dict):
+        return ""
+    positioned = []
+    for word, positions in index.items():
+        if not isinstance(word, str) or not isinstance(positions, list):
+            continue
+        for position in positions:
+            if type(position) is int and 0 <= position < 100_000:
+                positioned.append((position, word))
+    positioned.sort(key=lambda item: item[0])
+    return _clean_excerpt(" ".join(word for _, word in positioned))
+
+
+def _source_id(prefix: str, url: str) -> str:
+    return prefix + "-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+
+
+def _openalex_sources(topic: str, limit: int, accessed_at: str) -> list[dict]:
+    params = urlencode({
+        "search": topic,
+        "per-page": min(max(limit, 1), 5),
+        "select": "id,doi,title,publication_year,primary_location,abstract_inverted_index",
+    })
+    data = _request_json(
+        "https://api.openalex.org/works?" + params,
+        allowed_host="api.openalex.org",
+    )
+    results = data.get("results")
+    if not isinstance(results, list):
+        raise ResearchDiscoveryError("OpenAlex response did not contain a results list.")
+    sources = []
+    for item in results[:limit]:
+        if not isinstance(item, dict):
+            continue
+        title = _clean_excerpt(item.get("title"), 500)
+        location = item.get("primary_location") if isinstance(item.get("primary_location"), dict) else {}
+        journal = location.get("source") if isinstance(location.get("source"), dict) else {}
+        publisher = _clean_excerpt(journal.get("display_name"), 300) or "OpenAlex indexed scholarly work"
+        landing = location.get("landing_page_url")
+        doi = item.get("doi")
+        url = landing if isinstance(landing, str) and landing.startswith("https://") else doi
+        if not isinstance(url, str) or not url.startswith("https://"):
+            continue
+        if not title:
+            continue
+        year = item.get("publication_year")
+        published_at = f"{year:04d}-01-01" if type(year) is int and 1000 <= year <= 9999 else None
+        sources.append({
+            "id": _source_id("oa", url),
+            "title": title,
+            "publisher": publisher,
+            "url": url,
+            "published_at": published_at,
+            "accessed_at": accessed_at,
+            "source_type": "academic",
+            "evidence_excerpt": _abstract_from_inverted_index(item.get("abstract_inverted_index")) or None,
+            "discovery_provider": "OpenAlex",
+            "discovery_note": "Search metadata/abstract candidate; publisher page and claim support require independent review.",
+        })
+    return sources
+
+
+def _wikipedia_sources(topic: str, language: str, limit: int, accessed_at: str) -> list[dict]:
+    # Wikimedia host is constructed only from a tightly validated language code.
+    params = urlencode({
+        "action": "query",
+        "list": "search",
+        "srsearch": topic,
+        "format": "json",
+        "utf8": "1",
+        "srlimit": min(max(limit, 1), 5),
+    })
+    host = f"{language}.wikipedia.org"
+    data = _request_json(
+        f"https://{host}/w/api.php?" + params,
+        allowed_host=host,
+    )
+    query = data.get("query") if isinstance(data.get("query"), dict) else {}
+    results = query.get("search")
+    if not isinstance(results, list):
+        raise ResearchDiscoveryError("Wikimedia response did not contain a search list.")
+    sources = []
+    for item in results[:limit]:
+        if not isinstance(item, dict):
+            continue
+        title = _clean_excerpt(item.get("title"), 500)
+        pageid = item.get("pageid")
+        if not title or type(pageid) is not int:
+            continue
+        url = f"https://{host}/?curid={pageid}"
+        sources.append({
+            "id": _source_id("wiki", url),
+            "title": title,
+            "publisher": f"Wikipedia ({language})",
+            "url": url,
+            "published_at": None,
+            "accessed_at": accessed_at,
+            "source_type": "reference",
+            "evidence_excerpt": _clean_excerpt(item.get("snippet")) or None,
+            "discovery_provider": "Wikimedia search",
+            "discovery_note": "Reference candidate only; Wikipedia is not a substitute for primary sources.",
+        })
+    return sources
+
+
+def discover_research_sources(
+    topic: str,
+    *,
+    language: str = "en",
+    max_results_per_provider: int = 5,
+) -> dict:
+    """Discover public academic/reference candidates without asserting factual verification."""
+    if not isinstance(topic, str) or not topic.strip() or len(topic.strip()) > MAX_TOPIC_CHARS:
+        raise ValueError(f"topic must contain 1–{MAX_TOPIC_CHARS} characters")
+    if not isinstance(language, str) or not _LANGUAGE.fullmatch(language):
+        raise ValueError("language must be a 2–3 letter lowercase language code")
+    if type(max_results_per_provider) is not int or not 1 <= max_results_per_provider <= 5:
+        raise ValueError("max_results_per_provider must be an integer from 1 to 5")
+
+    topic = topic.strip()
+    accessed_at = datetime.now(timezone.utc).date().isoformat()
+    sources = []
+    provider_results = {}
+    errors = []
+    providers = (
+        ("OpenAlex", lambda: _openalex_sources(topic, max_results_per_provider, accessed_at)),
+        ("Wikimedia", lambda: _wikipedia_sources(topic, language, max_results_per_provider, accessed_at)),
+    )
+    seen_urls = set()
+    for name, search in providers:
+        try:
+            found = search()
+            accepted = []
+            for source in found:
+                if source["url"] in seen_urls:
+                    continue
+                seen_urls.add(source["url"])
+                accepted.append(source)
+                sources.append(source)
+            provider_results[name] = {"status": "available", "candidate_count": len(accepted)}
+        except (ResearchDiscoveryError, ValueError) as exc:
+            provider_results[name] = {"status": "unavailable", "candidate_count": 0}
+            errors.append(f"{name}: {str(exc)[:180]}")
+
+    return {
+        "topic": topic,
+        "language": language,
+        "researched_at": datetime.now(timezone.utc).isoformat(),
+        "status": "candidates_found" if sources else "no_provider_results",
+        "sources": sources,
+        "provider_results": provider_results,
+        "warnings": [
+            "Discovered records are candidate sources, not verified evidence.",
+            "Abstracts and snippets may be incomplete or generated from provider metadata.",
+            "At least two genuinely independent publishers must be reviewed for factual corroboration.",
+            "Human fact-checking remains required before documentary narration or production.",
+        ],
+        "provider_errors": errors,
+        "acceptance_boundary": (
+            "Source discovery only. No source URL is fetched, no publisher is authenticated, "
+            "no source independence is established, and no claim is marked fact-checked."
+        ),
+        "paid_services_used": False,
+        "external_publication_performed": False,
+    }
