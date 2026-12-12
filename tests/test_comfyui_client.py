@@ -805,3 +805,53 @@ def test_comfyui_rejects_unknown_bundled_image_workflow_preset(monkeypatch):
     assert workflow is None
     assert configured is False
     assert "must be sd15 or sdxl" in reason
+
+
+def test_reference_image_upload_uses_detected_png_mime_type(tmp_path, monkeypatch):
+    from PIL import Image
+
+    image_path = tmp_path / "reference.png"
+    Image.new("RGB", (3, 2), (12, 34, 56)).save(image_path, format="PNG")
+    captured = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return b'{"name":"reference.png","subfolder":""}'
+
+    def fake_urlopen(request, timeout=30):
+        captured["request"] = request
+        return Response()
+
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fake_urlopen)
+    assert comfyui_client._upload_reference_image("http://127.0.0.1:8188", image_path) == "reference.png"
+    request = captured["request"]
+    assert request.get_header("Content-type").startswith("multipart/form-data; boundary=")
+    assert b"Content-Type: image/png" in request.data
+    assert image_path.read_bytes() in request.data
+
+
+def test_reference_image_upload_rejects_mismatched_extension_before_network(tmp_path, monkeypatch):
+    from PIL import Image
+    import pytest
+
+    image_path = tmp_path / "reference.jpg"
+    Image.new("RGB", (2, 2), (1, 2, 3)).save(image_path, format="PNG")
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen",
+                        lambda *args, **kwargs: pytest.fail("invalid image must not be uploaded"))
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="format and filename extension"):
+        comfyui_client._upload_reference_image("http://127.0.0.1:8188", image_path)
+
+
+def test_reference_image_upload_rejects_non_image_before_network(tmp_path, monkeypatch):
+    import pytest
+
+    image_path = tmp_path / "reference.png"
+    image_path.write_bytes(b"not an image")
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen",
+                        lambda *args, **kwargs: pytest.fail("invalid image must not be uploaded"))
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="not a valid supported image"):
+        comfyui_client._upload_reference_image("http://127.0.0.1:8188", image_path)

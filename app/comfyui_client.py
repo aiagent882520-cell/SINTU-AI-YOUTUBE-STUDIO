@@ -6,6 +6,7 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from PIL import Image
 from urllib.parse import urlparse
 
 class ComfyUIUnavailable(Exception):
@@ -425,11 +426,27 @@ def _upload_reference_image(base, image_path):
     filename = path.name
     if not filename or Path(filename).name != filename or any(ch in filename for ch in "\r\n\""):
         raise ComfyUIUnavailable("Reference image filename is unsafe.")
+    suffix = path.suffix.lower()
+    try:
+        with Image.open(path) as image:
+            image_format = image.format
+            image.verify()
+    except Exception:
+        raise ComfyUIUnavailable("Reference image is not a valid supported image.") from None
+    format_details = {
+        "PNG": (".png", "image/png"),
+        "JPEG": (".jpg", "image/jpeg"),
+        "WEBP": (".webp", "image/webp"),
+    }
+    expected = format_details.get(image_format)
+    allowed_suffixes = {".jpg", ".jpeg"} if image_format == "JPEG" else ({expected[0]} if expected else set())
+    if not expected or suffix not in allowed_suffixes:
+        raise ComfyUIUnavailable("Reference image format and filename extension must match PNG, JPEG or WebP.")
     image_bytes = path.read_bytes()
     parts = [
         ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\ninput\r\n").encode(),
         ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\nfalse\r\n").encode(),
-        ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"image\"; filename=\"" + filename + "\"\r\nContent-Type: image/jpeg\r\n\r\n").encode(),
+        ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"image\"; filename=\"" + filename + "\"\r\nContent-Type: " + expected[1] + "\r\n\r\n").encode(),
         image_bytes,
         ("\r\n--" + boundary + "--\r\n").encode(),
     ]
