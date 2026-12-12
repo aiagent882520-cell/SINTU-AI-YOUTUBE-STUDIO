@@ -3,7 +3,7 @@ import sqlite3
 import pytest
 
 from app.documentary_research import validate_documentary_evidence_for_production
-from app.research_evidence_store import get_research_evidence, save_research_evidence
+from app.research_evidence_store import (get_research_evidence, save_research_evidence,\n    get_research_review_attestation, save_research_review_attestation)
 
 
 def _package():
@@ -63,3 +63,48 @@ def test_store_rejects_duplicate_run_evidence_without_overwriting(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         save_research_evidence(db, "e" * 32, "alice", package, validation)
     assert get_research_evidence(db, "e" * 32, "alice")["package"] == package
+
+def test_owner_review_attestation_round_trips_exact_package_digest(tmp_path):
+    package = _package()
+    validation = validate_documentary_evidence_for_production(package)
+    db = tmp_path / "main.sqlite3"
+    saved = save_research_review_attestation(
+        db, package, "principal-owner", "I opened both original sources and compared their evidence against this claim.",
+        validation,
+    )
+    assert saved["reviewer_username"] == "principal-owner"
+    assert saved["package_sha256"] == validation["sha256"]
+    assert get_research_review_attestation(db, validation["sha256"]) == saved
+
+
+def test_owner_review_attestation_is_immutable_for_a_package_digest(tmp_path):
+    package = _package()
+    validation = validate_documentary_evidence_for_production(package)
+    db = tmp_path / "main.sqlite3"
+    first = save_research_review_attestation(
+        db, package, "principal-owner", "I reviewed both primary source records and their claim support.",
+        validation,
+    )
+    second = save_research_review_attestation(
+        db, package, "another-user", "A different reviewer attempted to replace the original review.",
+        validation,
+    )
+    assert second == first
+    assert second["reviewer_username"] == "principal-owner"
+
+
+def test_owner_review_attestation_rejects_invalid_or_unmatched_validation(tmp_path):
+    package = _package()
+    validation = validate_documentary_evidence_for_production(package)
+    invalid = dict(validation, valid=False)
+    with pytest.raises(ValueError):
+        save_research_review_attestation(
+            tmp_path / "main.sqlite3", package, "principal-owner",
+            "I reviewed the sources and compared their claim support.", invalid,
+        )
+    mismatched = dict(validation, sha256="0" * 64)
+    with pytest.raises(ValueError):
+        save_research_review_attestation(
+            tmp_path / "main.sqlite3", package, "principal-owner",
+            "I reviewed the sources and compared their claim support.", mismatched,
+        )
