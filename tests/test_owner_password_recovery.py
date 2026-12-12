@@ -45,3 +45,25 @@ def test_secure_backup_is_sqlite_consistent_and_private(tmp_path):
             assert conn.execute("SELECT username FROM admin_users").fetchone()[0] == "owner"
     finally:
         backup.unlink(missing_ok=True)
+
+
+def test_database_path_safety_rejects_symlinked_parent(tmp_path):
+    target = tmp_path / "actual"
+    target.mkdir()
+    database = target / "sintu_studio.db"
+    with sqlite3.connect(database) as conn:
+        conn.execute("CREATE TABLE admin_users (id INTEGER PRIMARY KEY)")
+    assert RECOVERY.database_path_is_safe(database)
+
+    linked = tmp_path / "linked"
+    linked.symlink_to(target, target_is_directory=True)
+    assert not RECOVERY.database_path_is_safe(linked / "sintu_studio.db")
+
+
+def test_database_path_safety_rejects_symlinked_database_file(tmp_path):
+    real = tmp_path / "real.db"
+    with sqlite3.connect(real) as conn:
+        conn.execute("CREATE TABLE admin_users (id INTEGER PRIMARY KEY)")
+    link = tmp_path / "sintu_studio.db"
+    link.symlink_to(real)
+    assert not RECOVERY.database_path_is_safe(link)
