@@ -34,7 +34,13 @@ With the server running, the SINTU dashboard's **Local AI Runtime Diagnostics** 
 curl -fsS http://127.0.0.1:8080/v1/models
 ```
 
-A model being downloaded or the server process starting is not an inference PASS. Send a Hindi test prompt through SINTU and confirm a real response before marking Local AI ready.
+A model being downloaded or the server process starting is not an inference PASS. Run the local end-to-end smoke test from the SINTU repository root:
+
+```bash
+bash scripts/test_local_ai_termux.sh
+```
+
+It starts a separate loopback-only test server on port 18081, sends a real chat-completion request, checks for non-empty model output, and stops only the process it started. Then verify a Hindi test prompt through SINTU before marking Local AI ready.
 
 ## Upstream references
 

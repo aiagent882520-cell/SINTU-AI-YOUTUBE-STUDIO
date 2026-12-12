@@ -15,7 +15,7 @@ command -v pkg >/dev/null 2>&1 || fail "Yeh script Termux ke andar chalayein."
 [ "$(uname -m)" = "aarch64" ] || fail "Is setup ke liye Android arm64/aarch64 chahiye; detected: $(uname -m)."
 
 available_ram_kb="$(awk '/MemAvailable:/ {print $2; exit}' /proc/meminfo)"
-[ -n "$available_ram_kb" ] || fail "Available RAM read nahi ho saki."
+case "$available_ram_kb" in ''|*[!0-9]*) fail "Available RAM read nahi ho saki.";; esac
 [ "$available_ram_kb" -ge "$MIN_RAM_KB" ] || fail "Available RAM kam hai ($(awk -v n="$available_ram_kb" 'BEGIN{printf "%.0f",n/1024}') MB). Apps band karke dobara chalayein; model setup se pehle kam se kam 900 MB free RAM chahiye."
 
 mkdir -p "$MODEL_DIR"
@@ -31,6 +31,7 @@ if ! command -v curl >/dev/null 2>&1; then
   pkg install -y curl
 fi
 command -v curl >/dev/null 2>&1 || fail "Model download ke liye curl install nahi ho saka."
+command -v sha256sum >/dev/null 2>&1 || fail "SHA-256 verification ke liye coreutils/sha256sum chahiye."
 command -v llama-server >/dev/null 2>&1 || fail "llama-cpp install hua, lekin llama-server command nahi mila. Package output check karein; source build automatically nahi kiya gaya."
 
 verify_model() {
@@ -47,13 +48,14 @@ if [ -s "$MODEL_FILE" ]; then
 else
   printf '\n[2/3] Official Qwen model download (~491 MB)...\n'
   temp_file="$MODEL_FILE.part"
+  trap 'rm -f "$temp_file"' EXIT
   rm -f "$temp_file"
-  curl --fail --location --retry 3 --connect-timeout 20 --output "$temp_file" "$MODEL_URL"
-  if ! verify_model "$temp_file"; then
-    rm -f "$temp_file"
-    fail "Downloaded model failed GGUF/SHA-256 verification; incomplete download removed."
-  fi
+  curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 1800 --output "$temp_file" "$MODEL_URL"
+  size_bytes="$(wc -c < "$temp_file" | tr -d ' ')"
+  [ "$size_bytes" -ge 400000000 ] && [ "$size_bytes" -le 550000000 ] || fail "Downloaded model size is outside expected bounds: $size_bytes bytes."
+  verify_model "$temp_file" || fail "Downloaded model failed GGUF/SHA-256 verification."
   mv "$temp_file" "$MODEL_FILE"
+  trap - EXIT
 fi
 
 printf '\n[3/3] Setup verification...\n'
