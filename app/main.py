@@ -6177,6 +6177,24 @@ def _documentary_video_requirement_error(video_health: dict) -> str | None:
         "still-image camera pans and procedural slideshow output are not accepted. " + str(reason)
     )
 
+def _media_render_mode(
+    scene_count: int,
+    video_clip_count: int,
+    *,
+    procedural_animation: bool,
+) -> str:
+    """Prefer complete AI image-to-video clips over procedural animation backplates."""
+    if (
+        isinstance(scene_count, int) and not isinstance(scene_count, bool) and scene_count > 0
+        and isinstance(video_clip_count, int) and not isinstance(video_clip_count, bool)
+        and video_clip_count == scene_count
+    ):
+        return "local_ai_image_to_video"
+    if procedural_animation:
+        return "scene_aware_procedural_2d_animation"
+    return "still_image_camera_motion"
+
+
 def _media_generation_disclosure(
     scene_image_providers: list[str],
     video_clip_providers: list[str],
@@ -6990,7 +7008,11 @@ def _produce_approved_run_media(
                 report_progress("render", "Saved render checkpoint failed integrity validation; a fresh render is required.")
         if not cached_render_valid:
             animation_report = None
-            if use_procedural_2d:
+            media_render_mode = _media_render_mode(
+                len(scene_prompts), len(created_video_clips),
+                procedural_animation=use_procedural_2d,
+            )
+            if media_render_mode == "scene_aware_procedural_2d_animation":
                 from .documentary_animation import render_documentary_animation_clips
                 with tempfile.TemporaryDirectory(prefix="sintu-approved-documentary-2d-") as animation_temp:
                     animation_clips, animation_report = render_documentary_animation_clips(
@@ -7011,7 +7033,7 @@ def _produce_approved_run_media(
                 rendered["animation_mode"] = "scene-aware 2D documentary animation"
                 rendered["animation_provider"] = animation_report["engine"]
                 rendered["animation_report"] = animation_report
-            elif len(created_video_clips) == len(scene_prompts) and created_video_clips:
+            elif media_render_mode == "local_ai_image_to_video":
                 clip_paths = [AI_VIDEO_DIR / f"{video_id}.mp4" for video_id in created_video_clips]
                 if not all(path.is_file() and not path.is_symlink() for path in clip_paths):
                     raise RenderFailed("One or more checkpointed AI motion clips are missing or unsafe.")
