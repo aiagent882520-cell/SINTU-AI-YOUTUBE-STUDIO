@@ -1654,7 +1654,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 )
                 + (
                     "Include a section headed exactly SCENE PROMPTS. "
-                    + ("Provide exactly 15 unique sequentially numbered lines (1. prompt, 2. prompt...) for this documentary format. "
+                    + ("Provide exactly 15 unique numbered lines (1. prompt, 2. prompt...) in sequential order for this documentary format. "
                        if run["format_id"] in DOCUMENTARY_FORMAT_IDS
                        else "Provide 6 to 12 unique sequentially numbered lines (1. prompt, 2. prompt...). ")
                     + "Use numbered lines only; do not use bullets, prose outside the prompts, or skipped/repeated numbers. "
