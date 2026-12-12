@@ -945,6 +945,7 @@ def test_reference_consistency_status_rejects_placeholder_only_workflow(tmp_path
     workflow_path.write_text(json.dumps({
         "10": {"class_type": "CLIPTextEncode", "inputs": {
             "text": "__SINTU_PROMPT__", "reference": "__SINTU_REFERENCE_IMAGE__",
+            "width": "__SINTU_WIDTH__", "height": "__SINTU_HEIGHT__",
         }},
     }), encoding="utf-8")
     monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
