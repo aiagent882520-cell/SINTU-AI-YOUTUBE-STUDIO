@@ -1365,11 +1365,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             )
         # Deterministic intake executor: validate and fingerprint the actual run brief
         # before any model handoff. This is evidence-backed execution, not a model claim.
-        intake_roles = next(
-            (item.get("roles", []) for item in role_routing["stages"] if item["stage_id"] == "intake"),
-            [],
-        )
-        if not intake_roles and stage_status("intake") in {"pending", "paused"}:
+        if stage_status("intake") in {"pending", "paused"}:
             start_pipeline_stage("intake")
             topic_text = str(run.get("topic", "")).strip()
             format_id = str(run.get("format_id", ""))
