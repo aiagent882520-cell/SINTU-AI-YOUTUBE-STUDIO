@@ -3,7 +3,8 @@ import sqlite3
 import pytest
 
 from app.documentary_research import validate_documentary_evidence_for_production
-from app.research_evidence_store import (get_research_evidence, save_research_evidence,\n    get_research_review_attestation, save_research_review_attestation)
+from app.research_evidence_store import (get_research_evidence, save_research_evidence,
+    get_research_review_attestation, save_research_review_attestation)
 
 
 def _package():
