@@ -82,7 +82,15 @@ def test_documentary_factory_api_durably_queues_owner_approved_media(
     assert captured["owner"] == "local"
     assert captured["project_id"] == main.MEDIA_PROJECT_PREFIX + run_id
     assert captured["payload"]["run_id"] == run_id
-    assert captured["payload"]["media_input"] == media_input
+    # The API persists the complete validated Pydantic model, including its
+    # defaults, so queued workers receive a stable, explicit render contract.
+    assert captured["payload"]["media_input"] == {
+        **media_input,
+        "camera_directions": [],
+        "camera_direction": None,
+        "scene_transitions": [],
+        "sound_effects_volume": 0.18,
+    }
     assert captured["max_attempts"] == 2
     assert captured["idempotency_key"] == "production-media:" + run_id
 
