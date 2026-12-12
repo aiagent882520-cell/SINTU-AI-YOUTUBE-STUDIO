@@ -421,3 +421,59 @@ def test_research_discovery_endpoint_blocks_when_all_providers_fail(monkeypatch)
     assert exc.value.status_code == 503
     assert "documentary production remains blocked" in exc.value.detail["message"]
 
+def test_research_draft_endpoint_is_registered_and_feature_gated():
+    route = next(
+        route for route in main.app.routes
+        if getattr(route, "path", None) == "/api/production/research/draft"
+    )
+    assert "POST" in route.methods
+    assert access_control.feature_for_path("/api/production/research/draft") == "production"
+
+
+def test_research_draft_endpoint_returns_unverified_claims(monkeypatch):
+    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-1")
+    monkeypatch.setattr(main, "discover_research_sources", lambda topic, **kwargs: {
+        "topic": topic,
+        "researched_at": "2026-12-12T10:00:00+00:00",
+        "sources": [{
+            "id": "oa-1234567890abcdef",
+            "title": "A research paper",
+            "publisher": "University Press",
+            "url": "https://journal.example.org/paper",
+            "published_at": None,
+            "accessed_at": "2026-12-12",
+            "source_type": "academic",
+            "evidence_excerpt": "Candidate abstract.",
+            "discovery_provider": "OpenAlex",
+            "discovery_note": "Candidate only.",
+        }],
+    })
+    payload = main.ResearchDraftInput(
+        topic="Hindi history",
+        claims=["A historical event took place."],
+        language="hi",
+    )
+    result = main.create_production_research_draft(payload, object())
+    assert result["structural_validation"]["valid"] is True
+    assert result["production_gate"]["valid"] is False
+    assert result["package"]["claims"][0]["status"] == "unverified"
+    assert result["package"]["claims"][0]["source_ids"] == []
+
+
+def test_research_draft_endpoint_blocks_when_discovery_has_no_candidates(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-1")
+    monkeypatch.setattr(main, "discover_research_sources", lambda topic, **kwargs: {
+        "topic": topic,
+        "sources": [],
+        "provider_results": {"OpenAlex": {"status": "unavailable"}},
+        "provider_errors": ["OpenAlex: unavailable"],
+    })
+    payload = main.ResearchDraftInput(topic="Hindi history", claims=["A historical claim"])
+    with pytest.raises(HTTPException) as exc:
+        main.create_production_research_draft(payload, object())
+    assert exc.value.status_code == 503
+    assert "documentary production remains blocked" in exc.value.detail["message"]
+
