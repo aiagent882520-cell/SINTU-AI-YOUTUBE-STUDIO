@@ -1140,7 +1140,7 @@ def validate_scene_prompt_section(text: str, *, documentary: bool) -> dict[str, 
     """Validate the numbered, text-free visual prompt handoff; never infer missing scenes."""
     source = str(text or "")
     match = re.search(
-        r"(?im)^\\s{0,3}#{0,6}\\s*SCENE PROMPTS\\s*:?[ \\t]*$([\\s\\S]*?)(?=^\\s{0,3}#{1,6}\\s+|\\Z)",
+        r"(?im)^\s{0,3}#{0,6}\s*SCENE PROMPTS\s*:?[ \t]*$([\s\S]*?)(?=^\s{0,3}#{1,6}\s+|\Z)",
         source,
     )
     if not match:
@@ -1148,7 +1148,7 @@ def validate_scene_prompt_section(text: str, *, documentary: bool) -> dict[str, 
                 "issues": ["Required SCENE PROMPTS section is missing."]}
     numbered = []
     for line in match.group(1).splitlines():
-        item = re.match(r"^\\s*(?:\\d{1,2}[.)]|[-*])\\s+(.+?)\\s*$", line)
+        item = re.match(r"^\s*(?:\d{1,2}[.)]|[-*])\s+(.+?)\s*$", line)
         if item:
             prompt = item.group(1).strip()
             if len(prompt) < 60:
@@ -1157,7 +1157,7 @@ def validate_scene_prompt_section(text: str, *, documentary: bool) -> dict[str, 
                         "issues": ["Every scene prompt must contain at least 60 characters of shot detail."]}
             numbered.append(prompt)
     required = 15 if documentary else None
-    normalized = [re.sub(r"\\s+", " ", item).casefold() for item in numbered]
+    normalized = [re.sub(r"\s+", " ", item).casefold() for item in numbered]
     issues = []
     if required is not None and len(numbered) != required:
         issues.append(f"Documentary requires exactly {required} numbered scene prompts.")
