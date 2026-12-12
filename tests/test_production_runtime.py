@@ -337,7 +337,12 @@ def test_runtime_revises_once_then_continues_after_checker_pass(tmp_path, monkey
     assert result["result"]["deliverables"]["Script Writer"].startswith("Revised")
     stages = {stage["stage_id"]: stage for stage in result["pipeline_stages"]}
     assert stages["script"]["status"] == "completed"
-    assert stages["intake"]["status"] == "skipped"
+    assert stages["intake"]["status"] == "completed"
+    intake_evidence = json.loads(stages["intake"]["evidence"])
+    assert intake_evidence["kind"] == "deterministic_production_intake"
+    assert intake_evidence["validation"] == "PASS"
+    assert intake_evidence["paid_services_enabled"] is False
+    assert intake_evidence["external_publishing_enabled"] is False
     assert stages["quality"]["status"] == "completed"
     for media_stage in ("generation", "audio", "editing", "localization", "branding"):
         assert stages[media_stage]["status"] == "skipped"
