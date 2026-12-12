@@ -1218,26 +1218,26 @@ def test_owner_media_executor_can_reopen_a_skipped_media_checkpoint(tmp_path, mo
 def test_scene_prompt_section_validation_enforces_scene_count_uniqueness_and_detail():
     from app.production_runtime import validate_scene_prompt_section
 
-    prompts = "\\n".join(
+    prompts = "\n".join(
         f"{i}. A detailed cinematic shot showing a distinct subject in a historically grounded setting, "
         f"with directional natural lighting, layered depth, and a carefully composed camera movement for scene {i}."
         for i in range(1, 16)
     )
-    valid = validate_scene_prompt_section("SCENE PROMPTS\\n" + prompts + "\\n## NEXT SECTION", documentary=True)
+    valid = validate_scene_prompt_section("SCENE PROMPTS\n" + prompts + "\n## NEXT SECTION", documentary=True)
     assert valid["valid"] is True
     assert valid["scene_count"] == 15
 
-    too_few = validate_scene_prompt_section("SCENE PROMPTS\\n" + "\\n".join(prompts.splitlines()[:14]), documentary=True)
+    too_few = validate_scene_prompt_section("SCENE PROMPTS\n" + "\n".join(prompts.splitlines()[:14]), documentary=True)
     assert too_few["valid"] is False
     assert any("exactly 15" in issue for issue in too_few["issues"])
 
     duplicate_lines = prompts.splitlines()
     duplicate_lines[-1] = duplicate_lines[-2]
-    duplicate = validate_scene_prompt_section("SCENE PROMPTS\\n" + "\\n".join(duplicate_lines), documentary=True)
+    duplicate = validate_scene_prompt_section("SCENE PROMPTS\n" + "\n".join(duplicate_lines), documentary=True)
     assert duplicate["valid"] is False
     assert any("unique" in issue for issue in duplicate["issues"])
 
-    short = validate_scene_prompt_section("SCENE PROMPTS\\n1. Too short", documentary=False)
+    short = validate_scene_prompt_section("SCENE PROMPTS\n1. Too short", documentary=False)
     assert short["valid"] is False
     assert any("60 characters" in issue for issue in short["issues"])
 
@@ -1245,11 +1245,11 @@ def test_scene_prompt_section_validation_enforces_scene_count_uniqueness_and_det
 def test_scene_prompt_section_validation_accepts_only_six_to_twelve_non_documentary_scenes():
     from app.production_runtime import validate_scene_prompt_section
 
-    prompts = "\\n".join(
+    prompts = "\n".join(
         f"{i}. A carefully composed cinematic shot with a distinct subject, clear setting, "
         f"motivated lighting, foreground depth, and intentional camera framing for scene {i}."
         for i in range(1, 7)
     )
-    result = validate_scene_prompt_section("## SCENE PROMPTS\\n" + prompts, documentary=False)
+    result = validate_scene_prompt_section("## SCENE PROMPTS\n" + prompts, documentary=False)
     assert result["valid"] is True
     assert result["scene_count"] == 6
