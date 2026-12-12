@@ -177,4 +177,4 @@ def test_image_studio_exposes_verified_character_reference_control():
     assert 'id="imageReferenceNotice"' in html
     assert "SINTU_IMAGE_CONSISTENCY_AVAILABLE" in script
     assert "reference_image_id: referenceImageId" in script
-    assert "Procedural fallback is illustration, not generative AI." in script
+    assert "Procedural illustration is a separate fallback, not generative AI;" in script

@@ -531,7 +531,7 @@ def test_image_generation_endpoint_contract(tmp_path, monkeypatch):
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("MEDIA_GENERATION_TOKEN", "expected-token")
-    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect: {
+    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect, reference_image_id=None: {
         "image_id": "b" * 32, "url": "/api/images/" + "b" * 32,
         "kind": kind, "aspect": aspect, "width": 1536, "height": 1024,
         "format": "JPEG", "size_bytes": 1234, "model": "test-image-model"
@@ -879,7 +879,7 @@ def test_unconfigured_local_image_and_voice_return_503_without_media_token(tmp_p
     monkeypatch.setattr(main, "voice_status", lambda: {
         "local_available": False, "enabled_by_admin": False, "provider_configured": False
     })
-    monkeypatch.setattr(main, "generate_image", lambda *args: (_ for _ in ()).throw(main.ImageUnavailable("ComfyUI image workflow is not ready.")))
+    monkeypatch.setattr(main, "generate_image", lambda *args, **kwargs: (_ for _ in ()).throw(main.ImageUnavailable("ComfyUI image workflow is not ready.")))
     monkeypatch.setattr(main, "generate_voiceover", lambda *args: (_ for _ in ()).throw(main.VoiceUnavailable("Piper Hindi voice model is not ready.")))
     image = client.post("/api/images", json={"prompt": "A cinematic fort"})
     voice = client.post("/api/voice", json={"text": "यह एक हिंदी कहानी है"})
