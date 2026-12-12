@@ -1205,6 +1205,53 @@ def _review_payload(text: str) -> dict:
     return verdict
 
 
+def _build_deterministic_strategy_payload(
+    run: dict[str, Any],
+    selected: dict[str, Any],
+    research_record: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Create a transparent strategy framework without inventing audience or performance data."""
+    topic = str(run.get("topic", "")).strip()
+    format_id = str(run.get("format_id", "")).strip()
+    if not topic or not format_id:
+        raise ValueError("A valid topic and format are required for the strategy framework.")
+    return {
+        "kind": "deterministic_content_strategy",
+        "schema_version": 1,
+        "run_id": str(run.get("id", "")),
+        "topic_sha256": hashlib.sha256(topic.encode("utf-8")).hexdigest(),
+        "format_id": format_id,
+        "format_name": selected.get("name"),
+        "platform": "YouTube",
+        "content_angle": "Topic-led explanatory treatment; factual claims must remain within reviewed source evidence.",
+        "audience": {
+            "status": "UNVALIDATED_HYPOTHESIS",
+            "definition": "Validate the intended audience using the channel's actual analytics; no audience data was supplied.",
+        },
+        "hook_framework": "Open with one concise, topic-specific question; do not imply an unsupported fact.",
+        "narrative_framework": [
+            "Establish the question and why it matters.",
+            "Explain the subject in a clear, logically ordered sequence.",
+            "Separate verified facts from unresolved claims.",
+            "Close with a concise takeaway and a relevant viewer question.",
+        ],
+        "visual_direction": "Derive shot choices from the approved storyboard; this strategy does not claim image or video generation.",
+        "retention_guidance": [
+            "Keep each section focused on one idea.",
+            "Use meaningful scene transitions rather than repetitive filler.",
+            "Ensure narration and visuals advance the same point.",
+        ],
+        "call_to_action": "Invite viewers to share a relevant question or perspective; do not promise outcomes.",
+        "research_evidence_sha256": research_record.get("sha256") if research_record else None,
+        "research_status": (
+            "SOURCE_LEDGER_PRESENT_REQUIRES_HUMAN_FACT_CHECK"
+            if research_record else "NO_VERIFIED_RESEARCH_LEDGER"
+        ),
+        "performance_forecast": "NOT_GENERATED_NO_CHANNEL_ANALYTICS",
+        "status": "STRATEGY_FRAMEWORK_CREATED_NOT_PERFORMANCE_VALIDATED",
+    }
+
+
 def execute_run(run_id: str, owner_username: str | None = None) -> None:
     if not _claim_run(run_id, owner_username):
         return
@@ -1322,7 +1369,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             stage_id = stage["stage_id"]
             # Unassigned pre-approval stages are marked skipped; the authenticated
             # post-Owner media executor may explicitly reopen its media checkpoints.
-            if (stage_id in {"intake", "planning", "research"}
+            if (stage_id in {"intake", "planning", "research", "strategy"}
                     or stage_order.get(stage_id, 99) > stage_order.get("quality", 15)
                     or stage["roles"] or (stage_id == "quality" and REVIEWERS)
                     or (stage_id == "research" and research_record)):
@@ -1619,6 +1666,27 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
         )
         if not research_roles and not research_record and stage_status("research") in {"pending", "paused"}:
             execute_candidate_research()
+        def execute_deterministic_strategy():
+            strategy_roles = next(
+                (item.get("roles", []) for item in role_routing["stages"] if item["stage_id"] == "strategy"),
+                [],
+            )
+            if strategy_roles or stage_status("strategy") not in {"pending", "paused"}:
+                return
+            fact_check_status = stage_status("fact_check")
+            if fact_check_status in {"pending", "paused", "running"}:
+                return
+            prior_stages = ("intake", "planning", "research", "fact_check")
+            if any(stage_status(stage_id) not in {"completed", "skipped"} for stage_id in prior_stages):
+                return
+            start_pipeline_stage("strategy")
+            strategy_payload = _build_deterministic_strategy_payload(run, selected, research_record)
+            transition_pipeline_stage(
+                run_id, "strategy", "completed", owner_username=owner_username or "local",
+                worker_token=worker_token,
+                evidence=json.dumps(strategy_payload, ensure_ascii=False, sort_keys=True),
+            )
+
         existing_steps = run.get("steps", [])
         deliverables: dict[str, str] = {}
         management_reports: dict[str, str] = {}
@@ -1638,6 +1706,8 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             if next_stage != active_pipeline_stage:
                 if active_pipeline_stage and active_pipeline_stage != "quality":
                     complete_pipeline_stage(active_pipeline_stage, "All assigned specialist deliverables passed their independent checkers.")
+                if next_stage and stage_order.get(next_stage, 99) > stage_order.get("strategy", 5):
+                    execute_deterministic_strategy()
                 active_pipeline_stage = next_stage
                 if (active_pipeline_stage
                         and not next(stage for stage in role_routing["stages"] if stage["stage_id"] == "research")["roles"]
@@ -1753,6 +1823,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 active_pipeline_stage,
                 "All assigned specialist deliverables passed their independent checkers.",
             )
+        execute_deterministic_strategy()
         if research_record and stage_status("research") == "pending":
             start_pipeline_stage("research")
             complete_pipeline_stage(
