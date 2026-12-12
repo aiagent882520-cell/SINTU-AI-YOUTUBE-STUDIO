@@ -118,7 +118,7 @@ def image_status():
 
 
 def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait",
-                   reference_image_id: str | None = None, _status: dict | None = None) -> dict:
+                   reference_image_id: str | None = None, _status: dict | None = None,\n                   require_ai: bool = False) -> dict:
     # A production run can reuse its single capability snapshot across all scenes.
     status = _status if isinstance(_status, dict) else image_status()
     if kind not in {"scene", "thumbnail"}:
@@ -139,7 +139,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait",
         if not status.get("comfyui_available") or not status.get("image_consistency_available"):
             reason = (status.get("image_consistency_diagnostics") or {}).get("reason")
             raise ImageUnavailable("Reference-conditioned character consistency requires both the base ComfyUI image workflow and COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH: " + str(reason or "Configure both local workflows."))
-    generation_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE", "auto").strip().lower()
+    generation_mode = "ai" if require_ai else os.getenv("SINTU_IMAGE_GENERATION_MODE", "auto").strip().lower()
     if generation_mode not in {"auto", "ai", "procedural", "wikimedia"}:
         raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")
     size = {"portrait": "1024x1536", "landscape": "1536x1024", "square": "1024x1024"}[aspect]
