@@ -1261,7 +1261,8 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             stage_id = stage["stage_id"]
             # Unassigned pre-approval stages are marked skipped; the authenticated
             # post-Owner media executor may explicitly reopen its media checkpoints.
-            if (stage_id == "intake" or stage_order.get(stage_id, 99) > stage_order.get("quality", 15)
+            if (stage_id in {"intake", "planning"}
+                    or stage_order.get(stage_id, 99) > stage_order.get("quality", 15)
                     or stage["roles"] or (stage_id == "quality" and REVIEWERS)
                     or (stage_id == "research" and research_record)):
                 continue
@@ -1392,6 +1393,60 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 run_id, "intake", "completed", owner_username=owner_username or "local",
                 worker_token=worker_token,
                 evidence=json.dumps(intake_payload, ensure_ascii=False, sort_keys=True),
+            )
+        # Deterministic planning executor runs only when no planning specialist is
+        # assigned. Specialist-led planning remains governed by its builder/checker gate.
+        planning_roles = next(
+            (item.get("roles", []) for item in role_routing["stages"] if item["stage_id"] == "planning"),
+            [],
+        )
+        if not planning_roles and stage_status("planning") in {"pending", "paused"}:
+            start_pipeline_stage("planning")
+            topic_text = str(run.get("topic", "")).strip()
+            documentary = run["format_id"] in DOCUMENTARY_FORMAT_IDS
+            planning_payload = {
+                "kind": "deterministic_production_plan",
+                "schema_version": 1,
+                "run_id": run_id,
+                "topic_sha256": hashlib.sha256(topic_text.encode("utf-8")).hexdigest(),
+                "format_id": run["format_id"],
+                "format_name": selected.get("name"),
+                "deliverables": [
+                    "Hindi-first script and scene plan",
+                    "visual prompts and continuity requirements",
+                    "voice/audio assets",
+                    "edit timeline and localization assets",
+                    "quality report and delivery manifest",
+                ],
+                "acceptance_criteria": [
+                    "All claims trace to supplied research evidence; unresolved claims remain flagged",
+                    "Documentary visuals use real model inference or remain explicitly blocked",
+                    "No procedural slideshow is represented as cinematic AI generation",
+                    "Hindi-first narration meets the configured language validation threshold",
+                    "Audio/video codecs, duration, dimensions and frame rate are probed before acceptance",
+                    "Owner review is required before media generation and public publishing",
+                ],
+                "resource_constraints": {
+                    "paid_services_enabled": False,
+                    "external_gpu_or_hosting_enabled": False,
+                    "local_open_source_preferred": True,
+                    "budget_authorized": False,
+                },
+                "gated_actions": {
+                    "media_generation": "owner_review_required",
+                    "public_publishing": "explicit_owner_approval_per_action",
+                    "deployment": "explicit_owner_approval_required",
+                },
+                "documentary_evidence_required": documentary,
+                "research_evidence_sha256": research_record.get("sha256") if research_record else None,
+                "status": "PLAN_CREATED_NOT_EXECUTED",
+            }
+            if not topic_text or len(topic_text) > 5000:
+                raise ValueError("Production planning requires a valid topic.")
+            transition_pipeline_stage(
+                run_id, "planning", "completed", owner_username=owner_username or "local",
+                worker_token=worker_token,
+                evidence=json.dumps(planning_payload, ensure_ascii=False, sort_keys=True),
             )
         existing_steps = run.get("steps", [])
         deliverables: dict[str, str] = {}
