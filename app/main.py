@@ -72,6 +72,7 @@ from .offline_media import (OfflineMediaError, MAX_MEDIA_BYTES, import_media_fil
 from .documentary_research import DOCUMENTARY_FORMAT_IDS, validate_documentary_evidence_for_production
 from .documentary_routing import uses_procedural_2d
 from .research_evidence_store import save_research_evidence, get_research_evidence
+from .research_discovery import discover_research_sources
 from .resumable_media_upload import (ResumableUploadError, create_upload, get_upload, append_upload_chunk, complete_upload)
 
 ROOT = Path(__file__).resolve().parent
@@ -5779,6 +5780,34 @@ def sync_production_run_youtube_analytics(
         "learning_report": learning_report,
         "note": "Official analytics evidence is stored. A descriptive learning checkpoint is completed only when two non-overlapping windows exist for this video.",
     }
+
+
+class ResearchDiscoveryInput(BaseModel):
+    topic: str = Field(min_length=1, max_length=1000)
+    language: str = Field(default="en", min_length=2, max_length=3)
+    max_results_per_provider: int = Field(default=5, ge=1, le=5)
+
+
+@app.post("/api/production/research/discover")
+def discover_production_research(payload: ResearchDiscoveryInput, request: Request):
+    """Find bounded public research candidates; never mark them fact-checked."""
+    _production_project_owner(request)
+    try:
+        result = discover_research_sources(
+            payload.topic,
+            language=payload.language,
+            max_results_per_provider=payload.max_results_per_provider,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if not result["sources"]:
+        raise HTTPException(status_code=503, detail={
+            "message": "No research candidates were returned; documentary production remains blocked.",
+            "provider_results": result["provider_results"],
+            "provider_errors": result["provider_errors"],
+            "acceptance_boundary": result["acceptance_boundary"],
+        })
+    return result
 
 
 @app.get("/api/production/runs/{run_id}/research-evidence")
