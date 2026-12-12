@@ -265,14 +265,23 @@ def build_research_draft(discovery_result: dict, claims: list[str]) -> dict:
         ):
             continue
         seen.add(source_id)
+        published_at = item.get("published_at")
+        if not isinstance(published_at, str) or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", published_at):
+            published_at = None
+        accessed_at = item.get("accessed_at")
+        if not isinstance(accessed_at, str) or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", accessed_at):
+            continue
+        source_type = item.get("source_type")
+        if not isinstance(source_type, str) or source_type not in {"primary", "academic", "government", "reputable_news", "reference", "other"}:
+            source_type = "other"
         sources.append({
             "id": source_id,
             "title": title,
             "publisher": publisher,
             "url": url,
-            "published_at": item.get("published_at"),
-            "accessed_at": item.get("accessed_at"),
-            "source_type": item.get("source_type") if item.get("source_type") in {"primary", "academic", "government", "reputable_news", "reference", "other"} else "other",
+            "published_at": published_at,
+            "accessed_at": accessed_at,
+            "source_type": source_type,
             "evidence_excerpt": _clean_excerpt(item.get("evidence_excerpt"), 2000) or None,
             "discovery_provider": _clean_excerpt(item.get("discovery_provider"), 100),
             "discovery_note": _clean_excerpt(item.get("discovery_note"), 500),
