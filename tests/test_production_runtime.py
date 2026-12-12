@@ -1281,12 +1281,12 @@ def test_scene_prompt_section_validation_accepts_only_six_to_twelve_non_document
 def test_scene_prompt_section_rejects_skipped_or_repeated_numbering():
     from app.production_runtime import validate_scene_prompt_section
 
-    prompts = "\\n".join(
+    prompts = "\n".join(
         f"{i}. A carefully composed cinematic shot with a distinct subject, clear setting, "
         f"motivated lighting, foreground depth, and intentional camera framing for scene {i}."
         for i in (1, 2, 4, 5, 6, 7)
     )
-    result = validate_scene_prompt_section("SCENE PROMPTS\\n" + prompts, documentary=False)
+    result = validate_scene_prompt_section("SCENE PROMPTS\n" + prompts, documentary=False)
     assert result["valid"] is False
     assert any("sequential" in issue for issue in result["issues"])
 
@@ -1294,11 +1294,11 @@ def test_scene_prompt_section_rejects_skipped_or_repeated_numbering():
 def test_scene_prompt_section_rejects_bullets_and_free_text():
     from app.production_runtime import validate_scene_prompt_section
 
-    prompts = "\\n".join(
+    prompts = "\n".join(
         f"- A carefully composed cinematic shot with a distinct subject, clear setting, "
         f"motivated lighting, foreground depth, and intentional camera framing for scene {i}."
         for i in range(1, 7)
     )
-    result = validate_scene_prompt_section("SCENE PROMPTS\\n" + prompts, documentary=False)
+    result = validate_scene_prompt_section("SCENE PROMPTS\n" + prompts, documentary=False)
     assert result["valid"] is False
     assert any("bullets" in issue for issue in result["issues"])

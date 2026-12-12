@@ -1144,30 +1144,41 @@ def validate_scene_prompt_section(text: str, *, documentary: bool) -> dict[str, 
         source,
     )
     if not match:
-        return {"valid": False, "scene_count": 0, "required_scene_count": 15 if documentary else "6-12",
-                "issues": ["Required SCENE PROMPTS section is missing."]}
+        return {
+            "valid": False,
+            "scene_count": 0,
+            "required_scene_count": 15 if documentary else "6-12",
+            "issues": ["Required SCENE PROMPTS section is missing."],
+        }
+
     numbered = []
     numbering = []
     malformed_lines = []
     for line in match.group(1).splitlines():
         if not line.strip():
             continue
-        item = re.match(r"^\\s*(\\d{1,2})[.)]\\s+(.+?)\\s*$", line)
+        item = re.match(r"^\s*(\d{1,2})[.)]\s+(.+?)\s*$", line)
         if not item:
             malformed_lines.append(line.strip()[:120])
             continue
         numbering.append(int(item.group(1)))
         prompt = item.group(2).strip()
         if len(prompt) < 60:
-            return {"valid": False, "scene_count": len(numbered) + 1,
-                    "required_scene_count": 15 if documentary else "6-12",
-                    "issues": ["Every scene prompt must contain at least 60 characters of shot detail."]}
+            return {
+                "valid": False,
+                "scene_count": len(numbered) + 1,
+                "required_scene_count": 15 if documentary else "6-12",
+                "issues": ["Every scene prompt must contain at least 60 characters of shot detail."],
+            }
         numbered.append(prompt)
+
     required = 15 if documentary else None
-    normalized = [re.sub(r"\\s+", " ", item).casefold() for item in numbered]
+    normalized = [re.sub(r"\s+", " ", item).casefold() for item in numbered]
     issues = []
     if malformed_lines:
-        issues.append("Every non-empty scene prompt line must use numbered 1. prompt format; bullets and free text are rejected.")
+        issues.append(
+            "Every non-empty scene prompt line must use numbered 1. prompt format; bullets and free text are rejected."
+        )
     if numbering != list(range(1, len(numbering) + 1)):
         issues.append("Scene numbering must be sequential, unique, and start at 1.")
     if required is not None and len(numbered) != required:
@@ -1176,10 +1187,12 @@ def validate_scene_prompt_section(text: str, *, documentary: bool) -> dict[str, 
         issues.append("Non-documentary formats require 6 to 12 numbered scene prompts.")
     if len(set(normalized)) != len(normalized):
         issues.append("Scene prompts must be unique; duplicate prompts were found.")
-    return {"valid": not issues, "scene_count": len(numbered),
-            "required_scene_count": required if required is not None else "6-12",
-            "issues": issues}
-
+    return {
+        "valid": not issues,
+        "scene_count": len(numbered),
+        "required_scene_count": required if required is not None else "6-12",
+        "issues": issues,
+    }
 
 
 def _review_payload(text: str) -> dict:
