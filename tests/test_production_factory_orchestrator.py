@@ -87,7 +87,7 @@ def test_existing_specialist_roles_route_to_pipeline_stages_without_false_comple
 
     routed = route_specialist_roles([
         "Master AI", "Web Research", "Fact Checker", "Script Writer",
-        "Filmmaking Director", "AI Video Generator", "Voice Generator",
+        "Filmmaking Director", "Storyboard Artist", "AI Video Generator", "Voice Generator",
         "Video Editor", "Subtitle Creator", "Thumbnail Designer", "HR Agent",
         "Video Generation Agent", "Hindi Narration Agent", "Tags Researcher",
         "Final Render Agent", "Unmapped Experimental Agent",
@@ -97,7 +97,7 @@ def test_existing_specialist_roles_route_to_pipeline_stages_without_false_comple
     assert stages["research"]["roles"] == ["Web Research"]
     assert stages["fact_check"]["roles"] == ["Fact Checker"]
     assert stages["script"]["roles"] == ["Script Writer"]
-    assert stages["storyboard"]["roles"] == ["Filmmaking Director"]
+    assert stages["storyboard"]["roles"] == ["Filmmaking Director", "Storyboard Artist"]
     assert stages["generation"]["roles"] == ["AI Video Generator", "Video Generation Agent"]
     assert stages["audio"]["roles"] == ["Voice Generator", "Hindi Narration Agent"]
     assert stages["editing"]["roles"] == ["Video Editor"]
