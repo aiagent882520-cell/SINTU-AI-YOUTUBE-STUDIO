@@ -6177,6 +6177,21 @@ def _documentary_video_requirement_error(video_health: dict) -> str | None:
         "still-image camera pans and procedural slideshow output are not accepted. " + str(reason)
     )
 
+def _required_image_to_video_duration_error(format_id: str, seconds_per_scene: int) -> str | None:
+    """Reject scene durations unsupported by mandatory local AI motion engines."""
+    requires_ai_motion = format_id in DOCUMENTARY_FORMAT_IDS or not uses_procedural_2d(format_id)
+    if not requires_ai_motion:
+        return None
+    if (not isinstance(seconds_per_scene, int) or isinstance(seconds_per_scene, bool)
+            or not 3 <= seconds_per_scene <= 10):
+        return (
+            "This production format requires local image-to-video motion; "
+            "each scene must be 3–10 seconds. Choose a supported duration instead of "
+            "silently falling back to still-image camera motion."
+        )
+    return None
+
+
 def _documentary_voice_requirement_error(format_id: str, voice_health: dict) -> str | None:
     """Prevent synthetic eSpeak fallback from silently degrading documentary narration."""
     if not voice_health.get("local_available"):
@@ -6414,6 +6429,11 @@ def _produce_approved_run_media(
     if payload.fps not in {24, 30, 60} or payload.quality not in {"standard", "high", "maximum"}:
         raise HTTPException(status_code=400, detail="Unsupported FPS or render quality.")
     is_documentary = run.get("format_id") in DOCUMENTARY_FORMAT_IDS
+    motion_duration_error = _required_image_to_video_duration_error(
+        run.get("format_id", ""), payload.seconds_per_scene,
+    )
+    if motion_duration_error:
+        raise HTTPException(status_code=400, detail=motion_duration_error)
     image_health = image_status()
     image_error = (
         _documentary_image_requirement_error(image_health)
