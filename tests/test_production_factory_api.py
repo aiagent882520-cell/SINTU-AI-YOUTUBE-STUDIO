@@ -377,3 +377,47 @@ def test_local_media_route_builds_package_before_completing_package_stage():
     assert "captions=caption_lines" in source
     assert "delivery_package['sha256']" in source
     assert '"/api/production/runs/{run_id}/package"' in source
+
+def test_research_discovery_endpoint_is_registered_and_feature_gated():
+    route = next(
+        route for route in main.app.routes
+        if getattr(route, "path", None) == "/api/production/research/discover"
+    )
+    assert "POST" in route.methods
+    assert access_control.feature_for_path("/api/production/research/discover") == "production"
+
+
+def test_research_discovery_endpoint_returns_candidates_without_fact_checking(monkeypatch):
+    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-1")
+    monkeypatch.setattr(main, "discover_research_sources", lambda topic, **kwargs: {
+        "topic": topic,
+        "status": "candidates_found",
+        "sources": [{"id": "oa-example", "source_type": "academic"}],
+        "acceptance_boundary": "Source discovery only; no claim is marked fact-checked.",
+    })
+    payload = main.ResearchDiscoveryInput(topic="Hindi history", language="hi")
+    result = main.discover_production_research(payload, object())
+    assert result["topic"] == "Hindi history"
+    assert result["sources"][0]["source_type"] == "academic"
+    assert "no claim is marked fact-checked" in result["acceptance_boundary"]
+
+
+def test_research_discovery_endpoint_blocks_when_all_providers_fail(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-1")
+    monkeypatch.setattr(main, "discover_research_sources", lambda topic, **kwargs: {
+        "topic": topic,
+        "status": "no_provider_results",
+        "sources": [],
+        "provider_results": {"OpenAlex": {"status": "unavailable"}},
+        "provider_errors": ["OpenAlex: unavailable"],
+        "acceptance_boundary": "Source discovery only.",
+    })
+    payload = main.ResearchDiscoveryInput(topic="Hindi history")
+    with pytest.raises(HTTPException) as exc:
+        main.discover_production_research(payload, object())
+    assert exc.value.status_code == 503
+    assert "documentary production remains blocked" in exc.value.detail["message"]
+
