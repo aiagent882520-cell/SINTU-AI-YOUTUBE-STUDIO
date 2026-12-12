@@ -951,3 +951,59 @@ def test_reference_consistency_status_rejects_placeholder_only_workflow(tmp_path
     assert status["workflow_valid"] is False
     assert status["available"] is False
     assert "LoadImage node" in status["reason"]
+
+def test_reference_conditioned_image_generation_uploads_and_uses_reference(tmp_path, monkeypatch):
+    from io import BytesIO
+    from PIL import Image
+
+    workflow_path = tmp_path / "reference.json"
+    workflow = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "11": {"class_type": "CLIPTextEncode", "inputs": {"text": "__SINTU_PROMPT__"}},
+        "12": {"class_type": "IPAdapterApply", "inputs": {
+            "image": ["10", 0], "model": ["20", 0], "weight": 0.8,
+        }},
+        "13": {"class_type": "KSampler", "inputs": {
+            "model": ["12", 0], "positive": ["11", 0],
+            "width": "__SINTU_WIDTH__", "height": "__SINTU_HEIGHT__",
+        }},
+        "14": {"class_type": "SaveImage", "inputs": {"images": ["13", 0]}},
+    }
+    workflow_path.write_text(json.dumps(workflow), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH", str(workflow_path))
+    monkeypatch.setattr(comfyui_client, "image_consistency_workflow_status", lambda: {
+        "available": True, "base_url": "http://127.0.0.1:8188",
+    })
+    uploaded = []
+    monkeypatch.setattr(comfyui_client, "_upload_reference_image",
+                        lambda base, path: uploaded.append((base, path)) or "input/reference.png")
+    monkeypatch.setattr(comfyui_client.time, "sleep", lambda *_: None)
+    submitted = []
+
+    def request(url, data=None, timeout=30):
+        if url.endswith("/prompt"):
+            submitted.append(json.loads(data.decode())["prompt"])
+            return b'{"prompt_id":"reference-job"}'
+        if "/history/" in url:
+            return json.dumps({"reference-job": {"outputs": {
+                "14": {"images": [{"filename": "consistent.png", "type": "output"}]}
+            }}}).encode()
+        raise AssertionError(url)
+
+    monkeypatch.setattr(comfyui_client, "_request", request)
+    buffer = BytesIO()
+    Image.new("RGB", (64, 96), (20, 40, 60)).save(buffer, format="PNG")
+    valid_png = buffer.getvalue()
+    monkeypatch.setattr(comfyui_client, "_request_media", lambda *args, **kwargs: valid_png)
+
+    reference_path = tmp_path / "reference.jpg"
+    reference_path.write_bytes(b"reference-placeholder")
+    result = comfyui_client.generate_image_bytes(
+        "same character walking through a market", 64, 96,
+        timeout_seconds=5, reference_image_path=reference_path,
+    )
+    assert result == valid_png
+    assert uploaded == [("http://127.0.0.1:8188", reference_path)]
+    assert submitted[0]["10"]["inputs"]["image"] == "input/reference.png"
+    assert submitted[0]["11"]["inputs"]["text"] == "same character walking through a market"
+    assert submitted[0]["12"]["inputs"]["image"] == ["10", 0]

@@ -222,6 +222,9 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "notice": notice,
     }
+    if reference_image_id is not None:
+        metadata["reference_image_id"] = reference_image_id
+        metadata["reference_conditioning"] = "ComfyUI reference-conditioned workflow"
     if provider == "Wikimedia Commons (licensed real photograph)":
         metadata["source"] = provenance
     try:

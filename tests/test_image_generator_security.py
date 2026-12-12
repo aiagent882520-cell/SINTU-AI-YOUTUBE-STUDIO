@@ -37,3 +37,29 @@ def test_save_generated_image_rejects_invalid_payload():
 def test_save_generated_image_rejects_unsafe_dimensions(size):
     with pytest.raises(image_generator.ImageGenerationFailed, match="dimensions"):
         image_generator._save_generated_image(png_bytes(size))
+
+def test_reference_conditioning_is_recorded_in_generated_image_provenance(tmp_path, monkeypatch):
+    reference_id = "a" * 32
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    reference_path = tmp_path / f"{reference_id}.jpg"
+    Image.new("RGB", (128, 128), "navy").save(reference_path, format="JPEG")
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "ai")
+    monkeypatch.setattr(image_generator, "generate_image_bytes", lambda *args, **kwargs: png_bytes())
+    status = {
+        "comfyui_available": True,
+        "image_consistency_available": True,
+        "image_consistency_diagnostics": {},
+        "local_diagnostics": {},
+        "local_available": True,
+        "enabled_by_admin": False,
+        "provider_configured": False,
+        "access_token_configured": False,
+    }
+    result = image_generator.generate_image(
+        "consistent documentary character", reference_image_id=reference_id, _status=status
+    )
+    assert result["metadata"]["reference_image_id"] == reference_id
+    assert result["metadata"]["reference_conditioning"] == "ComfyUI reference-conditioned workflow"
+    sidecar = tmp_path / f"{result['image_id']}.source.json"
+    assert sidecar.is_file()
+    assert f'"reference_image_id": "{reference_id}"' in sidecar.read_text(encoding="utf-8")
