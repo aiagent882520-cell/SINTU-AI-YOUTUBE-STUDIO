@@ -84,6 +84,25 @@ def _store_video_atomically(video_bytes: bytes) -> tuple[str, Path]:
     return video_id, output
 
 
+def _temporal_motion_metrics(frames: list[bytes], frame_bytes: int, threshold: float = 1.0) -> dict:
+    """Measure decoded adjacent-frame pixel change; static non-black MP4s are not motion clips."""
+    if not isinstance(frame_bytes, int) or frame_bytes <= 0:
+        return {"moving_pairs": 0, "total_pairs": 0, "motion_ratio": 0.0}
+    if any(not isinstance(frame, bytes) or len(frame) != frame_bytes for frame in frames):
+        return {"moving_pairs": 0, "total_pairs": 0, "motion_ratio": 0.0}
+    differences = []
+    for previous, current in zip(frames, frames[1:]):
+        difference = sum(abs(left - right) for left, right in zip(previous, current)) / frame_bytes
+        differences.append(difference)
+    moving = sum(1 for difference in differences if difference > threshold)
+    total = len(differences)
+    return {
+        "moving_pairs": moving,
+        "total_pairs": total,
+        "motion_ratio": moving / total if total else 0.0,
+    }
+
+
 def _validate_video(raw: bytes) -> bytes:
     """Reject corrupt, empty, audio-only or implausibly large MP4s before storing them."""
     if len(raw) < 16 or len(raw) > MAX_VIDEO_BYTES or raw[4:8] != b"ftyp":
@@ -134,7 +153,7 @@ def _validate_video(raw: bytes) -> bytes:
             pixel_candidate = Path(pixel_dir) / "candidate.mp4"
             pixel_candidate.write_bytes(raw)
             pixels = subprocess.run(
-                [ffmpeg, "-v", "error", "-i", str(pixel_candidate), "-vf", "fps=1,scale=32:32",
+                [ffmpeg, "-v", "error", "-i", str(pixel_candidate), "-vf", "fps=2,scale=32:32",
                  "-an", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
                 capture_output=True, check=False, timeout=45,
             )
@@ -147,6 +166,11 @@ def _validate_video(raw: bytes) -> bytes:
     visible = sum(1 for frame in sampled if sum(frame) / len(frame) > 5.0 and max(frame) > 24)
     if visible < max(1, math.ceil(len(sampled) * 0.70)):
         raise VideoGenerationFailed(f"Generated MP4 visual check failed: sirf {visible}/{len(sampled)} sampled frames mein visible content hai.")
+    motion = _temporal_motion_metrics(sampled, frame_bytes)
+    if motion["total_pairs"] < 1 or motion["motion_ratio"] < 0.15:
+        raise VideoGenerationFailed(
+            "Generated MP4 motion check failed: adjacent decoded frames show no reliable temporal movement."
+        )
     return raw
 
 
