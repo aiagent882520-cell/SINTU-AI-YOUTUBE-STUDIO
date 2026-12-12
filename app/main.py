@@ -6177,6 +6177,39 @@ def _documentary_video_requirement_error(video_health: dict) -> str | None:
         "still-image camera pans and procedural slideshow output are not accepted. " + str(reason)
     )
 
+def _media_generation_disclosure(
+    scene_image_providers: list[str],
+    video_clip_providers: list[str],
+    scene_count: int,
+    *,
+    procedural_animation: bool = False,
+) -> dict:
+    """Describe actual per-scene providers; never infer AI cinematic output from an MP4."""
+    image_ai_complete = (
+        isinstance(scene_count, int) and not isinstance(scene_count, bool) and scene_count > 0
+        and len(scene_image_providers) == scene_count
+        and all(provider == "ComfyUI (local AI)" for provider in scene_image_providers)
+    )
+    image_to_video_complete = (
+        isinstance(scene_count, int) and not isinstance(scene_count, bool) and scene_count > 0
+        and len(video_clip_providers) == scene_count
+        and all(provider == "ComfyUI (local)" for provider in video_clip_providers)
+    )
+    return {
+        "scene_image_mode": (
+            "local_comfyui_generative_ai" if image_ai_complete
+            else "procedural_or_retrieved_or_mixed" if scene_image_providers
+            else "not_generated"
+        ),
+        "motion_generation_mode": (
+            "local_comfyui_image_to_video" if image_to_video_complete
+            else "scene_aware_procedural_2d_animation" if procedural_animation
+            else "ffmpeg_still_image_camera_motion"
+        ),
+        "ai_cinematic_video_claim_allowed": bool(image_ai_complete and image_to_video_complete),
+    }
+
+
 def _required_image_to_video_duration_error(format_id: str, seconds_per_scene: int) -> str | None:
     """Reject scene durations unsupported by mandatory local AI motion engines."""
     requires_ai_motion = format_id in DOCUMENTARY_FORMAT_IDS or not uses_procedural_2d(format_id)
@@ -7182,6 +7215,10 @@ def _produce_approved_run_media(
                 quality_report["final_acceptance_qa"] = final_acceptance_report
             thumbnail_result = create_video_frame_thumbnail(render_output_path, run_id)
             thumbnail_path = thumbnail_result["path"]
+            generation_disclosure = _media_generation_disclosure(
+                created_image_providers, created_video_providers, len(scene_prompts),
+                procedural_animation=bool(animation_report),
+            )
             try:
                 manifest = write_render_manifest(
                     data_dir=DATA_DIR,
@@ -7214,6 +7251,7 @@ def _produce_approved_run_media(
                         "clip_boundary_qa": clip_boundary_report,
                         "final_acceptance_qa": final_acceptance_report,
                         "ai_video_clip_mode": "image-to-video" if created_video_clips else "unavailable_or_not_selected",
+                        "generation_disclosure": generation_disclosure,
                         "character_consistency_mode": (
                             "reference_image_conditioned" if image_health.get("image_consistency_available")
                             else "shared_character_bible_prompt_only"
