@@ -6676,18 +6676,29 @@ def _produce_approved_run_media(
             if (isinstance(cached_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_id)
                     and cached_name in {f"{cached_id}.wav", f"{cached_id}.mp3"}):
                 candidate = AUDIO_DIR / cached_name
-                if candidate.is_file() and not candidate.is_symlink():
-                    voice_result = {
-                        "audio_id": cached_id, "filename": cached_name,
-                        "provider": str(cached_audio.get("provider") or "cached local voice"),
-                    }
-                    audio_checkpointed = True
-                    report_progress(
-                        "audio", "Hindi narration checkpoint verified; reusing existing voice asset.",
-                        asset_type="voice", asset_completed=1, asset_total=1, asset_reused=True,
-                        audio_asset={"audio_id": cached_id, "filename": cached_name,
-                                     "provider": voice_result["provider"]},
-                    )
+                expected_sha = cached_audio.get("sha256")
+                expected_size = cached_audio.get("size_bytes")
+                if (candidate.is_file() and not candidate.is_symlink()
+                        and isinstance(expected_sha, str) and re.fullmatch(r"[a-f0-9]{64}", expected_sha)
+                        and isinstance(expected_size, int) and not isinstance(expected_size, bool)):
+                    try:
+                        audio_size = candidate.stat().st_size
+                        audio_sha = _sha256_file(candidate)
+                    except OSError:
+                        audio_size, audio_sha = -1, ""
+                    if audio_size == expected_size and audio_sha == expected_sha:
+                        voice_result = {
+                            "audio_id": cached_id, "filename": cached_name,
+                            "provider": str(cached_audio.get("provider") or "cached local voice"),
+                        }
+                        audio_checkpointed = True
+                        report_progress(
+                            "audio", "Hindi narration checkpoint integrity verified; reusing existing voice asset.",
+                            asset_type="voice", asset_completed=1, asset_total=1, asset_reused=True,
+                            audio_asset={"audio_id": cached_id, "filename": cached_name,
+                                         "provider": voice_result["provider"],
+                                         "sha256": audio_sha, "size_bytes": audio_size},
+                        )
         if voice_result is None:
             report_progress(
                 "audio", "Generating Hindi narration with the configured local voice engine.",
@@ -6699,11 +6710,17 @@ def _produce_approved_run_media(
             if (not isinstance(audio_id, str) or not re.fullmatch(r"[a-f0-9]{32}", audio_id)
                     or audio_name not in {f"{audio_id}.wav", f"{audio_id}.mp3"}):
                 raise RenderFailed("Voice generator returned an unsafe or invalid audio asset reference.")
+            audio_file = AUDIO_DIR / audio_name
+            if audio_file.is_symlink() or not audio_file.is_file():
+                raise RenderFailed("Voice generator did not persist a safe narration file.")
+            audio_sha = _sha256_file(audio_file)
+            audio_size = audio_file.stat().st_size
             report_progress(
-                "audio", "Hindi narration generated and checkpointed.",
+                "audio", "Hindi narration generated, integrity-checked and checkpointed.",
                 asset_type="voice", asset_completed=1, asset_total=1, asset_reused=False,
                 audio_asset={"audio_id": audio_id, "filename": audio_name,
-                             "provider": str(voice_result.get("provider") or "local")},
+                             "provider": str(voice_result.get("provider") or "local"),
+                             "sha256": audio_sha, "size_bytes": audio_size},
             )
             audio_checkpointed = True
         audio_id = voice_result["audio_id"]
@@ -6717,18 +6734,29 @@ def _produce_approved_run_media(
                     and isinstance(cached_name, str) and cached_name == Path(cached_name).name
                     and cached_name.startswith(cached_id + ".")):
                 candidate = MUSIC_DIR / cached_name
-                if candidate.is_file() and not candidate.is_symlink():
-                    music_id = cached_id
-                    music_matches = [candidate]
-                    music_result = {"music_id": cached_id,
-                                    "provider": str(cached_music.get("provider") or "cached local music")}
-                    music_checkpointed = True
-                    report_progress(
-                        "audio", "Background music checkpoint verified; reusing existing music asset.",
-                        asset_type="music", asset_completed=1, asset_total=1, asset_reused=True,
-                        music_asset={"music_id": cached_id, "filename": cached_name,
-                                     "provider": music_result["provider"]},
-                    )
+                expected_sha = cached_music.get("sha256")
+                expected_size = cached_music.get("size_bytes")
+                if (candidate.is_file() and not candidate.is_symlink()
+                        and isinstance(expected_sha, str) and re.fullmatch(r"[a-f0-9]{64}", expected_sha)
+                        and isinstance(expected_size, int) and not isinstance(expected_size, bool)):
+                    try:
+                        music_size = candidate.stat().st_size
+                        music_sha = _sha256_file(candidate)
+                    except OSError:
+                        music_size, music_sha = -1, ""
+                    if music_size == expected_size and music_sha == expected_sha:
+                        music_id = cached_id
+                        music_matches = [candidate]
+                        music_result = {"music_id": cached_id,
+                                        "provider": str(cached_music.get("provider") or "cached local music")}
+                        music_checkpointed = True
+                        report_progress(
+                            "audio", "Background music checkpoint integrity verified; reusing existing music asset.",
+                            asset_type="music", asset_completed=1, asset_total=1, asset_reused=True,
+                            music_asset={"music_id": cached_id, "filename": cached_name,
+                                         "provider": music_result["provider"],
+                                         "sha256": music_sha, "size_bytes": music_size},
+                        )
         if music_result is None:
             report_progress(
                 "audio", "Generating original instrumental background music.",
@@ -6744,11 +6772,14 @@ def _produce_approved_run_media(
                     or len(music_matches) != 1 or music_matches[0].is_symlink()
                     or not music_matches[0].is_file()):
                 raise RenderFailed("Music generator returned an unsafe, missing or ambiguous music asset.")
+            music_sha = _sha256_file(music_matches[0])
+            music_size = music_matches[0].stat().st_size
             report_progress(
-                "audio", "Background music generated and checkpointed.",
+                "audio", "Background music generated, integrity-checked and checkpointed.",
                 asset_type="music", asset_completed=1, asset_total=1, asset_reused=False,
                 music_asset={"music_id": music_id, "filename": music_matches[0].name,
-                             "provider": str(music_result.get("provider") or "local")},
+                             "provider": str(music_result.get("provider") or "local"),
+                             "sha256": music_sha, "size_bytes": music_size},
             )
             music_checkpointed = True
         image_paths = [IMAGE_DIR / f"{image_id}.jpg" for image_id in created_images]
@@ -7202,10 +7233,14 @@ def _produce_approved_run_media(
         report_progress(
             "render", "MP4 and provenance verified; preserving render checkpoint.",
             verified_render={
+                "video_id": rendered.get("video_id"),
                 "filename": rendered["filename"],
+                "provider": "FFmpeg",
                 "manifest_path": manifest["manifest_path"],
+                "manifest_sha256": _sha256_file(DATA_DIR / manifest["manifest_path"]),
                 "sha256": manifest["output"]["sha256"],
                 "size_bytes": manifest["output"]["size_bytes"],
+                "verified": True,
             },
         )
         delivery_package = create_delivery_package(
@@ -7272,7 +7307,16 @@ def _produce_approved_run_media(
             run_id, "render", "completed", owner_username=owner,
             evidence=f"Verified MP4 {rendered.get('video_id', '')}; provenance manifest {manifest['manifest_path']}; quality report PASS.",
         )
-        report_progress("package", "Building verified delivery ZIP.")
+        report_progress(
+            "package", "Verified delivery ZIP created and integrity-checked.",
+            delivery_package={
+                "filename": delivery_package["filename"],
+                "sha256": delivery_package["sha256"],
+                "size_bytes": delivery_package["size_bytes"],
+                "file_count": delivery_package["file_count"],
+                "verified": delivery_package.get("verified") is True,
+            },
+        )
         transition_owner_media_stage(
             run_id, "package", "running", owner_username=owner,
         )
