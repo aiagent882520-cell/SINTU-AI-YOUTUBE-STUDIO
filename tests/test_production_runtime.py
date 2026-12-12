@@ -5,6 +5,31 @@ from app.production_runtime import _checker_payload, _review_payload
 from app.studio_scope import video_formats
 
 
+@pytest.fixture(autouse=True)
+def _stub_public_research_discovery(monkeypatch):
+    import app.production_runtime as runtime
+
+    def discover(topic, *, language="en", max_results_per_provider=3):
+        return {
+            "topic": topic,
+            "provider_status": {"OpenAlex": "fixture", "Wikimedia": "fixture"},
+            "sources": [{
+                "id": "fixture-source-001",
+                "title": "Research candidate fixture",
+                "publisher": "Test index",
+                "url": "https://example.org/research",
+                "published_at": None,
+                "accessed_at": "2026-12-12",
+                "source_type": "reference",
+                "evidence_excerpt": "Candidate metadata only.",
+                "discovery_provider": "test",
+                "discovery_note": "Fixture; not factual verification.",
+            }],
+        }
+
+    monkeypatch.setattr(runtime, "discover_research_sources", discover)
+
+
 def test_all_sixty_video_formats_have_independent_worker_checker_pairs():
     formats = video_formats()
     assert len(formats) == 60
