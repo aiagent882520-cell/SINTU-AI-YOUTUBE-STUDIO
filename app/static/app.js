@@ -1434,7 +1434,7 @@ async function loadAdminPanel() {
     const session = await request("/api/auth/session");
     if (!session.authenticated || !session.is_owner) { panel.hidden = true; return; }
     panel.hidden = false;
-    const [usersData, auditData, featureData] = await Promise.all([request("/api/admin/users"), request("/api/admin/audit?limit=40"), request("/api/admin/features")]);
+    const [usersData, auditData, featureData, readinessData] = await Promise.all([request("/api/admin/users"), request("/api/admin/audit?limit=40"), request("/api/admin/features"), request("/api/admin/feature-readiness")]);
     $("adminUsers").innerHTML = usersData.users.map(user => `
       <div class="admin-row">
         <div><strong>${adminEscape(user.username)}</strong><small>#${user.id} · ${adminEscape(user.created_at)}</small></div>
@@ -1461,6 +1461,15 @@ async function loadAdminPanel() {
         <div><b>${adminEscape(event.method)} ${adminEscape(event.path)}</b><small>HTTP ${event.status_code}</small></div>
       </div>`).join("") || "No security events yet.";
     $("adminNotice").textContent = "Users: " + usersData.users.length + " · Recent security events: " + auditData.events.length;
+    const readinessFeatures = readinessData.features || [];
+    const sourcePresent = readinessFeatures.filter(item => item.source_present).length;
+    const sourceMissing = readinessFeatures.length - sourcePresent;
+    $("readinessSummary").innerHTML = [
+      ["Features inventoried", readinessFeatures.length], ["Source present", sourcePresent],
+      ["Source missing", sourceMissing], ["Runtime verified", readinessData.runtime_verified_count || 0],
+      ["Device verified", readinessData.device_verified_count || 0], ["Completion", "Not calculated"]
+    ].map(([label, value]) => `<div class="integration-card"><strong>${adminEscape(label)}</strong><span>${adminEscape(value)}</span></div>`).join("");
+    $("readinessFeatures").innerHTML = readinessFeatures.map(item => `<div class="admin-row"><strong>${adminEscape(item.name)}</strong><span>${item.source_present ? "Source files present" : "Source files missing: " + (item.missing_paths || []).length} · Runtime: NOT VERIFIED · Device: NOT VERIFIED</span><small>${adminEscape(item.area)}${item.device_required ? " · Physical device evidence required" : ""}${item.owner_approval_required ? " · Owner approval required" : ""}</small></div>`).join("");
     await loadAdminBackups();
     document.querySelectorAll("[data-user-feature]").forEach(input => input.addEventListener("change", async () => {
       const userId = input.dataset.userFeature;
@@ -1583,6 +1592,7 @@ $("adminBackups")?.addEventListener("click", async event => {
 });
 $("adminBackupRefresh")?.addEventListener("click", loadAdminBackups);
 $("adminRefresh")?.addEventListener("click", loadAdminPanel);
+$("readinessRefresh")?.addEventListener("click", loadAdminPanel);
 function copyPromptAndOpen(prompt, url, notice) {
   const w = window.open(url, "_blank");
   if (!w) { notice.textContent = "Popup blocked. Allow popups, then press the button again."; return; }
