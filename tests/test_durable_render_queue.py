@@ -312,3 +312,55 @@ def test_concurrent_schema_migrations_are_serialized(tmp_path, monkeypatch):
         "idempotency_key", "cancel_requested", "progress_json",
     } <= columns
 
+
+
+def test_media_artifact_evidence_history_survives_retry_and_reclaim(tmp_path, monkeypatch):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    item = queue.enqueue("owner", "production-media:run-1", {"run_id": "a" * 32})
+    first = queue.claim_next("worker-a", lease_seconds=60)
+    assert queue.update_progress(item["id"], first["lease_token"], {
+        "phase": "audio",
+        "detail": "Hindi narration checkpointed.",
+        "audio_asset": {
+            "audio_id": "b" * 32, "filename": "b" * 32 + ".wav",
+            "provider": "Piper TTS", "sha256": "c" * 64,
+            "size_bytes": 4096,
+        },
+        "music_asset": {
+            "music_id": "d" * 32, "filename": "d" * 32 + ".wav",
+            "provider": "local", "sha256": "e" * 64,
+            "size_bytes": 8192,
+        },
+        "scene_images": [{
+            "image_id": "f" * 32, "provider": "ComfyUI (local AI)",
+            "prompt_sha256": "1" * 64, "sha256": "2" * 64,
+            "size_bytes": 16384,
+        }],
+        "verified_render": {
+            "filename": "final.mp4", "provider": "FFmpeg",
+            "sha256": "3" * 64, "size_bytes": 32768,
+            "verified": True, "path": "/private/device/path/final.mp4",
+        },
+        "delivery_package": {
+            "filename": "delivery.zip", "sha256": "4" * 64,
+            "size_bytes": 65536, "file_count": 7, "verified": True,
+            "path": "/private/device/path/delivery.zip",
+        },
+    })
+    assert queue.fail(item["id"], first["lease_token"], "simulated worker interruption") == "queued"
+    with queue._connect() as conn:
+        conn.execute(
+            "UPDATE studio_render_queue SET available_at=? WHERE id=?",
+            ("2000-01-01T00:00:00+00:00", item["id"]),
+        )
+    second = queue.claim_next("worker-b", lease_seconds=60)
+    assert second["progress"]["audio_asset"]["audio_id"] == "b" * 32
+    history = second["progress"]["history"]
+    event = history[-1]
+    assert event["audio_asset"]["sha256"] == "c" * 64
+    assert event["music_asset"]["sha256"] == "e" * 64
+    assert event["scene_image"]["sha256"] == "2" * 64
+    assert event["verified_render"]["sha256"] == "3" * 64
+    assert event["delivery_package"]["sha256"] == "4" * 64
+    assert "path" not in event["verified_render"]
+    assert "path" not in event["delivery_package"]
