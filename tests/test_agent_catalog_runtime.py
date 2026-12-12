@@ -33,7 +33,7 @@ def _fake_scene_prompt_output(prompt: str) -> str | None:
         f"and deliberate camera framing that advances the visual story of scene {index}."
         for index in range(1, count + 1)
     ]
-    return "SCENE PROMPTS\\n" + "\\n".join(lines)
+    return "SCENE PROMPTS\n" + "\n".join(lines)
 
 
 def test_full_catalog_run_executes_each_worker_checker_and_final_review(tmp_path, monkeypatch):
