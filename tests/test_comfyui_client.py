@@ -512,12 +512,17 @@ def test_bundled_workflow_injects_selected_checkpoint_into_generation(monkeypatc
             return b"png-bytes"
         raise AssertionError(url)
     monkeypatch.setattr(comfyui_client, "_request", request)
+    from io import BytesIO
+    from PIL import Image
+    image_buffer = BytesIO()
+    Image.new("RGB", (768, 1360), (90, 70, 40)).save(image_buffer, format="PNG")
+    valid_png = image_buffer.getvalue()
     def fake_media(url, timeout, max_bytes, media_kind):
         assert "/view?" in url and "result.png" in url
         assert media_kind == "image"
-        return b"png-bytes"
+        return valid_png
     monkeypatch.setattr(comfyui_client, "_request_media", fake_media)
-    assert comfyui_client.generate_image_bytes("A fort at sunrise", 768, 1360, timeout_seconds=5) == b"png-bytes"
+    assert comfyui_client.generate_image_bytes("A fort at sunrise", 768, 1360, timeout_seconds=5) == valid_png
     assert submitted[0]["1"]["inputs"]["ckpt_name"] == "verified.safetensors"
     assert submitted[0]["4"]["inputs"]["width"] == 768
     assert submitted[0]["4"]["inputs"]["height"] == 1360

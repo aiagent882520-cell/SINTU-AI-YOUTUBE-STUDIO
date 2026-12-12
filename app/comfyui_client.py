@@ -497,6 +497,8 @@ def _upload_reference_image(base, image_path):
                     or width * height > _MAX_REFERENCE_IMAGE_PIXELS):
                 raise ComfyUIUnavailable("Reference image dimensions exceed the safe 40-megapixel limit.")
             image.verify()
+    except ComfyUIUnavailable:
+        raise
     except Exception:
         raise ComfyUIUnavailable("Reference image is not a valid supported image.") from None
     format_details = {
