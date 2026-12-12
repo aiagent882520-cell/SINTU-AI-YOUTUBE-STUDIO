@@ -247,3 +247,36 @@ inference on the Owner's hardware.
 
 Official upstream installation instructions:
 https://github.com/Comfy-Org/ComfyUI/blob/master/docs/installation.md
+
+
+## Optional tiny local text model on Android/Termux
+
+The device's measured available RAM is far below what this project requires
+for diffusion, but a small 0.6B GGUF text model can be attempted separately.
+It is not the SINTU master reasoning brain, cannot generate images/video, and
+may be slow or be stopped by Android memory management.
+
+The optional Qwen3-0.6B Q4_K_M file is approximately 484 MB. Its published
+SHA-256 is pinned in the setup script and checked before the model is installed.
+The upstream Qwen3 model is Apache-2.0 licensed; the quantized file is hosted by
+the LM Studio Community repository. Review the upstream model card and hosting
+repository before use.
+
+In Termux, from the SINTU repository:
+
+```bash
+bash scripts/setup_llama_termux.sh
+bash scripts/test_llama_termux.sh
+```
+
+The installer checks live available RAM and free storage, requires typing
+`DOWNLOAD`, verifies GGUF magic and SHA-256, and stores the model under
+`~/.sintu/models`. It requires an already installed `llama-server`; it does
+not compile llama.cpp or install packages. The smoke test starts its own
+loopback-only server, requests one real chat completion, then stops only that
+process. For manual use, run `bash scripts/start_llama_termux.sh`; the server
+binds to `127.0.0.1:8080`, never to a public interface.
+
+This tiny model is suitable only for lightweight local experiments. Keep
+research, fact-checking, production decisions and Owner approvals in SINTU's
+governed workflow; do not trust this small model as the final source of truth.

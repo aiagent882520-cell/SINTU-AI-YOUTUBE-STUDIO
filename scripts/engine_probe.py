@@ -105,8 +105,8 @@ def build_report() -> dict:
     # These are conservative eligibility hints, not guarantees of model performance.
     if available >= 3 * 1024**3 and (free_bytes or 0) >= 2 * 1024**3:
         llama_tier = "small_1b_to_3b_candidate"
-    elif available >= 1500 * 1024**2 and (free_bytes or 0) >= 900 * 1024**2:
-        llama_tier = "tiny_0.5b_candidate"
+    elif available >= 1024**3 and (free_bytes or 0) >= 1400 * 1024**2:
+        llama_tier = "tiny_0.6b_candidate"
     else:
         llama_tier = "no_safe_automatic_model_download"
     if available >= 6 * 1024**3 and (free_bytes or 0) >= 5 * 1024**3:
