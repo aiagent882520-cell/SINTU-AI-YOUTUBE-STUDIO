@@ -528,7 +528,7 @@ def test_research_review_requires_explicit_human_attestation(monkeypatch):
     import pytest
     from fastapi import HTTPException
 
-    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-1")
+    monkeypatch.setattr(main, "_require_principal_ai_owner", lambda request: "owner-1")
     payload = main.ResearchReviewInput(
         package=_human_reviewable_research_package(),
         reviewer_attestation=False,
@@ -540,7 +540,7 @@ def test_research_review_requires_explicit_human_attestation(monkeypatch):
 
 
 def test_research_review_returns_structural_gate_and_human_review_boundary(monkeypatch):
-    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-1")
+    monkeypatch.setattr(main, "_require_principal_ai_owner", lambda request: "owner-1")
     payload = main.ResearchReviewInput(
         package=_human_reviewable_research_package(),
         reviewer_attestation=True,
@@ -557,7 +557,7 @@ def test_research_review_returns_structural_gate_and_human_review_boundary(monke
 
 
 def test_research_review_keeps_gate_closed_for_unverified_claims(monkeypatch):
-    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-1")
+    monkeypatch.setattr(main, "_require_principal_ai_owner", lambda request: "owner-1")
     package = _human_reviewable_research_package()
     package["claims"][0]["status"] = "unverified"
     package["claims"][0]["source_ids"] = []
