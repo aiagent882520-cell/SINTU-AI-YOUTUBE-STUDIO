@@ -257,7 +257,8 @@ def _download_video_file(file_id: str, api_key: str) -> bytes:
 
 def generate_video(prompt: str, aspect_ratio: str = "9:16", resolution: str = "720p",
                    style: str = "cinematic", reference_image_id: str | None = None,
-                   duration_seconds: int = 8, _status: dict | None = None,\n                   require_local: bool = False) -> dict:
+                   duration_seconds: int = 8, _status: dict | None = None,
+                   require_local: bool = False) -> dict:
     # Internal callers processing many scenes can reuse one already-validated
     # capability snapshot instead of probing ComfyUI /object_info per scene.
     status = _status if isinstance(_status, dict) else video_status()
