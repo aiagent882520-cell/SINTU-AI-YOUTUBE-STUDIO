@@ -1261,8 +1261,8 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             stage_id = stage["stage_id"]
             # Unassigned pre-approval stages are marked skipped; the authenticated
             # post-Owner media executor may explicitly reopen its media checkpoints.
-            if (stage_order.get(stage_id, 99) > stage_order.get("quality", 15) or stage["roles"]
-                    or (stage_id == "quality" and REVIEWERS)
+            if (stage_id == "intake" or stage_order.get(stage_id, 99) > stage_order.get("quality", 15)
+                    or stage["roles"] or (stage_id == "quality" and REVIEWERS)
                     or (stage_id == "research" and research_record)):
                 continue
             current = next((row for row in run.get("pipeline_stages", []) if row["stage_id"] == stage_id), None)
