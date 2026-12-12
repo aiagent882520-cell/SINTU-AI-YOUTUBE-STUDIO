@@ -34,6 +34,8 @@ With the server running, the SINTU dashboard's **Local AI Runtime Diagnostics** 
 curl -fsS http://127.0.0.1:8080/v1/models
 ```
 
+The canonical `scripts/termux_one_command.sh` installer now calls this same setup helper when the live RAM/storage gate passes, starts the server with the memory-aware launcher, and checks a real chat completion before reporting local inference success.
+
 A model being downloaded or the server process starting is not an inference PASS. Run the local end-to-end smoke test from the SINTU repository root:
 
 ```bash

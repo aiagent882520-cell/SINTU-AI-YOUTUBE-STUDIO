@@ -65,3 +65,13 @@ def test_dirty_checkout_relay_bootstrap_restarts_only_the_verified_relay():
     assert "git reset --hard" not in bootstrap
     assert "git clean" not in bootstrap
     assert "git stash" not in bootstrap
+
+
+def test_one_command_bootstrap_uses_verified_low_memory_local_ai_scripts():
+    script = (ROOT / "scripts" / "termux_one_command.sh").read_text(encoding="utf-8")
+    assert "bash scripts/setup_local_ai_termux.sh" in script
+    assert "bash scripts/start_local_ai_termux.sh" in script
+    assert "/v1/chat/completions" in script
+    assert "SINTU_LOCAL_MODEL_OK" in script
+    assert "-c 4096" not in script
+    assert "sha256sum" not in script  # checksum validation is centralized in the setup helper

@@ -30,6 +30,9 @@ fi
 if ! command -v curl >/dev/null 2>&1; then
   pkg install -y curl
 fi
+if ! command -v sha256sum >/dev/null 2>&1; then
+  pkg install -y coreutils
+fi
 command -v curl >/dev/null 2>&1 || fail "Model download ke liye curl install nahi ho saka."
 command -v sha256sum >/dev/null 2>&1 || fail "SHA-256 verification ke liye coreutils/sha256sum chahiye."
 command -v llama-server >/dev/null 2>&1 || fail "llama-cpp install hua, lekin llama-server command nahi mila. Package output check karein; source build automatically nahi kiya gaya."
