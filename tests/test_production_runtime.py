@@ -228,6 +228,20 @@ def test_final_reviewer_rejects_pass_without_evidence():
 
 
 
+def _fake_scene_prompt_output(prompt: str) -> str | None:
+    lower = prompt.lower()
+    if "include a section headed exactly scene prompts" not in lower:
+        return None
+    count = 15 if "exactly 15 unique numbered lines" in lower else 6
+    lines = [
+        f"{index}. A distinct cinematic shot of subject {index} in a grounded location, "
+        f"with motivated natural lighting, layered foreground and background depth, "
+        f"and deliberate camera framing that advances the visual story of scene {index}."
+        for index in range(1, count + 1)
+    ]
+    return "SCENE PROMPTS\\n" + "\\n".join(lines)
+
+
 def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeypatch):
     import app.production_runtime as runtime
 
@@ -236,13 +250,14 @@ def test_runtime_executes_worker_and_checker_as_separate_calls(tmp_path, monkeyp
     def fake_generate(prompt, workflow, provider):
         calls.append((prompt, workflow, provider))
         is_gate = "independent quality checker" in prompt.lower() or "final video production reviewer" in prompt.lower()
+        scene_output = _fake_scene_prompt_output(prompt)
         if is_gate:
             output = ('{"decision":"PASS","evidence":["reviewed against acceptance criteria"],'
                       '"issues":[],"revision_instructions":[]}')
         elif "you are the sintu owner agent" in prompt.lower():
             output = "READY: all feature and final reviewer gates passed; waiting for human owner approval."
         else:
-            output = "Hindi production deliverable"
+            output = scene_output or "Hindi production deliverable"
         return {"output": output, "provider": "test", "model": "fixture"}
     monkeypatch.setattr(runtime, "generate_text", fake_generate)
 
@@ -934,10 +949,11 @@ def test_runtime_dispatches_existing_roles_in_stage_order_and_persists_checkpoin
 
     def fake_generate(prompt, workflow, provider):
         lower = prompt.lower()
+        scene_output = _fake_scene_prompt_output(prompt)
         if "independent quality checker" in lower or "final video production reviewer" in lower:
             output = '{"decision":"PASS","evidence":["acceptance criteria checked"],"issues":[],"revision_instructions":[]}'
         else:
-            output = "Approved specialist deliverable."
+            output = scene_output or "Approved specialist deliverable."
         return {"output": output, "provider": "test", "model": "fixture"}
 
     monkeypatch.setattr(runtime, "generate_text", fake_generate)
@@ -957,7 +973,7 @@ def test_runtime_dispatches_existing_roles_in_stage_order_and_persists_checkpoin
     assert fact_check_evidence["source_claim_semantic_verification"] is False
     assert fact_check_evidence["human_fact_check_required"] is True
     assert stages["script"]["status"] == "completed"
-    assert stages["intake"]["status"] == "skipped"
+    assert stages["intake"]["status"] == "completed"
     assert stages["quality"]["status"] == "completed"
     for media_stage in ("generation", "audio", "editing", "localization", "branding"):
         assert stages[media_stage]["status"] == "skipped"
