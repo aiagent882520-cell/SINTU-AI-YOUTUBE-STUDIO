@@ -92,3 +92,18 @@ The default SINTU configuration includes bundled `sd15` and `sdxl` API workflows
 The bundled default supports prompt, negative prompt, portrait/landscape/square dimensions, random seed, KSampler inference and local SaveImage output. Model weights are deliberately not included because of size and model-specific licensing. A real inference still requires ComfyUI and a compatible checkpoint to be installed and running.
 
 For the bundled default, keep `COMFYUI_IMAGE_WORKFLOW_PATH=` blank and set `COMFYUI_IMAGE_WORKFLOW_PRESET=sd15` or `sdxl`. Set `COMFYUI_IMAGE_CHECKPOINT=` blank for auto-selection, or use the exact model filename. Set `SINTU_IMAGE_GENERATION_MODE=ai` to require generative AI and reject procedural fallback. Diagnostics expose the selected checkpoint and fail closed when no checkpoint is installed.
+
+
+## Character reference consistency
+
+Character consistency is an optional, separately configured ComfyUI workflow; SINTU does not bundle or download IPAdapter/Redux custom nodes or their model weights. Configure the ordinary image workflow first, then export a ComfyUI **API-format** workflow and set its path in `COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH`.
+
+The reference workflow must:
+- contain exactly one `LoadImage` node whose `image` input is `__SINTU_REFERENCE_IMAGE__`;
+- connect that node's image output into an installed IPAdapter, Redux, or reference-conditioning node;
+- connect the conditioning node's output into a downstream generation node (for example, the sampler's model or conditioning input);
+- contain `__SINTU_PROMPT__`, `__SINTU_WIDTH__`, and `__SINTU_HEIGHT__` placeholders, and use model/custom nodes that are installed and advertised by the running ComfyUI server.
+
+SINTU checks the graph connections and installed node/model choices before reporting reference consistency as available. At generation time, it uploads the selected local reference image to ComfyUI, replaces the reference placeholder with the returned input filename, and submits the graph. The resulting image sidecar records the reference image ID and that reference-conditioned workflow was used. The check verifies graph wiring and runtime availability; it cannot guarantee visual identity similarity. Review a multi-scene contact sheet manually before release.
+
+Use the image generation API/UI's `reference_image_id` field to select a previously generated SINTU image as the character reference. Both the base image workflow and the reference-consistency workflow must be ready. A missing or disconnected conditioning graph fails closed; SINTU will not silently substitute an ordinary prompt-only image.

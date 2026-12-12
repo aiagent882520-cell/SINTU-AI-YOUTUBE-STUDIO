@@ -121,7 +121,22 @@ def _reference_conditioning_error(workflow):
             conditioning_nodes.append(str(node_id))
     if not conditioning_nodes:
         return "Reference image must feed a connected IPAdapter, Redux or reference-conditioning node."
-    return None
+    for conditioning_id in conditioning_nodes:
+        consumed = False
+        for node_id, node in workflow.items():
+            if str(node_id) == conditioning_id or not isinstance(node, dict):
+                continue
+            inputs = node.get("inputs", {})
+            if isinstance(inputs, dict) and any(
+                isinstance(value, list) and len(value) >= 2
+                and str(value[0]) == conditioning_id
+                for value in inputs.values()
+            ):
+                consumed = True
+                break
+        if consumed:
+            return None
+    return "Reference-conditioning output must connect to a downstream generation node."
 
 
 def _missing_model_files(workflow, object_info):

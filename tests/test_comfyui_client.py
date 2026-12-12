@@ -926,6 +926,13 @@ def test_reference_consistency_workflow_requires_connected_ipadapter_conditionin
     }
     assert "must feed a connected IPAdapter" in comfyui_client._reference_conditioning_error(disconnected)
 
+    orphaned_conditioner = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "12": {"class_type": "IPAdapterApply", "inputs": {"image": ["10", 0]}},
+        "13": {"class_type": "KSampler", "inputs": {"model": ["20", 0]}},
+    }
+    assert "downstream generation node" in comfyui_client._reference_conditioning_error(orphaned_conditioner)
+
     wrong_placeholder = {
         "10": {"class_type": "LoadImage", "inputs": {"image": "fixed-reference.png"}},
         "12": {"class_type": "IPAdapterApply", "inputs": {"image": ["10", 0]}},
