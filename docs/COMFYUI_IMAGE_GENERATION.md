@@ -213,3 +213,37 @@ python scripts/live_e2e.py --offline-video --require-ai-images --require-piper-v
 All 15 scenes must report the ComfyUI local-AI provider and Piper TTS. This
 does not prove visual identity consistency; use the reference workflow and
 manual contact-sheet review for that. It also does not publish to YouTube.
+
+
+### Guarded Linux installer (manual Owner-run action)
+
+After `python scripts/comfyui_host_preflight.py` reports
+`eligible_for_manual_install`, the host owner may run:
+
+```bash
+bash scripts/install_comfyui_linux.sh
+```
+
+The script is intentionally interactive: it requires typing `INSTALL`, refuses
+Termux/root/unsupported hosts, refuses to overwrite an existing ComfyUI folder,
+creates an isolated Python 3.13 (or 3.12) environment, installs the official
+ComfyUI source and CUDA 13.0 PyTorch wheels, installs ComfyUI requirements,
+and verifies that PyTorch can actually see the NVIDIA GPU. It does not upgrade
+the NVIDIA driver or download any model weights. If the installed driver is
+not compatible with CUDA 13.0, the CUDA verification fails; use the official
+ComfyUI/PyTorch instructions to choose a compatible driver and wheel before
+retrying.
+
+Start the already-installed server with:
+
+```bash
+bash scripts/run_comfyui_linux.sh
+```
+
+The launcher refuses CPU fallback and binds only to `127.0.0.1:8188`.
+Use the SSH tunnel from the Termux phone to connect. The installer is a
+manual host-side action; GitHub CI does not run it and cannot prove GPU
+inference on the Owner's hardware.
+
+Official upstream installation instructions:
+https://github.com/Comfy-Org/ComfyUI/blob/master/docs/installation.md
