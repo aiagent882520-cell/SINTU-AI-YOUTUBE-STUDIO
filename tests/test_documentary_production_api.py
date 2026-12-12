@@ -131,3 +131,18 @@ def test_documentary_voice_gate_rejects_espeak_and_accepts_piper():
     assert main._documentary_voice_requirement_error(
         "2d-cartoon", {"local_available": True, "local_engine": "eSpeak NG Hindi"}
     ) is None
+
+
+
+def test_documentary_video_gate_rejects_still_image_slideshow_fallback():
+    assert main._documentary_video_requirement_error({
+        "local_image_to_video_available": False,
+        "local_image_to_video_diagnostics": {"reason": "ComfyUI I2V workflow is unavailable."},
+    }) == (
+        "Documentary production requires real local AI image-to-video motion for every scene; "
+        "still-image camera pans and procedural slideshow output are not accepted. "
+        "ComfyUI I2V workflow is unavailable."
+    )
+    assert main._documentary_video_requirement_error({
+        "local_image_to_video_available": True,
+    }) is None

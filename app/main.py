@@ -6123,6 +6123,18 @@ def _documentary_image_requirement_error(image_health: dict) -> str | None:
     )
 
 
+def _documentary_video_requirement_error(video_health: dict) -> str | None:
+    """Require real local image-to-video inference for documentary motion; never downgrade to a slideshow."""
+    if video_health.get("local_image_to_video_available") is True:
+        return None
+    diagnostics = video_health.get("local_image_to_video_diagnostics") or {}
+    reason = diagnostics.get("reason") or "Configure and validate a local ComfyUI image-to-video workflow."
+    return (
+        "Documentary production requires real local AI image-to-video motion for every scene; "
+        "still-image camera pans and procedural slideshow output are not accepted. " + str(reason)
+    )
+
+
 def _documentary_voice_requirement_error(format_id: str, voice_health: dict) -> str | None:
     """Prevent synthetic eSpeak fallback from silently degrading documentary narration."""
     if not voice_health.get("local_available"):
@@ -6364,6 +6376,10 @@ def _produce_approved_run_media(
     image_error = _documentary_image_requirement_error(image_health) if is_documentary else None
     if image_error:
         raise HTTPException(status_code=503, detail=image_error)
+    video_capability = video_status()
+    video_error = _documentary_video_requirement_error(video_capability) if is_documentary else None
+    if video_error:
+        raise HTTPException(status_code=503, detail=video_error)
     if not is_documentary and not use_procedural_2d and not image_health.get("local_available"):
         raise HTTPException(status_code=503, detail="Local ComfyUI image workflow is not ready. Configure a validated free local ComfyUI workflow; paid providers are not enabled by this route.")
     voice_error = _documentary_voice_requirement_error(run.get("format_id", ""), voice_status())
@@ -6384,7 +6400,6 @@ def _produce_approved_run_media(
     cached_scene_video_clips = progress_state.get("scene_video_clips")
     if not isinstance(cached_scene_video_clips, list):
         cached_scene_video_clips = []
-    video_capability = video_status()
     audio_id = music_id = None
     render_output_path = render_manifest_file = delivery_package_file = thumbnail_path = None
     documentary_qa_file = None
