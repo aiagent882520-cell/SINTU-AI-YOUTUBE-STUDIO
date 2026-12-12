@@ -4642,3 +4642,19 @@ def test_owner_feature_readiness_api_is_honest_and_does_not_leak_server_paths(tm
     assert "repository_root" not in report
     assert report["generated_at"]
     assert all(row["completion_claim_allowed"] is False for row in report["features"])
+
+
+def test_feature_readiness_api_rejects_non_owner_without_building_report():
+    from starlette.requests import Request
+
+    request = Request({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "method": "GET", "scheme": "http", "path": "/api/admin/feature-readiness",
+        "raw_path": b"/api/admin/feature-readiness", "query_string": b"",
+        "headers": [], "client": ("test", 1234), "server": ("test", 80),
+    })
+    request.state.user = {"is_owner": False}
+    with pytest.raises(main.HTTPException) as error:
+        main.admin_feature_readiness(request)
+    assert error.value.status_code == 403
+    assert error.value.detail == "Owner access required."
