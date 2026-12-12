@@ -1135,6 +1135,42 @@ def _checker_payload(text: str) -> dict:
 
 
 
+
+def validate_scene_prompt_section(text: str, *, documentary: bool) -> dict[str, Any]:
+    """Validate the numbered, text-free visual prompt handoff; never infer missing scenes."""
+    source = str(text or "")
+    match = re.search(
+        r"(?im)^\\s{0,3}#{0,6}\\s*SCENE PROMPTS\\s*:?[ \\t]*$([\\s\\S]*?)(?=^\\s{0,3}#{1,6}\\s+|\\Z)",
+        source,
+    )
+    if not match:
+        return {"valid": False, "scene_count": 0, "required_scene_count": 15 if documentary else "6-12",
+                "issues": ["Required SCENE PROMPTS section is missing."]}
+    numbered = []
+    for line in match.group(1).splitlines():
+        item = re.match(r"^\\s*(?:\\d{1,2}[.)]|[-*])\\s+(.+?)\\s*$", line)
+        if item:
+            prompt = item.group(1).strip()
+            if len(prompt) < 60:
+                return {"valid": False, "scene_count": len(numbered) + 1,
+                        "required_scene_count": 15 if documentary else "6-12",
+                        "issues": ["Every scene prompt must contain at least 60 characters of shot detail."]}
+            numbered.append(prompt)
+    required = 15 if documentary else None
+    normalized = [re.sub(r"\\s+", " ", item).casefold() for item in numbered]
+    issues = []
+    if required is not None and len(numbered) != required:
+        issues.append(f"Documentary requires exactly {required} numbered scene prompts.")
+    if required is None and not 6 <= len(numbered) <= 12:
+        issues.append("Non-documentary formats require 6 to 12 numbered scene prompts.")
+    if len(set(normalized)) != len(normalized):
+        issues.append("Scene prompts must be unique; duplicate prompts were found.")
+    return {"valid": not issues, "scene_count": len(numbered),
+            "required_scene_count": required if required is not None else "6-12",
+            "issues": issues}
+
+
+
 def _review_payload(text: str) -> dict:
     """Parse a final reviewer verdict; malformed or ambiguous output fails closed."""
     verdict = _checker_payload(text)
@@ -1359,6 +1395,44 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     "kind": "approved_specialist_stage",
                     "stage_id": stage_id,
                     "roles": role_evidence,
+                }
+            if stage_id == "storyboard":
+                storyboard_roles = [
+                    role for role in stage_roles
+                    if any(token in role.casefold() for token in (
+                        "filmmaking director", "film director", "creative director",
+                        "documentary producer", "storyboard", "shot planner",
+                        "scene order agent", "cinematographer", "camera movement planner",
+                    ))
+                ]
+                scene_validations = []
+                for storyboard_role in storyboard_roles:
+                    builder = next(
+                        (item for item in reversed(current_steps)
+                         if item.get("role") == storyboard_role
+                         and item.get("step_type") == "builder"
+                         and item.get("status") == "completed"
+                         and isinstance(item.get("output_text"), str)),
+                        None,
+                    )
+                    validation = validate_scene_prompt_section(
+                        builder.get("output_text", "") if builder else "",
+                        documentary=run["format_id"] in DOCUMENTARY_FORMAT_IDS,
+                    )
+                    scene_validations.append({"role": storyboard_role, **validation})
+                if storyboard_roles and (
+                    len(scene_validations) != len(storyboard_roles)
+                    or any(not item["valid"] for item in scene_validations)
+                ):
+                    raise ValueError(
+                        "Storyboard cannot complete: required unique numbered scene prompts are missing or invalid."
+                    )
+                evidence_payload = {
+                    "kind": "validated_storyboard_handoff",
+                    "stage_id": "storyboard",
+                    "roles": role_evidence,
+                    "scene_prompt_validation": scene_validations,
+                    "status": "STRUCTURE_VALIDATED_NOT_RENDERED",
                 }
             if stage_id == "fact_check":
                 evidence_payload = {
