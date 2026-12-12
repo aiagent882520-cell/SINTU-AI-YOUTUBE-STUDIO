@@ -933,7 +933,8 @@ def test_runtime_dispatches_existing_roles_in_stage_order_and_persists_checkpoin
     assert {"research", "fact_check", "script", "quality"}.issubset(
         set(result["result"]["pipeline_dispatch"]["completed_stage_ids"])
     )
-    assert "intake" in result["result"]["pipeline_dispatch"]["skipped_stage_ids"]
+    assert "intake" in result["result"]["pipeline_dispatch"]["completed_stage_ids"]
+    assert "intake" not in result["result"]["pipeline_dispatch"]["skipped_stage_ids"]
     assert result["result"]["pipeline_dispatch"]["awaiting_owner_stage_ids"] == ["owner_review"]
     assert "render" in result["result"]["pipeline_dispatch"]["deferred_stage_ids"]
     assert isinstance(result["result"]["pipeline_dispatch"]["deferred_worker_roles"], list)
