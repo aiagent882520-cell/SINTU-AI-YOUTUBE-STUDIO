@@ -4627,3 +4627,18 @@ def test_production_run_youtube_analytics_sync_enforces_lifecycle_and_date_range
     )
     assert oversized_range.status_code == 422
     assert "365 days" in oversized_range.json()["detail"]
+
+
+def test_owner_feature_readiness_api_is_honest_and_does_not_leak_server_paths(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "PROJECT_ROOT", tmp_path)
+    response = client.get("/api/admin/feature-readiness")
+    assert response.status_code == 200
+    report = response.json()
+    assert report["feature_count"] >= 30
+    assert report["runtime_verified_count"] == 0
+    assert report["device_verified_count"] == 0
+    assert report["completion_percentage"] is None
+    assert "repository_root" not in report
+    assert report["generated_at"]
+    assert all(row["completion_claim_allowed"] is False for row in report["features"])
