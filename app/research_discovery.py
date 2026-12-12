@@ -6,19 +6,19 @@ verify source independence, or decide whether a source supports a claim.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import html
 import json
 import re
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 MAX_TOPIC_CHARS = 1000
 MAX_RESPONSE_BYTES = 1_000_000
 DEFAULT_TIMEOUT_SECONDS = 8
-_ALLOWED_HOSTS = {"api.openalex.org"}
 _LANGUAGE = re.compile(r"^[a-z]{2,3}$")
 
 
@@ -92,6 +92,34 @@ def _abstract_from_inverted_index(index) -> str:
     return _clean_excerpt(" ".join(word for _, word in positioned))
 
 
+def _safe_public_source_url(value) -> bool:
+    if not isinstance(value, str) or len(value) > 2048:
+        return False
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return False
+        if parsed.username is not None or parsed.password is not None:
+            return False
+        host = parsed.hostname.rstrip(".").lower()
+        if host in {"localhost", "localhost.localdomain"} or host.endswith(".localhost"):
+            return False
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            address = None
+        if address is not None and (
+            address.is_private or address.is_loopback or address.is_link_local
+            or address.is_reserved or address.is_unspecified or address.is_multicast
+        ):
+            return False
+        if parsed.port is not None and not 1 <= parsed.port <= 65535:
+            return False
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
 def _source_id(prefix: str, url: str) -> str:
     return prefix + "-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
 
@@ -116,22 +144,23 @@ def _openalex_sources(topic: str, limit: int, accessed_at: str) -> list[dict]:
         title = _clean_excerpt(item.get("title"), 500)
         location = item.get("primary_location") if isinstance(item.get("primary_location"), dict) else {}
         journal = location.get("source") if isinstance(location.get("source"), dict) else {}
-        publisher = _clean_excerpt(journal.get("display_name"), 300) or "OpenAlex indexed scholarly work"
+        publisher = _clean_excerpt(journal.get("display_name"), 300) or "Publisher not identified (OpenAlex index)"
         landing = location.get("landing_page_url")
         doi = item.get("doi")
         url = landing if isinstance(landing, str) and landing.startswith("https://") else doi
-        if not isinstance(url, str) or not url.startswith("https://"):
+        if not _safe_public_source_url(url):
             continue
         if not title:
             continue
         year = item.get("publication_year")
-        published_at = f"{year:04d}-01-01" if type(year) is int and 1000 <= year <= 9999 else None
+        published_at = None  # OpenAlex supplies a year, not a verified publication date.
         sources.append({
             "id": _source_id("oa", url),
             "title": title,
             "publisher": publisher,
             "url": url,
             "published_at": published_at,
+            "publication_year": year if type(year) is int and 1000 <= year <= 9999 else None,
             "accessed_at": accessed_at,
             "source_type": "academic",
             "evidence_excerpt": _abstract_from_inverted_index(item.get("abstract_inverted_index")) or None,
