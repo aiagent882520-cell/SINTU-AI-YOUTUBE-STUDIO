@@ -89,6 +89,41 @@ def _load_api_workflow(env_name, required_placeholders=None):
 
 
 
+
+def _reference_conditioning_error(workflow):
+    """Require a real LoadImage-to-reference-conditioning connection."""
+    reference_nodes = []
+    for node_id, node in workflow.items():
+        if not isinstance(node, dict) or node.get("class_type") != "LoadImage":
+            continue
+        inputs = node.get("inputs", {})
+        if isinstance(inputs, dict) and inputs.get("image") == "__SINTU_REFERENCE_IMAGE__":
+            reference_nodes.append(str(node_id))
+    if len(reference_nodes) != 1:
+        return "Reference workflow must contain exactly one LoadImage node using __SINTU_REFERENCE_IMAGE__."
+    source_id = reference_nodes[0]
+    conditioning_nodes = []
+    for node_id, node in workflow.items():
+        if str(node_id) == source_id or not isinstance(node, dict):
+            continue
+        class_type = str(node.get("class_type", "")).lower()
+        if not any(token in class_type for token in ("ipadapter", "redux", "reference")):
+            continue
+        inputs = node.get("inputs", {})
+        if not isinstance(inputs, dict):
+            continue
+        connected = any(
+            isinstance(value, list) and len(value) >= 2
+            and str(value[0]) == source_id
+            for value in inputs.values()
+        )
+        if connected:
+            conditioning_nodes.append(str(node_id))
+    if not conditioning_nodes:
+        return "Reference image must feed a connected IPAdapter, Redux or reference-conditioning node."
+    return None
+
+
 def _missing_model_files(workflow, object_info):
     """Check configured model-name inputs against ComfyUI's advertised choices."""
     model_input_tokens = ("model", "checkpoint", "ckpt", "vae", "lora", "control_net", "upscale")
@@ -131,6 +166,11 @@ def _engine_status(env_name):
     workflow, configured, reason = _load_api_workflow(env_name, required)
     valid = bool(configured and workflow is not None)
     workflow = workflow or {}
+    if valid and env_name == "COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH":
+        reference_error = _reference_conditioning_error(workflow)
+        if reference_error:
+            valid = False
+            reason = reference_error
     try:
         base = _base_url()
     except ComfyUIUnavailable:

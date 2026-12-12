@@ -898,3 +898,46 @@ def test_generated_image_validation_rejects_corrupt_and_wrong_sized_artifacts():
         comfyui_client._validate_generated_image(b"not-an-image", 64, 96)
     with pytest.raises(comfyui_client.ComfyUIUnavailable, match="dimensions do not match"):
         comfyui_client._validate_generated_image(valid_png, 96, 64)
+
+
+def test_reference_consistency_workflow_requires_connected_ipadapter_conditioning():
+    valid_workflow = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "11": {"class_type": "CLIPTextEncode", "inputs": {"text": "__SINTU_PROMPT__"}},
+        "12": {"class_type": "IPAdapterApply", "inputs": {
+            "image": ["10", 0], "model": ["20", 0], "weight": 0.8,
+        }},
+        "13": {"class_type": "KSampler", "inputs": {
+            "positive": ["11", 0], "model": ["12", 0],
+        }},
+    }
+    assert comfyui_client._reference_conditioning_error(valid_workflow) is None
+
+    disconnected = {
+        **valid_workflow,
+        "12": {"class_type": "IPAdapterApply", "inputs": {
+            "image": ["20", 0], "model": ["20", 0], "weight": 0.8,
+        }},
+    }
+    assert "must feed a connected IPAdapter" in comfyui_client._reference_conditioning_error(disconnected)
+
+    wrong_placeholder = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "fixed-reference.png"}},
+        "12": {"class_type": "IPAdapterApply", "inputs": {"image": ["10", 0]}},
+    }
+    assert "exactly one LoadImage" in comfyui_client._reference_conditioning_error(wrong_placeholder)
+
+
+def test_reference_consistency_status_rejects_placeholder_only_workflow(tmp_path, monkeypatch):
+    workflow_path = tmp_path / "reference.json"
+    workflow_path.write_text(json.dumps({
+        "10": {"class_type": "CLIPTextEncode", "inputs": {
+            "text": "__SINTU_PROMPT__", "reference": "__SINTU_REFERENCE_IMAGE__",
+        }},
+    }), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
+    monkeypatch.setenv("COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH", str(workflow_path))
+    status = comfyui_client.image_consistency_workflow_status()
+    assert status["workflow_valid"] is False
+    assert status["available"] is False
+    assert "LoadImage node" in status["reason"]
