@@ -75,6 +75,7 @@ from .research_evidence_store import (save_research_evidence, get_research_evide
 from .research_discovery import build_research_draft, discover_research_sources
 from .resumable_media_upload import (ResumableUploadError, create_upload, get_upload, append_upload_chunk, complete_upload)
 from .feature_readiness import build_readiness_report
+from .media_asset_checkpoint import create_media_asset_checkpoint, verify_media_asset_checkpoint
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT.parent))).expanduser().resolve()
@@ -6683,65 +6684,65 @@ def _produce_approved_run_media(
         transition_owner_media_stage(run_id, "audio", "running", owner_username=owner)
         cached_audio = progress_state.get("audio_asset")
         voice_result = None
-        if isinstance(cached_audio, dict):
-            cached_id = cached_audio.get("audio_id")
-            cached_name = cached_audio.get("filename")
-            if (isinstance(cached_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_id)
-                    and cached_name in {f"{cached_id}.wav", f"{cached_id}.mp3"}):
-                candidate = AUDIO_DIR / cached_name
-                if candidate.is_file() and not candidate.is_symlink():
-                    voice_result = {
-                        "audio_id": cached_id, "filename": cached_name,
-                        "provider": str(cached_audio.get("provider") or "cached local voice"),
-                    }
-                    audio_checkpointed = True
-                    report_progress(
-                        "audio", "Hindi narration checkpoint verified; reusing existing voice asset.",
-                        asset_type="voice", asset_completed=1, asset_total=1, asset_reused=True,
-                        audio_asset={"audio_id": cached_id, "filename": cached_name,
-                                     "provider": voice_result["provider"]},
-                    )
+        verified_audio = verify_media_asset_checkpoint(
+            AUDIO_DIR, cached_audio, id_field="audio_id",
+            allowed_extensions={".wav", ".mp3"},
+        )
+        if verified_audio is not None:
+            audio_checkpoint, _audio_path = verified_audio
+            voice_result = {
+                "audio_id": audio_checkpoint["audio_id"],
+                "filename": audio_checkpoint["filename"],
+                "provider": audio_checkpoint["provider"],
+            }
+            audio_checkpointed = True
+            report_progress(
+                "audio", "Hindi narration checkpoint hash and size verified; reusing existing voice asset.",
+                asset_type="voice", asset_completed=1, asset_total=1, asset_reused=True,
+                audio_asset=audio_checkpoint,
+            )
         if voice_result is None:
             report_progress(
                 "audio", "Generating Hindi narration with the configured local voice engine.",
                 asset_type="voice", asset_completed=0, asset_total=1, asset_reused=False,
             )
             voice_result = generate_voiceover(narration)
-            audio_id = voice_result["audio_id"]
-            audio_name = voice_result.get("filename")
-            if (not isinstance(audio_id, str) or not re.fullmatch(r"[a-f0-9]{32}", audio_id)
-                    or audio_name not in {f"{audio_id}.wav", f"{audio_id}.mp3"}):
-                raise RenderFailed("Voice generator returned an unsafe or invalid audio asset reference.")
+            try:
+                audio_checkpoint, _audio_path = create_media_asset_checkpoint(
+                    AUDIO_DIR, voice_result, id_field="audio_id",
+                    allowed_extensions={".wav", ".mp3"},
+                )
+            except ValueError as exc:
+                raise RenderFailed(f"Voice generator returned an unsafe or unverifiable audio asset: {exc}") from exc
+            audio_id = audio_checkpoint["audio_id"]
             report_progress(
-                "audio", "Hindi narration generated and checkpointed.",
+                "audio", "Hindi narration generated; file hash and size checkpointed.",
                 asset_type="voice", asset_completed=1, asset_total=1, asset_reused=False,
-                audio_asset={"audio_id": audio_id, "filename": audio_name,
-                             "provider": str(voice_result.get("provider") or "local")},
+                audio_asset=audio_checkpoint,
             )
             audio_checkpointed = True
         audio_id = voice_result["audio_id"]
         cached_music = progress_state.get("music_asset")
         music_result = None
         music_matches = []
-        if isinstance(cached_music, dict):
-            cached_id = cached_music.get("music_id")
-            cached_name = cached_music.get("filename")
-            if (isinstance(cached_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_id)
-                    and isinstance(cached_name, str) and cached_name == Path(cached_name).name
-                    and cached_name.startswith(cached_id + ".")):
-                candidate = MUSIC_DIR / cached_name
-                if candidate.is_file() and not candidate.is_symlink():
-                    music_id = cached_id
-                    music_matches = [candidate]
-                    music_result = {"music_id": cached_id,
-                                    "provider": str(cached_music.get("provider") or "cached local music")}
-                    music_checkpointed = True
-                    report_progress(
-                        "audio", "Background music checkpoint verified; reusing existing music asset.",
-                        asset_type="music", asset_completed=1, asset_total=1, asset_reused=True,
-                        music_asset={"music_id": cached_id, "filename": cached_name,
-                                     "provider": music_result["provider"]},
-                    )
+        verified_music = verify_media_asset_checkpoint(
+            MUSIC_DIR, cached_music, id_field="music_id",
+            allowed_extensions={".wav", ".mp3"},
+        )
+        if verified_music is not None:
+            music_checkpoint, cached_music_path = verified_music
+            music_id = music_checkpoint["music_id"]
+            music_matches = [cached_music_path]
+            music_result = {
+                "music_id": music_id,
+                "provider": music_checkpoint["provider"],
+            }
+            music_checkpointed = True
+            report_progress(
+                "audio", "Background music checkpoint hash and size verified; reusing existing music asset.",
+                asset_type="music", asset_completed=1, asset_total=1, asset_reused=True,
+                music_asset=music_checkpoint,
+            )
         if music_result is None:
             report_progress(
                 "audio", "Generating original instrumental background music.",
@@ -6751,17 +6752,28 @@ def _produce_approved_run_media(
                 "Original instrumental background score; no vocals; cinematic documentary ambience",
                 max(5, min(360, len(scene_prompts) * payload.seconds_per_scene)),
             )
-            music_id = music_result["music_id"]
-            music_matches = list(MUSIC_DIR.glob(music_id + ".*"))
-            if (not isinstance(music_id, str) or not re.fullmatch(r"[a-f0-9]{32}", music_id)
-                    or len(music_matches) != 1 or music_matches[0].is_symlink()
-                    or not music_matches[0].is_file()):
+            music_id = music_result.get("music_id") if isinstance(music_result, dict) else None
+            music_matches = list(MUSIC_DIR.glob(music_id + ".*")) if isinstance(music_id, str) and re.fullmatch(r"[a-f0-9]{32}", music_id) else []
+            if len(music_matches) != 1:
                 raise RenderFailed("Music generator returned an unsafe, missing or ambiguous music asset.")
+            try:
+                music_checkpoint, music_path = create_media_asset_checkpoint(
+                    MUSIC_DIR,
+                    {
+                        "music_id": music_id,
+                        "filename": music_matches[0].name,
+                        "provider": str(music_result.get("provider") or "local"),
+                    },
+                    id_field="music_id",
+                    allowed_extensions={".wav", ".mp3"},
+                )
+            except ValueError as exc:
+                raise RenderFailed(f"Music generator returned an unsafe or unverifiable asset: {exc}") from exc
+            music_matches = [music_path]
             report_progress(
-                "audio", "Background music generated and checkpointed.",
+                "audio", "Background music generated; file hash and size checkpointed.",
                 asset_type="music", asset_completed=1, asset_total=1, asset_reused=False,
-                music_asset={"music_id": music_id, "filename": music_matches[0].name,
-                             "provider": str(music_result.get("provider") or "local")},
+                music_asset=music_checkpoint,
             )
             music_checkpointed = True
         image_paths = [IMAGE_DIR / f"{image_id}.jpg" for image_id in created_images]
