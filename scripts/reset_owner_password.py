@@ -61,6 +61,11 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
 
 
+def database_path_is_safe(path: Path) -> bool:
+    """Reject missing databases and symlinked files or parent directories."""
+    return path.is_file() and not path.is_symlink() and path.parent.is_dir() and not path.parent.is_symlink()
+
+
 def secure_backup(path: Path) -> Path:
     fd, temp_name = tempfile.mkstemp(prefix=".sintu-owner-recovery-", suffix=".db", dir=str(path.parent))
     os.close(fd)
@@ -87,8 +92,7 @@ def main() -> int:
         parser.error("Owner username is empty; pass --username with the exact existing Owner username.")
 
     db_path = database_path()
-    if (not db_path.is_file() or db_path.is_symlink()
-            or db_path.parent.is_symlink() or not db_path.parent.is_dir()):
+    if not database_path_is_safe(db_path):
         parser.error(f"Expected SINTU database was not found or is unsafe: {db_path}")
     try:
         with sqlite3.connect(db_path) as conn:
