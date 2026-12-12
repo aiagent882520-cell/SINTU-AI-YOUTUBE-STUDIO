@@ -718,6 +718,7 @@ class ImageInput(BaseModel):
     prompt: str = Field(min_length=1, max_length=3000)
     kind: str = Field(default="scene", max_length=20)
     aspect: str = Field(default="portrait", max_length=20)
+    reference_image_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 class VoiceInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
@@ -5320,7 +5321,10 @@ def create_image(payload: ImageInput, media_token: str = Header(default="", alia
         if not expected or not hmac.compare_digest(media_token, expected):
             raise HTTPException(status_code=403, detail="Valid media access token required for the optional paid image provider.")
     try:
-        return generate_image(payload.prompt, payload.kind, payload.aspect)
+        return generate_image(
+            payload.prompt, payload.kind, payload.aspect,
+            reference_image_id=payload.reference_image_id,
+        )
     except ImageUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except ImageGenerationFailed as exc:

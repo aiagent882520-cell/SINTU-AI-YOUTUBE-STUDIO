@@ -107,3 +107,6 @@ The reference workflow must:
 SINTU checks the graph connections and installed node/model choices before reporting reference consistency as available. At generation time, it uploads the selected local reference image to ComfyUI, replaces the reference placeholder with the returned input filename, and submits the graph. The resulting image sidecar records the reference image ID and that reference-conditioned workflow was used. The check verifies graph wiring and runtime availability; it cannot guarantee visual identity similarity. Review a multi-scene contact sheet manually before release.
 
 Use the image generation API/UI's `reference_image_id` field to select a previously generated SINTU image as the character reference. Both the base image workflow and the reference-consistency workflow must be ready. A missing or disconnected conditioning graph fails closed; SINTU will not silently substitute an ordinary prompt-only image.
+
+
+The `POST /api/images` request accepts an optional `reference_image_id` containing a previously generated SINTU image ID (32 lowercase hexadecimal characters). The API forwards this ID into the same fail-closed reference-conditioned generation path; malformed IDs are rejected by request validation.
