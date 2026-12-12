@@ -1,4 +1,4 @@
-from app.main import _media_generation_disclosure
+from app.main import _media_generation_disclosure, _media_render_mode
 
 
 def test_ai_cinematic_claim_requires_ai_images_and_i2v_for_every_scene():
@@ -62,3 +62,27 @@ def test_empty_scene_list_never_allows_ai_cinematic_claim():
     report = _media_generation_disclosure([], [], 0)
     assert report["scene_image_mode"] == "not_generated"
     assert report["ai_cinematic_video_claim_allowed"] is False
+
+
+def test_complete_ai_motion_clips_take_precedence_over_documentary_2d_backplates():
+    assert _media_render_mode(
+        15, 15, procedural_animation=True,
+    ) == "local_ai_image_to_video"
+
+
+def test_documentary_without_complete_ai_motion_does_not_claim_ai_render():
+    assert _media_render_mode(
+        15, 14, procedural_animation=True,
+    ) == "scene_aware_procedural_2d_animation"
+
+
+def test_cinematic_without_ai_motion_uses_still_image_mode():
+    assert _media_render_mode(
+        15, 0, procedural_animation=False,
+    ) == "still_image_camera_motion"
+
+
+def test_partial_ai_motion_set_cannot_be_selected_as_complete_timeline():
+    assert _media_render_mode(
+        15, 14, procedural_animation=False,
+    ) == "still_image_camera_motion"
