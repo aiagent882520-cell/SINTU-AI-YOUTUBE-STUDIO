@@ -263,6 +263,10 @@
         <button type="submit">Create User</button>
       </form>
       <p id="adminNotice" class="muted" role="status" aria-live="polite"></p>
+      <hr>
+      <div class="panel-head"><div><h3>Project Readiness Audit</h3><p>Source inventory only. Runtime/device verification and completion are never inferred.</p></div><button id="readinessRefresh" class="secondary" type="button">Refresh audit</button></div>
+      <div id="readinessSummary" class="integration-cards" aria-live="polite"><p class="muted">Loading readiness evidence…</p></div>
+      <div id="readinessFeatures" class="admin-list" aria-live="polite"></div>
       <h3>Team Accounts & Feature Access</h3><p class="muted">Owner controls each account separately. Unchecked features are blocked immediately; new accounts start with no feature access.</p><div id="adminUsers" class="admin-list">Loading…</div>
       <h3>Security Activity Log</h3><div id="adminAudit" class="admin-list">Loading…</div>
       <hr>
