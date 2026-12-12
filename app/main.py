@@ -74,6 +74,7 @@ from .documentary_routing import uses_procedural_2d
 from .research_evidence_store import (save_research_evidence, get_research_evidence, save_research_review_attestation, get_research_review_attestation)
 from .research_discovery import build_research_draft, discover_research_sources
 from .resumable_media_upload import (ResumableUploadError, create_upload, get_upload, append_upload_chunk, complete_upload)
+from .feature_readiness import build_readiness_report
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT.parent))).expanduser().resolve()
@@ -1450,6 +1451,18 @@ def service_worker():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "app": "SINTU AI YOUTUBE STUDIO", "version": app.version}
+
+@app.get("/api/admin/feature-readiness")
+def admin_feature_readiness(request: Request):
+    """Owner-only source inventory; never reports source presence as runtime completion."""
+    user = getattr(request.state, "user", None) or {}
+    if not user.get("is_owner"):
+        raise HTTPException(status_code=403, detail="Owner access required.")
+    report = build_readiness_report(PROJECT_ROOT)
+    # Do not expose absolute server filesystem paths through the API.
+    report.pop("repository_root", None)
+    report["generated_at"] = datetime.now(timezone.utc).isoformat()
+    return report
 
 @app.get("/api/workflows")
 def workflows():
