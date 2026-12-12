@@ -12,7 +12,7 @@ def _provider_payloads(url, *, allowed_host, timeout=8):
                     "landing_page_url": "https://journal.example.org/article/1",
                     "source": {"display_name": "Journal of Example History"},
                 },
-                "abstract_inverted_index": {"Evidence": [0], "matters.": [1], "Carefully": [2]},
+                "abstract_inverted_index": {"Carefully": [0], "Evidence": [1], "matters.": [2]},
             }]
         }
     return {
