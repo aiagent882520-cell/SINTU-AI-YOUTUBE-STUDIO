@@ -339,6 +339,7 @@ def test_media_artifact_evidence_history_survives_retry_and_reclaim(tmp_path, mo
         "verified_render": {
             "filename": "final.mp4", "provider": "FFmpeg",
             "sha256": "3" * 64, "size_bytes": 32768,
+            "manifest_sha256": "5" * 64,
             "verified": True, "path": "/private/device/path/final.mp4",
         },
         "delivery_package": {
@@ -361,6 +362,8 @@ def test_media_artifact_evidence_history_survives_retry_and_reclaim(tmp_path, mo
     assert event["music_asset"]["sha256"] == "e" * 64
     assert event["scene_image"]["sha256"] == "2" * 64
     assert event["verified_render"]["sha256"] == "3" * 64
+    assert event["verified_render"]["manifest_sha256"] == "5" * 64
+    assert event["verified_render"]["verified"] is True
     assert event["delivery_package"]["sha256"] == "4" * 64
     assert "path" not in event["verified_render"]
     assert "path" not in event["delivery_package"]

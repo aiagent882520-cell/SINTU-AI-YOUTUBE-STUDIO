@@ -6869,6 +6869,11 @@ def _produce_approved_run_media(
                 manifest_path = DATA_DIR / cached_manifest_rel
                 if manifest_path.is_symlink() or not manifest_path.is_file() or not manifest_path.resolve().is_relative_to(DATA_DIR.resolve()):
                     raise ValueError("Cached provenance manifest is unavailable.")
+                cached_manifest_sha = cached_render.get("manifest_sha256")
+                if (not isinstance(cached_manifest_sha, str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", cached_manifest_sha)
+                        or _sha256_file(manifest_path) != cached_manifest_sha):
+                    raise ValueError("Cached provenance manifest digest does not match its durable checkpoint.")
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                 if (manifest.get("run_id") != run_id or manifest.get("format_id") != run.get("format_id")
                         or manifest.get("quality_check", {}).get("verified") is not True):
