@@ -950,6 +950,12 @@ def test_runtime_dispatches_existing_roles_in_stage_order_and_persists_checkpoin
     stages = {stage["stage_id"]: stage for stage in result["pipeline_stages"]}
     assert stages["research"]["status"] == "completed"
     assert stages["fact_check"]["status"] == "completed"
+    fact_check_evidence = json.loads(stages["fact_check"]["evidence"])
+    assert fact_check_evidence["kind"] == "fact_check_review_boundary"
+    assert fact_check_evidence["claim_verification"] == "NOT_PERFORMED"
+    assert fact_check_evidence["status"] == "AI_REVIEW_ONLY_NOT_FACT_VERIFIED"
+    assert fact_check_evidence["source_claim_semantic_verification"] is False
+    assert fact_check_evidence["human_fact_check_required"] is True
     assert stages["script"]["status"] == "completed"
     assert stages["intake"]["status"] == "skipped"
     assert stages["quality"]["status"] == "completed"
