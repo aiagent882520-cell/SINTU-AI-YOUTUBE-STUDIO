@@ -18,6 +18,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 MAX_TOPIC_CHARS = 1000
 MAX_RESPONSE_BYTES = 1_000_000
+MAX_CANDIDATE_SOURCES = 50
 DEFAULT_TIMEOUT_SECONDS = 8
 _LANGUAGE = re.compile(r"^[a-z]{2,3}$")
 
@@ -212,6 +213,97 @@ def _wikipedia_sources(topic: str, language: str, limit: int, accessed_at: str) 
         })
     return sources
 
+
+
+def build_research_draft(discovery_result: dict, claims: list[str]) -> dict:
+    """Build an editable, unverified evidence ledger from discovery candidates.
+
+    Candidate sources are deliberately not linked to claims automatically. A
+    human reviewer must inspect each source and add claim/source relationships.
+    """
+    from .documentary_research import validate_research_package
+
+    if not isinstance(discovery_result, dict):
+        raise ValueError("discovery_result must be an object")
+    topic = discovery_result.get("topic")
+    sources_in = discovery_result.get("sources")
+    if not isinstance(topic, str) or not topic.strip():
+        raise ValueError("discovery result has no valid topic")
+    if not isinstance(sources_in, list) or not sources_in:
+        raise ValueError("at least one discovered source candidate is required")
+    if not isinstance(claims, list) or not 1 <= len(claims) <= 100:
+        raise ValueError("provide 1–100 factual claim drafts")
+    clean_claims = []
+    for index, value in enumerate(claims, 1):
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > 5000:
+            raise ValueError(f"claims[{index - 1}] must contain 1–5000 characters")
+        clean_claims.append({
+            "id": f"claim-{index:03d}",
+            "text": value.strip(),
+            "claim_type": "factual",
+            "status": "unverified",
+            "source_ids": [],
+            "evidence_notes": "",
+        })
+
+    sources = []
+    seen = set()
+    for item in sources_in[:MAX_CANDIDATE_SOURCES]:
+        if not isinstance(item, dict):
+            continue
+        source_id = item.get("id")
+        title = _clean_excerpt(item.get("title"), 500)
+        publisher = _clean_excerpt(item.get("publisher"), 300)
+        url = item.get("url")
+        if (
+            not isinstance(source_id, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}", source_id)
+            or source_id in seen
+            or not title
+            or not publisher
+            or not _safe_public_source_url(url)
+        ):
+            continue
+        seen.add(source_id)
+        sources.append({
+            "id": source_id,
+            "title": title,
+            "publisher": publisher,
+            "url": url,
+            "published_at": item.get("published_at"),
+            "accessed_at": item.get("accessed_at"),
+            "source_type": item.get("source_type") if item.get("source_type") in {"primary", "academic", "government", "reputable_news", "reference", "other"} else "other",
+            "evidence_excerpt": _clean_excerpt(item.get("evidence_excerpt"), 2000) or None,
+            "discovery_provider": _clean_excerpt(item.get("discovery_provider"), 100),
+            "discovery_note": _clean_excerpt(item.get("discovery_note"), 500),
+        })
+    if not sources:
+        raise ValueError("discovery result contained no usable public source candidates")
+
+    package = {
+        "schema_version": 1,
+        "topic": topic.strip(),
+        "researched_at": discovery_result.get("researched_at"),
+        "sources": sources[:500],
+        "claims": clean_claims,
+        "draft_status": "requires_human_source_review",
+        "claim_source_links_created_automatically": False,
+    }
+    structural = validate_research_package(package)
+    production = {
+        "valid": False,
+        "errors": ["production: draft claims remain unverified until a reviewer links and evaluates evidence"],
+        "acceptance_boundary": (
+            "Candidate-source draft only. No source is asserted to support any claim; "
+            "independent human fact-checking remains required."
+        ),
+    }
+    return {
+        "package": package,
+        "structural_validation": structural,
+        "production_gate": production,
+        "next_required_action": "Review each source, add source_ids and evidence_notes to each claim, then run the documentary production gate.",
+    }
 
 def discover_research_sources(
     topic: str,
