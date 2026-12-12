@@ -339,6 +339,11 @@ def test_runtime_revises_once_then_continues_after_checker_pass(tmp_path, monkey
     assert stages["script"]["status"] == "completed"
     assert stages["intake"]["status"] == "completed"
     assert stages["planning"]["status"] == "completed"
+    assert stages["research"]["status"] == "completed"
+    research_evidence = json.loads(stages["research"]["evidence"])
+    assert research_evidence["kind"] == "public_research_candidate_discovery"
+    assert research_evidence["claim_verification"] == "NOT_PERFORMED"
+    assert research_evidence["claim_source_links_created_automatically"] is False
     planning_evidence = json.loads(stages["planning"]["evidence"])
     assert planning_evidence["kind"] == "deterministic_production_plan"
     assert planning_evidence["status"] == "PLAN_CREATED_NOT_EXECUTED"
