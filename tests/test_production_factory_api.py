@@ -539,7 +539,8 @@ def test_research_review_requires_explicit_human_attestation(monkeypatch):
     assert exc.value.status_code == 403
 
 
-def test_research_review_returns_structural_gate_and_human_review_boundary(monkeypatch):
+def test_research_review_returns_structural_gate_and_human_review_boundary(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "review.sqlite3")
     monkeypatch.setattr(main, "_require_principal_ai_owner", lambda request: "owner-1")
     payload = main.ResearchReviewInput(
         package=_human_reviewable_research_package(),
@@ -552,6 +553,8 @@ def test_research_review_returns_structural_gate_and_human_review_boundary(monke
     assert result["gate_type"] == "STRUCTURAL_TRACEABILITY_WITH_HUMAN_ATTESTATION"
     assert result["validation"]["valid"] is True
     assert result["validation"]["sha256"]
+    assert result["attestation_persisted"] is True
+    assert result["attestation"]["reviewer_username"] == "owner-1"
     assert "does not independently authenticate publishers" in result["acceptance_boundary"]
     assert "research_evidence" in result["next_action"]
 
@@ -571,3 +574,58 @@ def test_research_review_keeps_gate_closed_for_unverified_claims(monkeypatch):
     assert result["production_gate_passed"] is False
     assert any("must be structurally corroborated" in error for error in result["validation"]["errors"])
 
+
+
+def test_documentary_run_requires_persisted_owner_attestation_for_exact_package(monkeypatch, tmp_path):
+    import pytest
+    from fastapi import BackgroundTasks, HTTPException
+
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "review.sqlite3")
+    monkeypatch.setattr(main, "_production_project_owner", lambda request: "producer-1")
+    package = _human_reviewable_research_package()
+    payload = main.ProductionRunInput(
+        format_id="documentary", topic="Hindi history", research_evidence=package,
+    )
+    monkeypatch.setattr(main, "create_production_run", lambda *args: pytest.fail("run must not be created before Owner attestation"))
+    with pytest.raises(HTTPException) as exc:
+        main.start_production_run(payload, BackgroundTasks(), object())
+    assert exc.value.status_code == 403
+
+
+def test_documentary_run_accepts_only_the_exact_owner_reviewed_package(monkeypatch, tmp_path):
+    from fastapi import BackgroundTasks, HTTPException
+
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "review.sqlite3")
+    monkeypatch.setattr(main, "_require_principal_ai_owner", lambda request: "principal-owner")
+    monkeypatch.setattr(main, "_production_project_owner", lambda request: "producer-1")
+    package = _human_reviewable_research_package()
+    reviewed = main.review_production_research(
+        main.ResearchReviewInput(
+            package=package,
+            reviewer_attestation=True,
+            reviewer_notes="Opened both original sources and compared the factual date against each record.",
+        ),
+        object(),
+    )
+    assert reviewed["attestation_persisted"] is True
+
+    altered = dict(package)
+    altered["claims"] = [dict(package["claims"][0], text="A different factual claim.")]
+    payload = main.ProductionRunInput(
+        format_id="documentary", topic="Hindi history", research_evidence=altered,
+    )
+    with pytest.raises(HTTPException) as exc:
+        main.start_production_run(payload, BackgroundTasks(), object())
+    assert exc.value.status_code == 403
+
+    created = {"id": "a" * 32, "status": "queued"}
+    monkeypatch.setattr(main, "create_production_run", lambda *args: created)
+    monkeypatch.setattr(main, "save_research_evidence", lambda *args: {"run_id": created["id"]})
+    tasks = BackgroundTasks()
+    result = main.start_production_run(
+        main.ProductionRunInput(format_id="documentary", topic="Hindi history", research_evidence=package),
+        tasks,
+        object(),
+    )
+    assert result["run_id"] == created["id"]
+    assert len(tasks.tasks) == 1
