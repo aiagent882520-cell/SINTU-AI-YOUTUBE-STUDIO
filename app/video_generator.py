@@ -257,7 +257,7 @@ def _download_video_file(file_id: str, api_key: str) -> bytes:
 
 def generate_video(prompt: str, aspect_ratio: str = "9:16", resolution: str = "720p",
                    style: str = "cinematic", reference_image_id: str | None = None,
-                   duration_seconds: int = 8, _status: dict | None = None) -> dict:
+                   duration_seconds: int = 8, _status: dict | None = None,\n                   require_local: bool = False) -> dict:
     # Internal callers processing many scenes can reuse one already-validated
     # capability snapshot instead of probing ComfyUI /object_info per scene.
     status = _status if isinstance(_status, dict) else video_status()
@@ -283,6 +283,14 @@ def generate_video(prompt: str, aspect_ratio: str = "9:16", resolution: str = "7
     full_prompt = f"{styles[style]} {prompt}. Target duration: approximately {duration_seconds} seconds. Create one coherent short clip with intentional subject movement, camera movement, lighting and a clear visual composition. No visible text: no text, no letters, no words, no subtitles, no captions, no logos, no watermarks. The final SINTU AI YOUTUBE STUDIO logo is added later by the renderer."
     local_ready = (status["local_image_to_video_available"] if reference_image_id
                    else status["local_available"])
+    if require_local and not reference_image_id:
+        raise ValueError("Local-only production video generation requires a scene reference image.")
+    if require_local and not local_ready:
+        diagnostics = status.get("local_image_to_video_diagnostics") or {}
+        raise VideoUnavailable(
+            "Local image-to-video workflow is not ready; paid generation and text-to-video fallback are disabled. "
+            + str(diagnostics.get("reason") or "Configure the local ComfyUI I2V workflow.")
+        )
     if local_ready:
         reference_path = None
         if reference_image_id:
