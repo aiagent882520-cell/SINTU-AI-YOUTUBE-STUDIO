@@ -165,3 +165,16 @@ def test_image_api_rejects_malformed_character_reference_id(monkeypatch):
         "prompt": "character portrait", "reference_image_id": "../outside",
     })
     assert response.status_code == 422
+
+
+def test_image_studio_exposes_verified_character_reference_control():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    script = (root / "app" / "static" / "app.js").read_text(encoding="utf-8")
+    assert 'id="imageReferenceId"' in html
+    assert 'id="imageReferenceNotice"' in html
+    assert "SINTU_IMAGE_CONSISTENCY_AVAILABLE" in script
+    assert "reference_image_id: referenceImageId" in script
+    assert "Procedural fallback is illustration, not generative AI." in script

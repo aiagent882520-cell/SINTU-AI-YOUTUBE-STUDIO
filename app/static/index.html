@@ -223,6 +223,9 @@
       <select id="imageKind"><option value="scene">Video scene artwork</option><option value="thumbnail">YouTube thumbnail</option></select>
       <label for="imageAspect">Aspect ratio</label>
       <select id="imageAspect"><option value="portrait">Portrait 2:3 (Shorts scene)</option><option value="landscape">Landscape 3:2 (YouTube thumbnail)</option><option value="square">Square 1:1</option></select>
+      <label for="imageReferenceId">Character reference image ID (optional)</label>
+      <input id="imageReferenceId" type="text" maxlength="32" pattern="[a-f0-9]{32}" autocomplete="off" placeholder="Pehle generated image ka 32-character ID">
+      <p id="imageReferenceNotice" class="muted" role="status">Reference conditioning tabhi available hogi jab ComfyUI ka IPAdapter/Redux workflow configured aur verified ho.</p>
       <p class="muted">Thumbnail ke liye landscape select karein. AI image mein text galat ho sakta hai; final thumbnail text editor mein add karein.</p>
       <div class="actions"><button id="imageButton" type="button">Generate AI Image</button></div>
       <p id="imageNotice" class="muted" role="status" aria-live="polite">Image service status checking…</p>

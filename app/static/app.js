@@ -1230,16 +1230,22 @@ async function checkImageService() {
   try {
     const info = await request("/api/images/capabilities");
     window.SINTU_IMAGE_LOCAL_AVAILABLE=!!info.local_available;
+    window.SINTU_IMAGE_CONSISTENCY_AVAILABLE=!!info.image_consistency_available;
+    const referenceDiagnostic = info.image_consistency_diagnostics || {};
+    $("imageReferenceNotice").textContent = info.image_consistency_available
+      ? "Ready: ComfyUI character-reference conditioning verified. Use a generated SINTU image ID."
+      : "Unavailable: character-reference conditioning needs a connected IPAdapter/Redux workflow. " + (referenceDiagnostic.reason || "");
     const diagnostic = info.local_diagnostics || {};
     const issues = [
       ...(diagnostic.missing_nodes || []).map(node => "Missing node: " + node),
       ...(diagnostic.missing_models || []).map(item => "Missing model (" + item.node_type + "." + item.input + "): " + item.configured)
     ];
     const detail = issues.length ? issues.join(" · ") : (diagnostic.reason || "");
-    $("imageNotice").textContent = info.local_available
-      ? "Ready: free local ComfyUI image workflow · no API key or media token."
-      : info.available ? "Ready: optional paid image provider. Local ComfyUI: " + (detail || "not ready.")
-      : "Free local image engine not ready. " + (detail || "Configure COMFYUI_IMAGE_WORKFLOW_PATH and start ComfyUI.");
+    $("imageNotice").textContent = info.ai_available
+      ? "Ready: ComfyUI generative AI image workflow · no paid API."
+      : info.available && info.enabled_by_admin && info.provider_configured && info.access_token_configured
+        ? "Optional paid image provider is configured. " + (detail || "")
+        : "AI image engine not ready. Procedural fallback is illustration, not generative AI. " + (detail || "Configure COMFYUI_IMAGE_WORKFLOW_PATH and start ComfyUI.");
     $("imageButton").disabled = !info.available;
   } catch (error) {
     $("imageNotice").textContent = "Image service status unavailable.";
@@ -1253,7 +1259,14 @@ $("imageButton").addEventListener("click", async () => {
   const prompt = $("imagePrompt").value.trim();
   const kind = $("imageKind").value;
   const aspect = $("imageAspect").value;
+  const referenceImageId = $("imageReferenceId").value.trim();
   if (!prompt) { $("imageNotice").textContent = "Pehle image prompt likhein."; return; }
+  if (referenceImageId && !/^[a-f0-9]{32}$/.test(referenceImageId)) {
+    $("imageReferenceNotice").textContent = "Reference image ID exactly 32 lowercase hexadecimal characters ka hona chahiye."; return;
+  }
+  if (referenceImageId && !window.SINTU_IMAGE_CONSISTENCY_AVAILABLE) {
+    $("imageReferenceNotice").textContent = "Reference conditioning unavailable hai. Verified ComfyUI IPAdapter/Redux workflow configure karein."; return;
+  }
   if (kind === "thumbnail" && aspect !== "landscape") {
     $("imageNotice").textContent = "YouTube thumbnail ke liye landscape aspect ratio chunein."; return;
   }
@@ -1264,7 +1277,7 @@ $("imageButton").addEventListener("click", async () => {
     const result = await request("/api/images", {
       method: "POST",
       headers: window.SINTU_IMAGE_LOCAL_AVAILABLE ? {} : {"X-Media-Token": $("mediaToken").value},
-      body: JSON.stringify({prompt, kind, aspect})
+      body: JSON.stringify({prompt, kind, aspect, ...(referenceImageId ? {reference_image_id: referenceImageId} : {})})
     });
     $("generatedImage").src = result.url;
     $("imageAssetId").textContent = "Image ID: " + result.image_id + " · Har scene image ID ko comma-separated order mein paste karein.";
