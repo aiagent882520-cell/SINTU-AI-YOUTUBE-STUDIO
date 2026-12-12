@@ -1,11 +1,13 @@
 """Local-only ComfyUI API workflow runner for free image generation."""
 import json
 import os
+from io import BytesIO
 import secrets
 import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from PIL import Image
 from urllib.parse import urlparse
 
 class ComfyUIUnavailable(Exception):
@@ -46,7 +48,10 @@ def _has_excessive_json_nesting(payload, max_depth=64):
 def _load_api_workflow(env_name, required_placeholders=None):
     configured = os.getenv(env_name, "").strip()
     if not configured and env_name == "COMFYUI_IMAGE_WORKFLOW_PATH":
-        path = Path(__file__).resolve().parent.parent / "workflows" / "comfyui" / "sd15_image_api.json"
+        preset = os.getenv("COMFYUI_IMAGE_WORKFLOW_PRESET", "sd15").strip().lower()
+        if preset not in {"sd15", "sdxl"}:
+            return None, False, "COMFYUI_IMAGE_WORKFLOW_PRESET must be sd15 or sdxl."
+        path = Path(__file__).resolve().parent.parent / "workflows" / "comfyui" / f"{preset}_image_api.json"
         configured = str(path)
     elif not configured:
         return None, False, "API workflow file path is not configured."
@@ -84,6 +89,56 @@ def _load_api_workflow(env_name, required_placeholders=None):
 
 
 
+
+def _reference_conditioning_error(workflow):
+    """Require a real LoadImage-to-reference-conditioning connection."""
+    reference_nodes = []
+    for node_id, node in workflow.items():
+        if not isinstance(node, dict) or node.get("class_type") != "LoadImage":
+            continue
+        inputs = node.get("inputs", {})
+        if isinstance(inputs, dict) and inputs.get("image") == "__SINTU_REFERENCE_IMAGE__":
+            reference_nodes.append(str(node_id))
+    if len(reference_nodes) != 1:
+        return "Reference workflow must contain exactly one LoadImage node using __SINTU_REFERENCE_IMAGE__."
+    source_id = reference_nodes[0]
+    conditioning_nodes = []
+    for node_id, node in workflow.items():
+        if str(node_id) == source_id or not isinstance(node, dict):
+            continue
+        class_type = str(node.get("class_type", "")).lower()
+        if not any(token in class_type for token in ("ipadapter", "redux", "reference")):
+            continue
+        inputs = node.get("inputs", {})
+        if not isinstance(inputs, dict):
+            continue
+        connected = any(
+            isinstance(value, list) and len(value) >= 2
+            and str(value[0]) == source_id
+            for value in inputs.values()
+        )
+        if connected:
+            conditioning_nodes.append(str(node_id))
+    if not conditioning_nodes:
+        return "Reference image must feed a connected IPAdapter, Redux or reference-conditioning node."
+    for conditioning_id in conditioning_nodes:
+        consumed = False
+        for node_id, node in workflow.items():
+            if str(node_id) == conditioning_id or not isinstance(node, dict):
+                continue
+            inputs = node.get("inputs", {})
+            if isinstance(inputs, dict) and any(
+                isinstance(value, list) and len(value) >= 2
+                and str(value[0]) == conditioning_id
+                for value in inputs.values()
+            ):
+                consumed = True
+                break
+        if consumed:
+            return None
+    return "Reference-conditioning output must connect to a downstream generation node."
+
+
 def _missing_model_files(workflow, object_info):
     """Check configured model-name inputs against ComfyUI's advertised choices."""
     model_input_tokens = ("model", "checkpoint", "ckpt", "vae", "lora", "control_net", "upscale")
@@ -107,16 +162,81 @@ def _missing_model_files(workflow, object_info):
     return missing
 
 
+def _image_to_video_workflow_error(workflow):
+    """Require the uploaded LoadImage reference to reach a real I2V conditioning node."""
+    reference_nodes = []
+    for node_id, node in workflow.items():
+        if not isinstance(node, dict) or node.get("class_type") != "LoadImage":
+            continue
+        inputs = node.get("inputs", {})
+        if isinstance(inputs, dict) and inputs.get("image") == "__SINTU_IMAGE__":
+            reference_nodes.append(str(node_id))
+    if len(reference_nodes) != 1:
+        return "Image-to-video workflow must contain exactly one LoadImage node using __SINTU_IMAGE__."
+
+    target_tokens = ("img2vid", "image_to_video", "imagetovideo", "wanimage", "svd")
+    targets = {
+        str(node_id) for node_id, node in workflow.items()
+        if isinstance(node, dict)
+        and any(token in str(node.get("class_type", "")).lower() for token in target_tokens)
+    }
+    if not targets:
+        return "Image-to-video workflow must include a supported image-to-video conditioning node (SVD, Wan or equivalent)."
+
+    downstream = {str(node_id): set() for node_id in workflow}
+    for node_id, node in workflow.items():
+        inputs = node.get("inputs", {}) if isinstance(node, dict) else {}
+        if not isinstance(inputs, dict):
+            continue
+        for value in inputs.values():
+            if (isinstance(value, list) and len(value) >= 2
+                    and isinstance(value[0], (str, int))):
+                source_id = str(value[0])
+                if source_id in downstream:
+                    downstream[source_id].add(str(node_id))
+
+    pending = [reference_nodes[0]]
+    visited = set()
+    while pending:
+        current = pending.pop()
+        if current in visited:
+            continue
+        visited.add(current)
+        if current in targets:
+            return None
+        pending.extend(downstream.get(current, ()))
+    return "Image-to-video conditioning node is disconnected from the uploaded reference image."
+
+
 def _engine_status(env_name):
     required = ("__SINTU_PROMPT__", "__SINTU_WIDTH__", "__SINTU_HEIGHT__")
-    if env_name == "COMFYUI_VIDEO_WORKFLOW_PATH":
+    if env_name in {"COMFYUI_VIDEO_WORKFLOW_PATH", "COMFYUI_IMAGE_TO_VIDEO_WORKFLOW_PATH"}:
         required += ("__SINTU_FRAMES__", "__SINTU_FPS__")
+    if env_name == "COMFYUI_IMAGE_TO_VIDEO_WORKFLOW_PATH":
+        required += ("__SINTU_IMAGE__",)
+    if env_name == "COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH":
+        required += ("__SINTU_REFERENCE_IMAGE__",)
     using_bundled_image_workflow = env_name == "COMFYUI_IMAGE_WORKFLOW_PATH" and not os.getenv(env_name, "").strip()
     if using_bundled_image_workflow:
+        preset = os.getenv("COMFYUI_IMAGE_WORKFLOW_PRESET", "sd15").strip().lower()
+        if preset not in {"sd15", "sdxl"}:
+            return {"available": False, "server_reachable": False, "workflow_configured": False,
+                    "workflow_valid": False, "nodes_verified": False, "missing_nodes": [],
+                    "workflow_node_types": [], "reason": "COMFYUI_IMAGE_WORKFLOW_PRESET must be sd15 or sdxl."}
         required += ("__SINTU_NEGATIVE__", "__SINTU_SEED__", "__SINTU_CHECKPOINT__")
     workflow, configured, reason = _load_api_workflow(env_name, required)
     valid = bool(configured and workflow is not None)
     workflow = workflow or {}
+    if valid and env_name == "COMFYUI_IMAGE_TO_VIDEO_WORKFLOW_PATH":
+        image_to_video_error = _image_to_video_workflow_error(workflow)
+        if image_to_video_error:
+            valid = False
+            reason = image_to_video_error
+    if valid and env_name == "COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH":
+        reference_error = _reference_conditioning_error(workflow)
+        if reference_error:
+            valid = False
+            reason = reference_error
     try:
         base = _base_url()
     except ComfyUIUnavailable:
@@ -203,8 +323,18 @@ def image_workflow_status():
     return _engine_status("COMFYUI_IMAGE_WORKFLOW_PATH")
 
 
+def image_consistency_workflow_status():
+    """Check an optional IPAdapter/Redux-style workflow with a reference-image input."""
+    return _engine_status("COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH")
+
+
 def video_workflow_status():
     return _engine_status("COMFYUI_VIDEO_WORKFLOW_PATH")
+
+
+def image_to_video_workflow_status():
+    """Check a separately configured ComfyUI workflow that consumes a reference image."""
+    return _engine_status("COMFYUI_IMAGE_TO_VIDEO_WORKFLOW_PATH")
 
 def _replace_placeholders(value, prompt, negative, width, height, seed, checkpoint=None):
     if isinstance(value, dict):
@@ -233,6 +363,7 @@ def _request(url, data=None, timeout=30):
         return response.read()
 
 _MAX_IMAGE_OUTPUT_BYTES = 25 * 1024 * 1024
+_MAX_REFERENCE_IMAGE_PIXELS = 40_000_000
 _MAX_VIDEO_OUTPUT_BYTES = 256 * 1024 * 1024
 
 
@@ -272,17 +403,28 @@ def _validate_generation_request(prompt, width, height, timeout_seconds, *, fram
             raise ComfyUIUnavailable("Video FPS must be an integer from 1 to 60.")
 
 
-def generate_image_bytes(prompt, width, height, timeout_seconds=240):
+def generate_image_bytes(prompt, width, height, timeout_seconds=240, reference_image_path=None):
     _validate_generation_request(prompt, width, height, timeout_seconds)
-    status = image_workflow_status()
+    reference_image = reference_image_path is not None
+    env_name = ("COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH" if reference_image
+                else "COMFYUI_IMAGE_WORKFLOW_PATH")
+    status = image_consistency_workflow_status() if reference_image else image_workflow_status()
     if not status["available"]:
-        raise ComfyUIUnavailable("Free ComfyUI image workflow is not configured. Set COMFYUI_IMAGE_WORKFLOW_PATH to an API-format workflow JSON.")
-    workflow, valid, reason = _load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+        requirement = ("COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH with __SINTU_REFERENCE_IMAGE__"
+                       if reference_image else "COMFYUI_IMAGE_WORKFLOW_PATH")
+        raise ComfyUIUnavailable("Free ComfyUI image workflow is not ready. Set " + requirement + " to a validated API-format workflow JSON.")
+    required = ("__SINTU_PROMPT__", "__SINTU_WIDTH__", "__SINTU_HEIGHT__")
+    if reference_image:
+        required += ("__SINTU_REFERENCE_IMAGE__",)
+    workflow, valid, reason = _load_api_workflow(env_name, required)
     if not valid:
         raise ComfyUIUnavailable(reason or "ComfyUI image workflow is invalid.")
     workflow = _replace_placeholders(workflow, prompt,
         "text, watermark, low quality, distorted, malformed, extra limbs",
         width, height, secrets.randbelow(2**31 - 1), status.get("selected_checkpoint"))
+    if reference_image:
+        reference_name = _upload_reference_image(status["base_url"], reference_image_path)
+        workflow = _replace_video_placeholders(workflow, reference_name)
     base = status["base_url"]
     try:
         submitted = json.loads(_request(base + "/prompt", json.dumps({"prompt": workflow, "client_id": secrets.token_hex(12)}).encode(), 30))
@@ -303,10 +445,11 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240):
                     "subfolder": image_info.get("subfolder", ""),
                     "type": image_info.get("type", "output")
                 })
-                return _request_media(
+                image_bytes = _request_media(
                     base + "/view?" + query, timeout=30,
                     max_bytes=_MAX_IMAGE_OUTPUT_BYTES, media_kind="image"
                 )
+                return _validate_generated_image(image_bytes, width, height)
         raise ComfyUIUnavailable("ComfyUI image generation timed out.")
     except ComfyUIUnavailable:
         raise
@@ -315,6 +458,24 @@ def generate_image_bytes(prompt, width, height, timeout_seconds=240):
 
 
 
+
+
+def _validate_generated_image(payload, expected_width, expected_height):
+    """Require ComfyUI's image result to be a decodable image at requested dimensions."""
+    try:
+        with Image.open(BytesIO(payload)) as image:
+            image_format = image.format
+            actual_size = image.size
+            image.verify()
+    except Exception:
+        raise ComfyUIUnavailable("ComfyUI returned an undecodable image artifact.") from None
+    if image_format not in {"PNG", "JPEG", "WEBP"}:
+        raise ComfyUIUnavailable("ComfyUI returned an unsupported image format.")
+    if actual_size != (expected_width, expected_height):
+        raise ComfyUIUnavailable(
+            "ComfyUI image dimensions do not match the requested output dimensions."
+        )
+    return payload
 
 def _image_output_items(history_entry):
     """Return valid image file descriptors from ComfyUI history output nodes."""
@@ -383,17 +544,94 @@ def _video_history_error(history_entry):
     return None
 
 
-def generate_video_bytes(prompt, width, height, frames, fps=24, timeout_seconds=600):
+def _upload_reference_image(base, image_path):
+    """Upload one validated local reference image to ComfyUI's input directory."""
+    path = Path(image_path)
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > _MAX_IMAGE_OUTPUT_BYTES:
+        raise ComfyUIUnavailable("Image-to-video reference image is missing, symlinked or too large.")
+    boundary = "----SINTU" + secrets.token_hex(16)
+    filename = path.name
+    if not filename or Path(filename).name != filename or any(ch in filename for ch in "\r\n\""):
+        raise ComfyUIUnavailable("Reference image filename is unsafe.")
+    suffix = path.suffix.lower()
+    try:
+        with Image.open(path) as image:
+            image_format = image.format
+            width, height = image.size
+            if (not isinstance(width, int) or not isinstance(height, int)
+                    or width <= 0 or height <= 0
+                    or width * height > _MAX_REFERENCE_IMAGE_PIXELS):
+                raise ComfyUIUnavailable("Reference image dimensions exceed the safe 40-megapixel limit.")
+            image.verify()
+    except ComfyUIUnavailable:
+        raise
+    except Exception:
+        raise ComfyUIUnavailable("Reference image is not a valid supported image.") from None
+    format_details = {
+        "PNG": (".png", "image/png"),
+        "JPEG": (".jpg", "image/jpeg"),
+        "WEBP": (".webp", "image/webp"),
+    }
+    expected = format_details.get(image_format)
+    allowed_suffixes = {".jpg", ".jpeg"} if image_format == "JPEG" else ({expected[0]} if expected else set())
+    if not expected or suffix not in allowed_suffixes:
+        raise ComfyUIUnavailable("Reference image format and filename extension must match PNG, JPEG or WebP.")
+    image_bytes = path.read_bytes()
+    parts = [
+        ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"type\"\r\n\r\ninput\r\n").encode(),
+        ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\nfalse\r\n").encode(),
+        ("--" + boundary + "\r\nContent-Disposition: form-data; name=\"image\"; filename=\"" + filename + "\"\r\nContent-Type: " + expected[1] + "\r\n\r\n").encode(),
+        image_bytes,
+        ("\r\n--" + boundary + "--\r\n").encode(),
+    ]
+    request = urllib.request.Request(
+        base + "/upload/image", data=b"".join(parts),
+        headers={"Content-Type": "multipart/form-data; boundary=" + boundary},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            result = json.loads(response.read(64 * 1024).decode("utf-8"))
+    except Exception as exc:
+        raise ComfyUIUnavailable("ComfyUI reference image upload failed (" + type(exc).__name__ + ").") from None
+    name, subfolder = result.get("name"), result.get("subfolder", "")
+    if (not isinstance(name, str) or not name or Path(name).name != name
+            or not isinstance(subfolder, str) or Path(subfolder).is_absolute()
+            or ".." in Path(subfolder).parts or "\\" in subfolder):
+        raise ComfyUIUnavailable("ComfyUI returned an unsafe reference image location.")
+    return (subfolder.rstrip("/") + "/" if subfolder else "") + name
+
+def _replace_video_placeholders(value, reference_name):
+    if isinstance(value, dict):
+        return {key: _replace_video_placeholders(item, reference_name) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_replace_video_placeholders(item, reference_name) for item in value]
+    return reference_name if value in {"__SINTU_IMAGE__", "__SINTU_REFERENCE_IMAGE__"} else value
+
+
+def generate_video_bytes(prompt, width, height, frames, fps=24, timeout_seconds=600,
+                         reference_image_path=None):
     _validate_generation_request(prompt, width, height, timeout_seconds, frames=frames, fps=fps)
-    status = video_workflow_status()
+    image_to_video = reference_image_path is not None
+    env_name = ("COMFYUI_IMAGE_TO_VIDEO_WORKFLOW_PATH" if image_to_video
+                else "COMFYUI_VIDEO_WORKFLOW_PATH")
+    status = image_to_video_workflow_status() if image_to_video else video_workflow_status()
     if not status["available"]:
-        raise ComfyUIUnavailable("Free ComfyUI video workflow is not configured. Set COMFYUI_VIDEO_WORKFLOW_PATH to an API-format workflow JSON.")
-    workflow, valid, reason = _load_api_workflow("COMFYUI_VIDEO_WORKFLOW_PATH", ("__SINTU_PROMPT__", "__SINTU_WIDTH__", "__SINTU_HEIGHT__", "__SINTU_FRAMES__", "__SINTU_FPS__"))
+        requirement = ("COMFYUI_IMAGE_TO_VIDEO_WORKFLOW_PATH with __SINTU_IMAGE__"
+                       if image_to_video else "COMFYUI_VIDEO_WORKFLOW_PATH")
+        raise ComfyUIUnavailable("Free ComfyUI video workflow is not configured. Set " + requirement + " to an API-format workflow JSON.")
+    required = ("__SINTU_PROMPT__", "__SINTU_WIDTH__", "__SINTU_HEIGHT__", "__SINTU_FRAMES__", "__SINTU_FPS__")
+    if image_to_video:
+        required += ("__SINTU_IMAGE__",)
+    workflow, valid, reason = _load_api_workflow(env_name, required)
     if not valid:
         raise ComfyUIUnavailable(reason or "ComfyUI video workflow is invalid.")
     workflow = _replace_placeholders(workflow, prompt,
         "text, watermark, low quality, distorted, malformed",
         width, height, secrets.randbelow(2**31 - 1))
+    if image_to_video:
+        reference_name = _upload_reference_image(status["base_url"], reference_image_path)
+        workflow = _replace_video_placeholders(workflow, reference_name)
     def replace_video_fields(value):
         if isinstance(value, dict):
             return {key: replace_video_fields(item) for key, item in value.items()}

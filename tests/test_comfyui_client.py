@@ -318,13 +318,18 @@ def test_comfyui_image_generation_submits_replaced_workflow_and_downloads_output
         raise AssertionError("Unexpected ComfyUI URL: " + url)
 
     monkeypatch.setattr(comfyui_client, "_request", fake_request)
+    from io import BytesIO
+    from PIL import Image
+    image_buffer = BytesIO()
+    Image.new("RGB", (768, 1360), (30, 60, 90)).save(image_buffer, format="PNG")
+    valid_png = image_buffer.getvalue()
     def fake_media(url, timeout, max_bytes, media_kind):
         assert "/view?" in url and "scene.png" in url
         assert media_kind == "image"
-        return b"realistic-png-test-bytes"
+        return valid_png
     monkeypatch.setattr(comfyui_client, "_request_media", fake_media)
     result = comfyui_client.generate_image_bytes("A cinematic forest", 768, 1360, timeout_seconds=5)
-    assert result == b"realistic-png-test-bytes"
+    assert result == valid_png
     inputs = submitted_workflows[0]["2"]["inputs"]
     assert inputs["text"] == "A cinematic forest"
     assert inputs["width"] == 768
@@ -507,12 +512,17 @@ def test_bundled_workflow_injects_selected_checkpoint_into_generation(monkeypatc
             return b"png-bytes"
         raise AssertionError(url)
     monkeypatch.setattr(comfyui_client, "_request", request)
+    from io import BytesIO
+    from PIL import Image
+    image_buffer = BytesIO()
+    Image.new("RGB", (768, 1360), (90, 70, 40)).save(image_buffer, format="PNG")
+    valid_png = image_buffer.getvalue()
     def fake_media(url, timeout, max_bytes, media_kind):
         assert "/view?" in url and "result.png" in url
         assert media_kind == "image"
-        return b"png-bytes"
+        return valid_png
     monkeypatch.setattr(comfyui_client, "_request_media", fake_media)
-    assert comfyui_client.generate_image_bytes("A fort at sunrise", 768, 1360, timeout_seconds=5) == b"png-bytes"
+    assert comfyui_client.generate_image_bytes("A fort at sunrise", 768, 1360, timeout_seconds=5) == valid_png
     assert submitted[0]["1"]["inputs"]["ckpt_name"] == "verified.safetensors"
     assert submitted[0]["4"]["inputs"]["width"] == 768
     assert submitted[0]["4"]["inputs"]["height"] == 1360
@@ -700,3 +710,376 @@ def test_comfyui_media_output_rejects_empty_or_invalid_payloads():
             except comfyui_client.ComfyUIUnavailable as exc:
                 assert media_kind in str(exc)
     assert comfyui_client._require_output_bytes(b"valid-media", "image") == b"valid-media"
+
+
+def test_bundled_sd15_image_workflow_has_connected_generation_pipeline():
+    from pathlib import Path
+
+    workflow_path = Path(__file__).resolve().parents[1] / "workflows" / "comfyui" / "sd15_image_api.json"
+    workflow = json.loads(workflow_path.read_text(encoding="utf-8"))
+
+    expected_types = {
+        "1": "CheckpointLoaderSimple",
+        "2": "CLIPTextEncode",
+        "3": "CLIPTextEncode",
+        "4": "EmptyLatentImage",
+        "5": "KSampler",
+        "6": "VAEDecode",
+        "7": "SaveImage",
+    }
+    assert {node_id: node["class_type"] for node_id, node in workflow.items()} == expected_types
+    assert workflow["1"]["inputs"]["ckpt_name"] == "__SINTU_CHECKPOINT__"
+    assert workflow["2"]["inputs"]["text"] == "__SINTU_PROMPT__"
+    assert workflow["3"]["inputs"]["text"] == "__SINTU_NEGATIVE__"
+    assert workflow["4"]["inputs"]["width"] == "__SINTU_WIDTH__"
+    assert workflow["4"]["inputs"]["height"] == "__SINTU_HEIGHT__"
+    assert workflow["5"]["inputs"]["model"] == ["1", 0]
+    assert workflow["5"]["inputs"]["positive"] == ["2", 0]
+    assert workflow["5"]["inputs"]["negative"] == ["3", 0]
+    assert workflow["5"]["inputs"]["latent_image"] == ["4", 0]
+    assert workflow["6"]["inputs"]["samples"] == ["5", 0]
+    assert workflow["7"]["inputs"]["images"] == ["6", 0]
+
+
+def test_bundled_sd15_workflow_replaces_checkpoint_and_dimensions():
+    from pathlib import Path
+
+    workflow_path = Path(__file__).resolve().parents[1] / "workflows" / "comfyui" / "sd15_image_api.json"
+    workflow, valid, reason = comfyui_client._load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+    if not valid:
+        raise AssertionError(reason)
+    result = comfyui_client._replace_placeholders(
+        workflow, "cinematic documentary frame", "bad anatomy", 512, 768, 1234,
+        "sd15-realistic.safetensors",
+    )
+    assert result["1"]["inputs"]["ckpt_name"] == "sd15-realistic.safetensors"
+    assert result["2"]["inputs"]["text"] == "cinematic documentary frame"
+    assert result["3"]["inputs"]["text"] == "bad anatomy"
+    assert result["4"]["inputs"]["width"] == 512
+    assert result["4"]["inputs"]["height"] == 768
+    assert result["5"]["inputs"]["seed"] == 1234
+
+
+def test_bundled_sdxl_workflow_is_selectable_and_has_native_sdxl_conditioning(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.delenv("COMFYUI_IMAGE_WORKFLOW_PATH", raising=False)
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PRESET", "sdxl")
+    workflow, valid, reason = comfyui_client._load_api_workflow(
+        "COMFYUI_IMAGE_WORKFLOW_PATH",
+        ("__SINTU_PROMPT__", "__SINTU_NEGATIVE__", "__SINTU_WIDTH__",
+         "__SINTU_HEIGHT__", "__SINTU_SEED__", "__SINTU_CHECKPOINT__"),
+    )
+    assert valid, reason
+    assert {node["class_type"] for node in workflow.values()} >= {
+        "CheckpointLoaderSimple", "CLIPTextEncodeSDXL", "EmptyLatentImage",
+        "KSampler", "VAEDecode", "SaveImage",
+    }
+    assert workflow["2"]["inputs"]["text_g"] == "__SINTU_PROMPT__"
+    assert workflow["2"]["inputs"]["text_l"] == "__SINTU_PROMPT__"
+    assert workflow["3"]["inputs"]["text_g"] == "__SINTU_NEGATIVE__"
+    assert workflow["5"]["inputs"]["model"] == ["1", 0]
+    assert workflow["5"]["inputs"]["positive"] == ["2", 0]
+    assert workflow["5"]["inputs"]["negative"] == ["3", 0]
+    assert workflow["5"]["inputs"]["latent_image"] == ["4", 0]
+
+    prepared = comfyui_client._replace_placeholders(
+        workflow, "cinematic fort at sunrise", "blurry, low detail",
+        768, 1360, 9876, "owner-installed-sdxl.safetensors",
+    )
+    assert prepared["1"]["inputs"]["ckpt_name"] == "owner-installed-sdxl.safetensors"
+    assert prepared["2"]["inputs"]["width"] == 768
+    assert prepared["2"]["inputs"]["height"] == 1360
+    assert prepared["2"]["inputs"]["target_width"] == 768
+    assert prepared["2"]["inputs"]["target_height"] == 1360
+    assert prepared["2"]["inputs"]["text_g"] == "cinematic fort at sunrise"
+    assert prepared["3"]["inputs"]["text_l"] == "blurry, low detail"
+    assert prepared["5"]["inputs"]["seed"] == 9876
+
+
+def test_bundled_sdxl_workflow_file_is_valid_json():
+    from pathlib import Path
+
+    workflow_path = (
+        Path(__file__).resolve().parents[1] / "workflows" / "comfyui" / "sdxl_image_api.json"
+    )
+    workflow = json.loads(workflow_path.read_text(encoding="utf-8"))
+    assert workflow["2"]["class_type"] == "CLIPTextEncodeSDXL"
+    assert workflow["3"]["class_type"] == "CLIPTextEncodeSDXL"
+
+
+def test_comfyui_rejects_unknown_bundled_image_workflow_preset(monkeypatch):
+    monkeypatch.delenv("COMFYUI_IMAGE_WORKFLOW_PATH", raising=False)
+    monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PRESET", "not-a-real-preset")
+    workflow, configured, reason = comfyui_client._load_api_workflow("COMFYUI_IMAGE_WORKFLOW_PATH")
+    assert workflow is None
+    assert configured is False
+    assert "must be sd15 or sdxl" in reason
+
+
+def test_reference_image_upload_uses_detected_png_mime_type(tmp_path, monkeypatch):
+    from PIL import Image
+
+    image_path = tmp_path / "reference.png"
+    Image.new("RGB", (3, 2), (12, 34, 56)).save(image_path, format="PNG")
+    captured = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return b'{"name":"reference.png","subfolder":""}'
+
+    def fake_urlopen(request, timeout=30):
+        captured["request"] = request
+        return Response()
+
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen", fake_urlopen)
+    assert comfyui_client._upload_reference_image("http://127.0.0.1:8188", image_path) == "reference.png"
+    request = captured["request"]
+    assert request.get_header("Content-type").startswith("multipart/form-data; boundary=")
+    assert b"Content-Type: image/png" in request.data
+    assert image_path.read_bytes() in request.data
+
+
+def test_reference_image_upload_rejects_mismatched_extension_before_network(tmp_path, monkeypatch):
+    from PIL import Image
+    import pytest
+
+    image_path = tmp_path / "reference.jpg"
+    Image.new("RGB", (2, 2), (1, 2, 3)).save(image_path, format="PNG")
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen",
+                        lambda *args, **kwargs: pytest.fail("invalid image must not be uploaded"))
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="format and filename extension"):
+        comfyui_client._upload_reference_image("http://127.0.0.1:8188", image_path)
+
+
+def test_reference_image_upload_rejects_non_image_before_network(tmp_path, monkeypatch):
+    import pytest
+
+    image_path = tmp_path / "reference.png"
+    image_path.write_bytes(b"not an image")
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen",
+                        lambda *args, **kwargs: pytest.fail("invalid image must not be uploaded"))
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="not a valid supported image"):
+        comfyui_client._upload_reference_image("http://127.0.0.1:8188", image_path)
+
+
+def test_reference_image_upload_rejects_decompression_bomb_dimensions(tmp_path, monkeypatch):
+    import pytest
+
+    image_path = tmp_path / "reference.png"
+    image_path.write_bytes(b"placeholder")
+
+    class OversizedImage:
+        format = "PNG"
+        size = (100_000, 100_000)
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def verify(self):
+            pytest.fail("oversized image must be rejected before full decode")
+
+    monkeypatch.setattr(comfyui_client.Image, "open", lambda path: OversizedImage())
+    monkeypatch.setattr(comfyui_client.urllib.request, "urlopen",
+                        lambda *args, **kwargs: pytest.fail("oversized image must not be uploaded"))
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="40-megapixel limit"):
+        comfyui_client._upload_reference_image("http://127.0.0.1:8188", image_path)
+
+
+def test_generated_image_validation_rejects_corrupt_and_wrong_sized_artifacts():
+    from io import BytesIO
+    from PIL import Image
+    import pytest
+
+    image_buffer = BytesIO()
+    Image.new("RGB", (64, 96), (10, 20, 30)).save(image_buffer, format="PNG")
+    valid_png = image_buffer.getvalue()
+    assert comfyui_client._validate_generated_image(valid_png, 64, 96) == valid_png
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="undecodable image"):
+        comfyui_client._validate_generated_image(b"not-an-image", 64, 96)
+    with pytest.raises(comfyui_client.ComfyUIUnavailable, match="dimensions do not match"):
+        comfyui_client._validate_generated_image(valid_png, 96, 64)
+
+
+def test_reference_consistency_workflow_requires_connected_ipadapter_conditioning():
+    valid_workflow = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "11": {"class_type": "CLIPTextEncode", "inputs": {"text": "__SINTU_PROMPT__"}},
+        "12": {"class_type": "IPAdapterApply", "inputs": {
+            "image": ["10", 0], "model": ["20", 0], "weight": 0.8,
+        }},
+        "13": {"class_type": "KSampler", "inputs": {
+            "positive": ["11", 0], "model": ["12", 0],
+        }},
+    }
+    assert comfyui_client._reference_conditioning_error(valid_workflow) is None
+
+    disconnected = {
+        **valid_workflow,
+        "12": {"class_type": "IPAdapterApply", "inputs": {
+            "image": ["20", 0], "model": ["20", 0], "weight": 0.8,
+        }},
+    }
+    assert "must feed a connected IPAdapter" in comfyui_client._reference_conditioning_error(disconnected)
+
+    orphaned_conditioner = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "12": {"class_type": "IPAdapterApply", "inputs": {"image": ["10", 0]}},
+        "13": {"class_type": "KSampler", "inputs": {"model": ["20", 0]}},
+    }
+    assert "downstream generation node" in comfyui_client._reference_conditioning_error(orphaned_conditioner)
+
+    wrong_placeholder = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "fixed-reference.png"}},
+        "12": {"class_type": "IPAdapterApply", "inputs": {"image": ["10", 0]}},
+    }
+    assert "exactly one LoadImage" in comfyui_client._reference_conditioning_error(wrong_placeholder)
+
+
+def test_reference_consistency_status_rejects_placeholder_only_workflow(tmp_path, monkeypatch):
+    workflow_path = tmp_path / "reference.json"
+    workflow_path.write_text(json.dumps({
+        "10": {"class_type": "CLIPTextEncode", "inputs": {
+            "text": "__SINTU_PROMPT__", "reference": "__SINTU_REFERENCE_IMAGE__",
+            "width": "__SINTU_WIDTH__", "height": "__SINTU_HEIGHT__",
+        }},
+    }), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
+    monkeypatch.setenv("COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH", str(workflow_path))
+    def mock_request(url, data=None, timeout=30):
+        if url.endswith("/system_stats"):
+            return b'{"system":{}}'
+        return b'{"CLIPTextEncode": {}}'
+    monkeypatch.setattr(comfyui_client, "_request", mock_request)
+    status = comfyui_client.image_consistency_workflow_status()
+    assert status["workflow_valid"] is False
+    assert status["available"] is False
+    assert "LoadImage node" in status["reason"]
+
+def test_reference_conditioned_image_generation_uploads_and_uses_reference(tmp_path, monkeypatch):
+    from io import BytesIO
+    from PIL import Image
+
+    workflow_path = tmp_path / "reference.json"
+    workflow = {
+        "10": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_REFERENCE_IMAGE__"}},
+        "11": {"class_type": "CLIPTextEncode", "inputs": {"text": "__SINTU_PROMPT__"}},
+        "12": {"class_type": "IPAdapterApply", "inputs": {
+            "image": ["10", 0], "model": ["20", 0], "weight": 0.8,
+        }},
+        "13": {"class_type": "KSampler", "inputs": {
+            "model": ["12", 0], "positive": ["11", 0],
+            "width": "__SINTU_WIDTH__", "height": "__SINTU_HEIGHT__",
+        }},
+        "14": {"class_type": "SaveImage", "inputs": {"images": ["13", 0]}},
+    }
+    workflow_path.write_text(json.dumps(workflow), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH", str(workflow_path))
+    monkeypatch.setattr(comfyui_client, "image_consistency_workflow_status", lambda: {
+        "available": True, "base_url": "http://127.0.0.1:8188",
+    })
+    uploaded = []
+    monkeypatch.setattr(comfyui_client, "_upload_reference_image",
+                        lambda base, path: uploaded.append((base, path)) or "input/reference.png")
+    monkeypatch.setattr(comfyui_client.time, "sleep", lambda *_: None)
+    submitted = []
+
+    def request(url, data=None, timeout=30):
+        if url.endswith("/prompt"):
+            submitted.append(json.loads(data.decode())["prompt"])
+            return b'{"prompt_id":"reference-job"}'
+        if "/history/" in url:
+            return json.dumps({"reference-job": {"outputs": {
+                "14": {"images": [{"filename": "consistent.png", "type": "output"}]}
+            }}}).encode()
+        raise AssertionError(url)
+
+    monkeypatch.setattr(comfyui_client, "_request", request)
+    buffer = BytesIO()
+    Image.new("RGB", (64, 96), (20, 40, 60)).save(buffer, format="PNG")
+    valid_png = buffer.getvalue()
+    monkeypatch.setattr(comfyui_client, "_request_media", lambda *args, **kwargs: valid_png)
+
+    reference_path = tmp_path / "reference.jpg"
+    reference_path.write_bytes(b"reference-placeholder")
+    result = comfyui_client.generate_image_bytes(
+        "same character walking through a market", 64, 96,
+        timeout_seconds=5, reference_image_path=reference_path,
+    )
+    assert result == valid_png
+    assert uploaded == [("http://127.0.0.1:8188", reference_path)]
+    assert submitted[0]["10"]["inputs"]["image"] == "input/reference.png"
+    assert submitted[0]["11"]["inputs"]["text"] == "same character walking through a market"
+    assert submitted[0]["12"]["inputs"]["image"] == ["10", 0]
+
+
+def test_image_to_video_workflow_requires_reference_to_reach_conditioning_node():
+    workflow = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_IMAGE__"}},
+        "2": {"class_type": "WanImageToVideo", "inputs": {
+            "image": ["1", 0], "width": "__SINTU_WIDTH__",
+            "height": "__SINTU_HEIGHT__", "length": "__SINTU_FRAMES__",
+            "fps": "__SINTU_FPS__", "prompt": "__SINTU_PROMPT__",
+        }},
+        "3": {"class_type": "KSampler", "inputs": {"latent_image": ["2", 0]}},
+    }
+    assert comfyui_client._image_to_video_workflow_error(workflow) is None
+
+
+def test_image_to_video_workflow_rejects_disconnected_reference_image():
+    workflow = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_IMAGE__"}},
+        "2": {"class_type": "WanImageToVideo", "inputs": {
+            "width": "__SINTU_WIDTH__", "height": "__SINTU_HEIGHT__",
+            "length": "__SINTU_FRAMES__", "fps": "__SINTU_FPS__",
+            "prompt": "__SINTU_PROMPT__",
+        }},
+    }
+    assert "disconnected" in comfyui_client._image_to_video_workflow_error(workflow)
+
+
+def test_image_to_video_workflow_rejects_missing_load_image_node():
+    workflow = {
+        "1": {"class_type": "WanImageToVideo", "inputs": {
+            "image": "some-file.png", "width": "__SINTU_WIDTH__",
+            "height": "__SINTU_HEIGHT__", "length": "__SINTU_FRAMES__",
+            "fps": "__SINTU_FPS__", "prompt": "__SINTU_PROMPT__",
+        }},
+    }
+    assert "LoadImage" in comfyui_client._image_to_video_workflow_error(workflow)
+
+
+def test_image_to_video_workflow_rejects_missing_video_conditioning_node():
+    workflow = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_IMAGE__"}},
+        "2": {"class_type": "VAEEncode", "inputs": {"pixels": ["1", 0]}},
+        "3": {"class_type": "KSampler", "inputs": {"latent_image": ["2", 0]}},
+    }
+    assert "conditioning node" in comfyui_client._image_to_video_workflow_error(workflow)
+
+
+def test_image_to_video_status_fails_closed_for_disconnected_reference_graph(tmp_path, monkeypatch):
+    workflow = tmp_path / "disconnected-i2v.json"
+    workflow.write_text(json.dumps({
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_IMAGE__"}},
+        "2": {"class_type": "WanImageToVideo", "inputs": {
+            "width": "__SINTU_WIDTH__", "height": "__SINTU_HEIGHT__",
+            "length": "__SINTU_FRAMES__", "fps": "__SINTU_FPS__",
+            "prompt": "__SINTU_PROMPT__",
+        }},
+    }), encoding="utf-8")
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188")
+    monkeypatch.setenv("COMFYUI_IMAGE_TO_VIDEO_WORKFLOW_PATH", str(workflow))
+    monkeypatch.setattr(comfyui_client, "_request", mock_comfy_request)
+
+    status = comfyui_client.image_to_video_workflow_status()
+
+    assert status["server_reachable"] is True
+    assert status["workflow_configured"] is True
+    assert status["workflow_valid"] is False
+    assert status["available"] is False
+    assert "disconnected" in status["reason"]

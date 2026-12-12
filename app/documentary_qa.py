@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import math
 import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageStat
 
 from .video_renderer import (
     OUTPUT_DIR,
@@ -198,6 +200,400 @@ def audit_visual_scene_content(video_path: Path, *, minimum_color_ratio: float =
     return {"passed": True, "method": "1 fps decoded RGB sampling; colored-pixel occupancy and mean luminance",
             "sampled_frames": len(samples), "scene_frames_passed": passed_count,
             "minimum_color_pixel_ratio": minimum_color_ratio, "samples": samples}
+
+
+def audit_scene_image_sequence(image_paths: list[Path]) -> dict:
+    """Audit scene-image integrity, duplicate reuse and visual-style continuity signals.
+
+    This is a deterministic image-sequence heuristic. It does not identify faces
+    or prove character identity; that requires a dedicated vision/identity model.
+    """
+    if not isinstance(image_paths, list) or not 1 <= len(image_paths) <= 25:
+        raise ValueError("Scene image QA requires 1–25 image paths.")
+    records = []
+    seen_hashes = {}
+    duplicate_scenes = []
+    for index, raw_path in enumerate(image_paths, start=1):
+        path = Path(raw_path)
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError(f"Scene {index} image is missing or unsafe.")
+        digest_builder = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest_builder.update(chunk)
+        digest = digest_builder.hexdigest()
+        if digest in seen_hashes:
+            duplicate_scenes.append({"scene": index, "same_as_scene": seen_hashes[digest]})
+        else:
+            seen_hashes[digest] = index
+        with Image.open(path) as opened:
+            opened.load()
+            rgb = opened.convert("RGB")
+            width, height = rgb.size
+            if width < 256 or height < 256:
+                raise RuntimeError(f"Scene {index} image is below the minimum 256px dimension.")
+            gray = rgb.convert("L").resize((9, 8))
+            pixels = list(gray.getdata())
+            dhash = 0
+            for y in range(8):
+                for x in range(8):
+                    dhash = (dhash << 1) | int(pixels[y * 9 + x] > pixels[y * 9 + x + 1])
+            histogram = rgb.resize((128, 128)).histogram()
+            total = float(sum(histogram)) or 1.0
+            normalized = [value / total for value in histogram]
+            stat = ImageStat.Stat(rgb)
+            records.append({
+                "scene": index, "sha256": digest, "size_bytes": path.stat().st_size,
+                "width": width, "height": height, "aspect_ratio": round(width / height, 4),
+                "dhash": dhash, "histogram": normalized,
+                "mean_rgb": [round(value, 2) for value in stat.mean],
+                "contrast_rgb": [round(value, 2) for value in stat.stddev],
+            })
+    adjacent = []
+    for left, right in zip(records, records[1:]):
+        hamming = (left["dhash"] ^ right["dhash"]).bit_count()
+        histogram_distance = 0.5 * sum(
+            abs(a - b) for a, b in zip(left["histogram"], right["histogram"])
+        )
+        adjacent.append({
+            "from_scene": left["scene"], "to_scene": right["scene"],
+            "perceptual_hash_distance": hamming,
+            "color_histogram_distance": round(histogram_distance, 4),
+            "near_duplicate_warning": hamming <= 2,
+            "style_shift_warning": histogram_distance >= 0.72,
+        })
+    passed = not duplicate_scenes
+    return {
+        "passed": passed,
+        "method": "SHA-256 integrity, image dimensions, 64-bit difference hash and normalized RGB histogram",
+        "scene_count": len(records),
+        "duplicate_scenes": duplicate_scenes,
+        "adjacent_scene_comparisons": adjacent,
+        "warnings": {
+            "near_duplicate_pairs": sum(1 for item in adjacent if item["near_duplicate_warning"]),
+            "large_color_style_shifts": sum(1 for item in adjacent if item["style_shift_warning"]),
+        },
+        "character_identity_verified": False,
+        "character_identity_note": "Visual similarity heuristics do not verify face or character identity. Use a configured reference-conditioned vision workflow and human review for that acceptance gate.",
+        "passed_checks": ["all scene images are readable and non-symlink files", "all scene images meet minimum dimensions", "no exact duplicate scene image files"],
+    }
+
+
+def audit_ai_clip_boundaries(
+    video_paths: list[Path],
+    transitions: list[str],
+    *,
+    expected_fps: int = 30,
+) -> dict:
+    """Decode each clip's opening/closing frames and record every scene boundary.
+
+    Boundary distance is descriptive, not a quality score: a cut may intentionally
+    join visually different scenes. A fade request is recorded for renderer
+    provenance; actual perceptual smoothness requires a separate temporal model.
+    """
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        raise RuntimeError("AI clip boundary QA requires FFmpeg and FFprobe.")
+    if not isinstance(video_paths, list) or not 1 <= len(video_paths) <= 25:
+        raise ValueError("AI clip boundary QA requires 1–25 clips.")
+    if len(transitions) != len(video_paths) or any(item not in {"cut", "fade"} for item in transitions):
+        raise ValueError("One valid cut/fade transition is required per AI clip.")
+    if not isinstance(expected_fps, int) or not 1 <= expected_fps <= 120:
+        raise ValueError("Expected FPS is outside the supported range.")
+
+    def describe_frame(frame_path: Path) -> dict:
+        with Image.open(frame_path) as opened:
+            opened.load()
+            rgb = opened.convert("RGB")
+            width, height = rgb.size
+            gray = rgb.resize((9, 8)).convert("L")
+            pixels = list(gray.getdata())
+            dhash = 0
+            for y in range(8):
+                for x in range(8):
+                    dhash = (dhash << 1) | int(pixels[y * 9 + x] > pixels[y * 9 + x + 1])
+            histogram = rgb.resize((64, 64)).histogram()
+            total = float(sum(histogram)) or 1.0
+            normalized = [value / total for value in histogram]
+            return {
+                "width": width, "height": height, "dhash": dhash,
+                "histogram": normalized,
+            }
+
+    clip_records = []
+    with tempfile.TemporaryDirectory(prefix="sintu-boundary-qa-") as temp:
+        work = Path(temp)
+        for index, raw_path in enumerate(video_paths, start=1):
+            path = Path(raw_path)
+            if path.is_symlink() or not path.is_file():
+                raise RuntimeError(f"AI clip {index} is missing or unsafe.")
+            probe = subprocess.run(
+                [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=width,height,avg_frame_rate",
+                 "-select_streams", "v:0", "-of", "json", str(path)],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            if probe.returncode:
+                raise RuntimeError(f"AI clip {index} metadata could not be decoded.")
+            try:
+                metadata = json.loads(probe.stdout)
+                duration = float(metadata["format"]["duration"])
+                stream = metadata["streams"][0]
+                width, height = int(stream["width"]), int(stream["height"])
+                rate_text = stream.get("avg_frame_rate", "0/1")
+                numerator, denominator = rate_text.split("/", 1)
+                fps = float(numerator) / max(float(denominator), 1.0)
+            except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError):
+                raise RuntimeError(f"AI clip {index} has invalid video metadata.") from None
+            if not (0 < duration <= 600 and width >= 256 and height >= 256 and fps > 0):
+                raise RuntimeError(f"AI clip {index} duration, dimensions, or FPS is invalid.")
+            frame_records = []
+            for label, seek in (("opening", ["-ss", "0.10"]), ("closing", ["-sseof", "-0.10"])):
+                frame_path = work / f"clip-{index:02d}-{label}.png"
+                decoded = subprocess.run(
+                    [ffmpeg, "-hide_banner", "-loglevel", "error", *seek, "-i", str(path),
+                     "-frames:v", "1", "-y", str(frame_path)],
+                    capture_output=True, timeout=30, check=False,
+                )
+                if decoded.returncode or not frame_path.is_file() or frame_path.stat().st_size == 0:
+                    raise RuntimeError(f"AI clip {index} {label} frame could not be decoded.")
+                frame_records.append({"position": label, **describe_frame(frame_path)})
+            clip_records.append({
+                "scene": index, "filename": path.name, "duration_seconds": round(duration, 3),
+                "width": width, "height": height, "fps": round(fps, 3),
+                "fps_matches_target": abs(fps - expected_fps) <= max(1.0, expected_fps * 0.03),
+                "opening_frame": frame_records[0], "closing_frame": frame_records[1],
+            })
+
+    boundaries = []
+    for index, (left, right) in enumerate(zip(clip_records, clip_records[1:]), start=1):
+        a, b = left["closing_frame"], right["opening_frame"]
+        histogram_distance = 0.5 * sum(abs(x - y) for x, y in zip(a["histogram"], b["histogram"]))
+        boundaries.append({
+            "from_scene": index, "to_scene": index + 1,
+            "transition_requested": transitions[index - 1],
+            "left_clip_end_decoded": True, "right_clip_start_decoded": True,
+            "resolution_matches": (left["width"], left["height"]) == (right["width"], right["height"]),
+            "perceptual_hash_distance": (a["dhash"] ^ b["dhash"]).bit_count(),
+            "color_histogram_distance": round(histogram_distance, 4),
+            "visual_smoothness": "not_measured",
+        })
+    return {
+        "passed": all(item["fps_matches_target"] for item in clip_records)
+                  and all(item["resolution_matches"] for item in boundaries),
+        "method": "FFprobe metadata plus FFmpeg decode of opening and closing frame for every clip",
+        "clip_count": len(clip_records), "clips": clip_records,
+        "scene_boundaries": boundaries,
+        "temporal_smoothness_verified": False,
+        "note": "Boundary distance is descriptive only. This report verifies decodability and metadata, not cinematic smoothness or semantic continuity.",
+    }
+
+
+def audit_rendered_transition_boundaries(
+    rendered_video_path: Path,
+    clip_durations: list[float],
+    transitions: list[str],
+    *,
+    expected_fps: int = 30,
+) -> dict:
+    """Decode final-render frames immediately before and after each scene join."""
+    ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
+    path = Path(rendered_video_path)
+    if not ffmpeg or not ffprobe:
+        raise RuntimeError("Rendered transition QA requires FFmpeg and FFprobe.")
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("Rendered MP4 is missing or unsafe.")
+    if not clip_durations or len(clip_durations) > 25 or len(transitions) != len(clip_durations):
+        raise ValueError("Rendered transition QA requires matching clip durations and transitions.")
+    if any(not isinstance(value, (int, float)) or not 0 < value <= 600 for value in clip_durations):
+        raise ValueError("Clip duration evidence is invalid.")
+    if any(value not in {"cut", "fade"} for value in transitions):
+        raise ValueError("Transition evidence contains an unsupported value.")
+    probe = subprocess.run(
+        [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=width,height",
+         "-select_streams", "v:0", "-of", "json", str(path)],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    if probe.returncode:
+        raise RuntimeError("Final MP4 transition metadata could not be decoded.")
+    try:
+        metadata = json.loads(probe.stdout)
+        duration = float(metadata["format"]["duration"])
+        stream = metadata["streams"][0]
+        width, height = int(stream["width"]), int(stream["height"])
+    except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError):
+        raise RuntimeError("Final MP4 transition metadata is invalid.") from None
+    expected_duration = sum(float(value) for value in clip_durations)
+    if abs(duration - expected_duration) > max(1.0, expected_duration * 0.03):
+        raise RuntimeError("Final MP4 duration does not match the scene clip timeline.")
+    boundaries = []
+    with tempfile.TemporaryDirectory(prefix="sintu-rendered-boundary-") as temp:
+        work = Path(temp)
+        timestamp = 0.0
+        for index, (clip_duration, transition) in enumerate(zip(clip_durations[:-1], transitions[:-1]), start=1):
+            timestamp += float(clip_duration)
+            delta = min(0.10, float(clip_duration) / 4, float(clip_durations[index]) / 4)
+            samples = []
+            for label, at in (("before", timestamp - delta), ("after", timestamp + delta)):
+                frame_path = work / f"join-{index:02d}-{label}.png"
+                decoded = subprocess.run(
+                    [ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", f"{at:.4f}",
+                     "-i", str(path), "-frames:v", "1", "-y", str(frame_path)],
+                    capture_output=True, timeout=30, check=False,
+                )
+                if decoded.returncode or not frame_path.is_file() or frame_path.stat().st_size == 0:
+                    raise RuntimeError(f"Final MP4 scene join {index} {label} frame could not be decoded.")
+                with Image.open(frame_path) as opened:
+                    opened.load()
+                    frame = opened.convert("RGB")
+                    if frame.size != (width, height):
+                        raise RuntimeError(f"Final MP4 scene join {index} frame dimensions changed.")
+                    gray = frame.resize((9, 8)).convert("L")
+                    pixels = list(gray.getdata())
+                    dhash = 0
+                    for y in range(8):
+                        for x in range(8):
+                            dhash = (dhash << 1) | int(pixels[y * 9 + x] > pixels[y * 9 + x + 1])
+                    samples.append({"position": label, "timestamp_seconds": round(at, 3),
+                                    "dhash": dhash, "decoded": True})
+            boundaries.append({
+                "from_scene": index, "to_scene": index + 1,
+                "transition_requested": transition,
+                "before_frame": samples[0], "after_frame": samples[1],
+                "perceptual_change_distance": (samples[0]["dhash"] ^ samples[1]["dhash"]).bit_count(),
+                "frame_decode_verified": True,
+                "visual_smoothness": "not_measured",
+            })
+    return {
+        "passed": len(boundaries) == max(0, len(clip_durations) - 1),
+        "method": "FFprobe final timeline validation plus FFmpeg frame decoding on both sides of every scene join",
+        "rendered_video": path.name, "duration_seconds": round(duration, 3),
+        "expected_scene_duration_seconds": round(expected_duration, 3),
+        "resolution": f"{width}x{height}", "fps_target": expected_fps,
+        "scene_boundaries": boundaries,
+        "temporal_smoothness_verified": False,
+        "note": "This verifies final-render join frame decodability and timeline alignment; it does not score cinematic smoothness.",
+    }
+
+
+def audit_final_av_synchronization(video_path: Path, *, maximum_start_offset: float = 0.10,
+                                  maximum_duration_delta: float = 0.50) -> dict:
+    """Probe final MP4 A/V stream starts and durations, then fully decode its audio."""
+    ffprobe = shutil.which("ffprobe")
+    ffmpeg = shutil.which("ffmpeg")
+    path = Path(video_path)
+    if not ffprobe or not ffmpeg:
+        raise RuntimeError("A/V synchronization audit requires FFprobe and FFmpeg.")
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("Final MP4 is missing or unsafe.")
+    result = subprocess.run(
+        [ffprobe, "-v", "error", "-show_entries",
+         "stream=codec_type,codec_name,start_time,duration,sample_rate,channels",
+         "-show_entries", "format=duration", "-of", "json", str(path)],
+        capture_output=True, text=True, timeout=45, check=False,
+    )
+    if result.returncode:
+        raise RuntimeError("Final MP4 A/V stream metadata could not be read.")
+    try:
+        metadata = json.loads(result.stdout)
+        streams = metadata["streams"]
+        video = next(item for item in streams if item.get("codec_type") == "video")
+        audio = next(item for item in streams if item.get("codec_type") == "audio")
+        video_start = float(video.get("start_time", 0) or 0)
+        audio_start = float(audio.get("start_time", 0) or 0)
+        video_duration = float(video.get("duration") or metadata["format"]["duration"])
+        audio_duration = float(audio.get("duration") or 0)
+        if audio_duration <= 0:
+            ticks = int(audio.get("duration_ts", 0) or 0)
+            numerator, denominator = (
+                int(part) for part in str(audio.get("time_base", "0/1")).split("/", 1)
+            )
+            if ticks > 0 and numerator > 0 and denominator > 0:
+                audio_duration = ticks * numerator / denominator
+        if video_duration <= 0:
+            ticks = int(video.get("duration_ts", 0) or 0)
+            numerator, denominator = (
+                int(part) for part in str(video.get("time_base", "0/1")).split("/", 1)
+            )
+            if ticks > 0 and numerator > 0 and denominator > 0:
+                video_duration = ticks * numerator / denominator
+        container_duration = float(metadata["format"]["duration"])
+    except (KeyError, StopIteration, TypeError, ValueError, json.JSONDecodeError):
+        raise RuntimeError("Final MP4 must contain valid video and audio stream timing metadata.") from None
+    if (not all(math.isfinite(value) for value in
+                (video_start, audio_start, video_duration, audio_duration, container_duration))
+            or video_duration <= 0 or audio_duration <= 0 or container_duration <= 0):
+        raise RuntimeError("Final MP4 contains invalid or empty A/V stream timing.")
+    start_offset = abs(video_start - audio_start)
+    duration_delta = abs(video_duration - audio_duration)
+    decode = subprocess.run(
+        [ffmpeg, "-v", "error", "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],
+        capture_output=True, text=True, timeout=180, check=False,
+    )
+    if decode.returncode or (decode.stderr or "").strip():
+        raise RuntimeError("Final MP4 audio stream failed full-duration decode.")
+    passed = start_offset <= maximum_start_offset and duration_delta <= maximum_duration_delta
+    return {
+        "passed": passed,
+        "method": "FFprobe audio/video stream start and duration comparison plus full FFmpeg audio decode",
+        "video_codec": video.get("codec_name"), "audio_codec": audio.get("codec_name"),
+        "video_start_seconds": round(video_start, 4),
+        "audio_start_seconds": round(audio_start, 4),
+        "absolute_start_offset_seconds": round(start_offset, 4),
+        "video_duration_seconds": round(video_duration, 4),
+        "audio_duration_seconds": round(audio_duration, 4),
+        "container_duration_seconds": round(container_duration, 4),
+        "absolute_stream_duration_delta_seconds": round(duration_delta, 4),
+        "maximum_start_offset_seconds": maximum_start_offset,
+        "maximum_duration_delta_seconds": maximum_duration_delta,
+        "audio_full_decode_verified": True,
+        "note": "Stream timestamp/duration checks do not replace listening tests or phoneme-level lip-sync verification.",
+    }
+
+
+def audit_subtitle_timeline(subtitles: list[str], durations: list[float]) -> dict:
+    """Reconstruct the renderer's sequential SRT cue timing and validate Hindi text evidence."""
+    if not isinstance(subtitles, list) or not subtitles or len(subtitles) != len(durations):
+        raise ValueError("Subtitle timeline requires one caption per scene and matching durations.")
+    cues = []
+    cursor = 0.0
+    devanagari = 0
+    letters = 0
+    for index, (raw_text, raw_duration) in enumerate(zip(subtitles, durations), start=1):
+        if not isinstance(raw_text, str) or not raw_text.strip() or len(raw_text) > 1000:
+            raise ValueError(f"Subtitle cue {index} is empty or exceeds 1000 characters.")
+        duration = float(raw_duration)
+        if not math.isfinite(duration) or not 0 < duration <= 600:
+            raise ValueError(f"Subtitle cue {index} has an invalid scene duration.")
+        text_value = raw_text.strip()
+        letters_in_cue = [char for char in text_value if char.isalpha()]
+        devanagari_in_cue = sum(1 for char in letters_in_cue if "\u0900" <= char <= "\u097f")
+        letters += len(letters_in_cue)
+        devanagari += devanagari_in_cue
+        cues.append({
+            "scene": index, "start_seconds": round(cursor, 3),
+            "end_seconds": round(cursor + duration, 3),
+            "duration_seconds": round(duration, 3),
+            "text_characters": len(text_value),
+            "devanagari_letter_ratio": round(
+                devanagari_in_cue / len(letters_in_cue), 4
+            ) if letters_in_cue else None,
+        })
+        cursor += duration
+    ratio = devanagari / letters if letters else 0.0
+    return {
+        "passed": len(cues) == len(durations) and all(
+            cue["end_seconds"] > cue["start_seconds"] for cue in cues
+        ),
+        "method": "Sequential scene-duration cue reconstruction matching the renderer's SRT timing",
+        "cue_count": len(cues), "timeline_duration_seconds": round(cursor, 3),
+        "total_devanagari_letter_ratio": round(ratio, 4) if letters else None,
+        "hindi_first_target_ratio": 0.90,
+        "hindi_first_target_met": ratio >= 0.90 if letters else False,
+        "cues": cues,
+        "note": "Timing is verified against the render schedule; this is not OCR proof that every caption glyph appears in the final MP4.",
+    }
 
 
 def audit_documentary_mp4(

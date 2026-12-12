@@ -43,6 +43,7 @@ from .agents import list_agents
 from .production_catalog import production_catalog
 from .studio_scope import agent_registry, production_plan, scope_summary
 from . import studio_engine, durable_render_queue, render_process
+from .production_media_worker import production_media_worker, MEDIA_PROJECT_PREFIX
 from .policy import paid_upgrades_allowed, production_actions_allowed, external_publishing_allowed
 from .blender_renderer import BLENDER_DIR, blender_status, render_scene, BlenderUnavailable, BlenderRenderFailed
 from .agent_orchestrator import workflow_team, orchestration_summary
@@ -59,7 +60,7 @@ from .music_generator import generate_music, music_status, MusicUnavailable, Mus
 from .video_generator import generate_video, video_status, VideoUnavailable, VideoGenerationFailed, AI_VIDEO_DIR
 from .media_provenance import write_render_manifest, create_delivery_package
 from .publishing_quality_gate import PublishingQualityError, require_publishable_provenance
-from .production_runtime import create_run as create_production_run, get_run as get_production_run, list_runs as list_production_runs, execute_run as execute_production_run, attach_render_result, recover_interrupted_runs, request_cancel as cancel_production_run, list_run_events as list_production_run_events, transition_pipeline_stage, transition_owner_media_stage, record_youtube_analytics_snapshot, list_youtube_analytics_snapshots, validate_publishable_render_binding
+from .production_runtime import create_run as create_production_run, get_run as get_production_run, list_runs as list_production_runs, execute_run as execute_production_run, attach_render_result, recover_interrupted_runs, request_cancel as cancel_production_run, list_run_events as list_production_run_events, transition_pipeline_stage, transition_owner_media_stage, complete_owner_evidence_stage, record_youtube_analytics_snapshot, list_youtube_analytics_snapshots, validate_publishable_render_binding
 from .production_factory_worker import supervisor as production_factory_supervisor
 from .earning_system import router as earning_router, sync_youtube_estimate
 from .security import RequestRateLimiter, client_address_allowed, same_origin_request
@@ -70,8 +71,11 @@ from .youtube_upload import transfer_resumable_upload, sha256_file as youtube_sh
 from .offline_media import (OfflineMediaError, MAX_MEDIA_BYTES, import_media_file, list_offline_media, get_offline_media_path)
 from .documentary_research import DOCUMENTARY_FORMAT_IDS, validate_documentary_evidence_for_production
 from .documentary_routing import uses_procedural_2d
-from .research_evidence_store import save_research_evidence, get_research_evidence
+from .research_evidence_store import (save_research_evidence, get_research_evidence, save_research_review_attestation, get_research_review_attestation)
+from .research_discovery import build_research_draft, discover_research_sources
 from .resumable_media_upload import (ResumableUploadError, create_upload, get_upload, append_upload_chunk, complete_upload)
+from .feature_readiness import build_readiness_report
+from .media_asset_checkpoint import create_media_asset_checkpoint, verify_media_asset_checkpoint
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT.parent))).expanduser().resolve()
@@ -91,12 +95,15 @@ async def app_lifespan(application: FastAPI):
         recover_interrupted_runs()
         durable_render_queue.recover_expired_leases()
         production_factory_supervisor.start()
+        production_media_worker.configure(_execute_queued_production_media)
+        production_media_worker.start()
         start_flow_auto_import(DATA_DIR, AI_VIDEO_DIR)
         yield
     finally:
         # Always release both workers, including when startup partially fails.
         try:
             production_factory_supervisor.stop()
+            production_media_worker.stop()
         finally:
             stop_flow_auto_import()
 
@@ -713,6 +720,7 @@ class ImageInput(BaseModel):
     prompt: str = Field(min_length=1, max_length=3000)
     kind: str = Field(default="scene", max_length=20)
     aspect: str = Field(default="portrait", max_length=20)
+    reference_image_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
 class VoiceInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
@@ -1141,8 +1149,21 @@ def admin_integrations():
     voice = voice_status()
     music = music_status()
     blender = blender_status()
-    image_state = "ready_local" if image["local_available"] else ("paid_available" if image["available"] else "needs_local_workflow")
-    video_state = "ready_local" if video["local_available"] else ("paid_available" if video["available"] else "needs_local_workflow")
+    image_state = (
+        "ready_local_ai" if image.get("ai_available")
+        else "licensed_photo_source_only" if "Wikimedia" in str(image.get("local_engine") or "")
+        else "needs_local_workflow"
+    )
+    image_fallback_state = (
+        "procedural_fallback_only" if image.get("local_available") and not image.get("ai_available")
+        else None
+    )
+    video_state = (
+        "ready_local_text_and_image_to_video" if video["local_available"] and video.get("local_image_to_video_available")
+        else "ready_local_image_to_video_only" if video.get("local_image_to_video_available")
+        else "ready_local_text_to_video_only" if video["local_available"]
+        else "paid_available" if video["available"] else "needs_local_workflow"
+    )
     voice_state = "ready_local" if voice["local_available"] else ("paid_available" if voice["available"] else "needs_piper_model")
     youtube_cfg = _youtube_config()
     meta_cfg = _meta_config()
@@ -1163,8 +1184,25 @@ def admin_integrations():
             "note": "Free local Ollama is the default. Paid providers never auto-fallback and remain locked until revenue plus explicit approval."
         },
         "video_rendering": {"status": "ready" if ffmpeg else "needs_ffmpeg", "engine": "FFmpeg", "ffmpeg_available": ffmpeg},
-        "image_generation": {"status": image_state, "local_available": image["local_available"], "local_diagnostics": image.get("local_diagnostics"), "provider": image.get("provider")},
-        "video_generation": {"status": video_state, "local_available": video["local_available"], "local_diagnostics": video.get("local_diagnostics"), "provider": video.get("provider")},
+        "image_generation": {
+            "status": image_state,
+            "fallback_status": image_fallback_state,
+            "local_available": image["local_available"],
+            "ai_available": image.get("ai_available", False),
+            "reference_conditioned_character_consistency_available": image.get("image_consistency_available", False),
+            "local_diagnostics": image.get("local_diagnostics"),
+            "character_consistency_diagnostics": image.get("image_consistency_diagnostics"),
+            "provider": image.get("provider"),
+        },
+        "video_generation": {
+            "status": video_state,
+            "local_available": video["local_available"],
+            "local_text_to_video_available": video["local_available"],
+            "local_image_to_video_available": video.get("local_image_to_video_available", False),
+            "local_diagnostics": video.get("local_diagnostics"),
+            "local_image_to_video_diagnostics": video.get("local_image_to_video_diagnostics"),
+            "provider": video.get("provider"),
+        },
         "voiceover": {"status": voice_state, "local_available": voice["local_available"], "provider": voice.get("provider"), "local_engine": voice.get("local_engine")},
         "music_generation": {"status": "ready_local" if music["local_available"] else "unavailable", "local_available": music["local_available"], "provider": music.get("provider"), "max_duration_seconds": music.get("max_duration_seconds")},
         "three_d_rendering": {"status": "ready" if blender["available"] else "needs_blender", "engine": blender.get("engine"), "executable_available": blender["available"]},
@@ -1414,6 +1452,18 @@ def service_worker():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "app": "SINTU AI YOUTUBE STUDIO", "version": app.version}
+
+@app.get("/api/admin/feature-readiness")
+def admin_feature_readiness(request: Request):
+    """Owner-only source inventory; never reports source presence as runtime completion."""
+    user = getattr(request.state, "user", None) or {}
+    if not user.get("is_owner"):
+        raise HTTPException(status_code=403, detail="Owner access required.")
+    report = build_readiness_report(PROJECT_ROOT)
+    # Do not expose absolute server filesystem paths through the API.
+    report.pop("repository_root", None)
+    report["generated_at"] = datetime.now(timezone.utc).isoformat()
+    return report
 
 @app.get("/api/workflows")
 def workflows():
@@ -2977,6 +3027,27 @@ def youtube_publish(request: Request, calendar_id: int, video_id: str = Query(..
         )
         if production_run_id and isinstance(result, dict):
             result["production_run_id"] = production_run_id
+            if result.get("status") == "Published" and result.get("youtube_video_id"):
+                try:
+                    publishing_run = complete_owner_evidence_stage(
+                        production_run_id, run_owner, "publishing",
+                        json.dumps({
+                            "source": "verified YouTube resumable upload",
+                            "calendar_id": calendar_id,
+                            "youtube_video_id": result["youtube_video_id"],
+                            "privacy_status": result.get("privacy_status"),
+                            "verified": True,
+                        }, ensure_ascii=False, sort_keys=True),
+                    )
+                    stage_rows = (publishing_run or {}).get("pipeline_stages", [])
+                    publishing_row = next((item for item in stage_rows if item.get("stage_id") == "publishing"), None)
+                    result["pipeline_publishing_stage"] = (
+                        "completed" if publishing_row and publishing_row.get("status") == "completed"
+                        else "pending_evidence_reconciliation"
+                    )
+                except (ValueError, PermissionError, LookupError) as exc:
+                    result["pipeline_publishing_stage"] = "pending_evidence_reconciliation"
+                    result["pipeline_stage_warning"] = str(exc)
         return result
     finally:
         _release_youtube_upload_lock(calendar_id, owner)
@@ -5264,7 +5335,10 @@ def create_image(payload: ImageInput, media_token: str = Header(default="", alia
         if not expected or not hmac.compare_digest(media_token, expected):
             raise HTTPException(status_code=403, detail="Valid media access token required for the optional paid image provider.")
     try:
-        return generate_image(payload.prompt, payload.kind, payload.aspect)
+        return generate_image(
+            payload.prompt, payload.kind, payload.aspect,
+            reference_image_id=payload.reference_image_id,
+        )
     except ImageUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except ImageGenerationFailed as exc:
@@ -5406,12 +5480,8 @@ def production_factory_health(request: Request):
             "paid_upgrades_allowed": bool(brain.get("paid_upgrades_allowed")),
         },
         "engines": engines,
-        "background_worker": {
-            "running": production_factory_supervisor.is_running,
-            "mode": "single in-process worker with persistent queue",
-            "auto_pickup_status": "queued_only",
-            "paused_runs_require_owner_review": True,
-        },
+        "background_worker": production_factory_supervisor.status(),
+        "media_worker": production_media_worker.status(),
         "policy": {"free_first": True, "paid_auto_activation": False, "publishing_enabled": False},
         "notice": "Configured means credentials/settings exist; it does not prove a successful external API call. Local engine checks reflect the current host only.",
     }
@@ -5490,6 +5560,15 @@ def start_production_run(payload: ProductionRunInput, background_tasks: Backgrou
                 "message": "Documentary research evidence failed the structural production gate.",
                 "validation": evidence_validation,
             })
+        try:
+            review_attestation = get_research_review_attestation(DB_PATH, evidence_validation["sha256"])
+        except (OSError, ValueError, sqlite3.Error):
+            raise HTTPException(status_code=503, detail="Owner research review attestation could not be verified; production was not started.") from None
+        if not review_attestation:
+            raise HTTPException(
+                status_code=403,
+                detail="Documentary production requires a persisted principal-Owner review attestation for this exact research package.",
+            )
     try:
         run = create_production_run(payload.format_id, payload.topic, owner)
     except ValueError as exc:
@@ -5658,14 +5737,180 @@ def sync_production_run_youtube_analytics(
         snapshot = record_youtube_analytics_snapshot(
             run_id, owner, video_id, start_value.isoformat(), end_value.isoformat(), metrics,
         )
+        analytics_evidence = json.dumps({
+            "source": "YouTube Analytics API",
+            "youtube_video_id": video_id,
+            "date_range": [start_value.isoformat(), end_value.isoformat()],
+            "metrics": snapshot["metrics"],
+            "captured_at": snapshot["captured_at"],
+        }, ensure_ascii=False, sort_keys=True)
+        analytics_run = complete_owner_evidence_stage(run_id, owner, "analytics_earnings", analytics_evidence)
     except LookupError:
         raise HTTPException(status_code=404, detail="Production run not found.") from None
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    # Create a minimal evidence-based retrospective only after two non-overlapping
+    # reporting windows exist for this exact published video. A single snapshot is
+    # a baseline, not a trend and must not be mislabeled as a learning result.
+    learning_report = None
+    snapshots = list_youtube_analytics_snapshots(run_id, owner) or []
+    same_video = [item for item in snapshots if item.get("youtube_video_id") == video_id]
+    same_video.sort(key=lambda item: (item.get("end_date", ""), item.get("start_date", "")), reverse=True)
+    current_window = next((item for item in same_video
+                           if item.get("start_date") == start_value.isoformat()
+                           and item.get("end_date") == end_value.isoformat()), None)
+    prior_window = next((item for item in same_video
+                         if item is not current_window and item.get("end_date", "") < start_value.isoformat()), None)
+    if current_window and prior_window:
+        current_metrics = current_window.get("metrics") or {}
+        prior_metrics = prior_window.get("metrics") or {}
+        comparisons = {}
+        for metric in ("views", "estimatedMinutesWatched", "subscribersGained", "subscribersLost", "estimatedRevenue"):
+            if metric in current_metrics and metric in prior_metrics:
+                before = float(prior_metrics[metric])
+                after = float(current_metrics[metric])
+                comparisons[metric] = {
+                    "previous": before, "current": after, "absolute_change": after - before,
+                    "percent_change": ((after - before) / before * 100.0) if before else None,
+                }
+        learning_report = {
+            "type": "two-window descriptive retrospective",
+            "source": "YouTube Analytics API",
+            "youtube_video_id": video_id,
+            "previous_period": [prior_window["start_date"], prior_window["end_date"]],
+            "current_period": [current_window["start_date"], current_window["end_date"]],
+            "comparisons": comparisons,
+            "limitations": [
+                "Descriptive comparison only; it does not prove causation.",
+                "No optimization is applied automatically from two reporting windows.",
+                "Revenue is omitted unless YouTube returns it in both windows.",
+            ],
+        }
+        try:
+            complete_owner_evidence_stage(
+                run_id, owner, "learning", json.dumps(learning_report, ensure_ascii=False, sort_keys=True),
+            )
+        except (ValueError, PermissionError):
+            learning_report["pipeline_stage_status"] = "awaiting_prior_pipeline_gates"
     return {
         "run_id": run_id, "youtube_video_id": video_id, "snapshot": snapshot,
         "source": "YouTube Analytics API",
-        "note": "Official per-video metrics stored as evidence. Analytics stage is not auto-completed; its worker lease and evidence gate remain mandatory.",
+        "pipeline_analytics_stage": (
+            "completed" if any(
+                item.get("stage_id") == "analytics_earnings" and item.get("status") == "completed"
+                for item in (analytics_run or {}).get("pipeline_stages", [])
+            ) else "pending_evidence_reconciliation"
+        ),
+        "learning_report": learning_report,
+        "note": "Official analytics evidence is stored. A descriptive learning checkpoint is completed only when two non-overlapping windows exist for this video.",
+    }
+
+
+class ResearchDiscoveryInput(BaseModel):
+    topic: str = Field(min_length=1, max_length=1000)
+    language: str = Field(default="en", min_length=2, max_length=3)
+    max_results_per_provider: int = Field(default=5, ge=1, le=5)
+
+
+@app.post("/api/production/research/discover")
+def discover_production_research(payload: ResearchDiscoveryInput, request: Request):
+    """Find bounded public research candidates; never mark them fact-checked."""
+    _production_project_owner(request)
+    try:
+        result = discover_research_sources(
+            payload.topic,
+            language=payload.language,
+            max_results_per_provider=payload.max_results_per_provider,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    if not result["sources"]:
+        raise HTTPException(status_code=503, detail={
+            "message": "No research candidates were returned; documentary production remains blocked.",
+            "provider_results": result["provider_results"],
+            "provider_errors": result["provider_errors"],
+            "acceptance_boundary": result["acceptance_boundary"],
+        })
+    return result
+
+
+class ResearchDraftInput(BaseModel):
+    topic: str = Field(min_length=1, max_length=1000)
+    claims: list[str] = Field(min_length=1, max_length=100)
+    language: str = Field(default="en", min_length=2, max_length=3)
+    max_results_per_provider: int = Field(default=5, ge=1, le=5)
+
+
+@app.post("/api/production/research/draft")
+def create_production_research_draft(payload: ResearchDraftInput, request: Request):
+    """Return an editable source/claim ledger; claims stay unverified."""
+    _production_project_owner(request)
+    try:
+        discovery = discover_research_sources(
+            payload.topic,
+            language=payload.language,
+            max_results_per_provider=payload.max_results_per_provider,
+        )
+        if not discovery["sources"]:
+            raise HTTPException(status_code=503, detail={
+                "message": "No research candidates were returned; documentary production remains blocked.",
+                "provider_results": discovery["provider_results"],
+                "provider_errors": discovery["provider_errors"],
+            })
+        return build_research_draft(discovery, payload.claims)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+class ResearchReviewInput(BaseModel):
+    package: dict
+    reviewer_attestation: bool = False
+    reviewer_notes: str = Field(min_length=20, max_length=4000)
+
+
+@app.post("/api/production/research/review")
+def review_production_research(payload: ResearchReviewInput, request: Request):
+    """Run the documentary evidence gate after an explicit human review attestation."""
+    owner = _require_principal_ai_owner(request)
+    if payload.reviewer_attestation is not True:
+        raise HTTPException(
+            status_code=403,
+            detail="A human reviewer must inspect the source material and explicitly attest before this review gate can pass.",
+        )
+    if not payload.reviewer_notes.strip():
+        raise HTTPException(status_code=422, detail="Reviewer notes are required.")
+    validation = validate_documentary_evidence_for_production(payload.package)
+    attestation = None
+    if validation["valid"]:
+        try:
+            attestation = save_research_review_attestation(
+                DB_PATH, payload.package, owner, payload.reviewer_notes, validation
+            )
+        except (OSError, ValueError, sqlite3.Error):
+            raise HTTPException(status_code=503, detail="Owner research review attestation could not be persisted.") from None
+    return {
+        "reviewer": owner,
+        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "reviewer_notes": payload.reviewer_notes.strip(),
+        "validation": validation,
+        "production_gate_passed": validation["valid"] is True,
+        "attestation_persisted": bool(attestation),
+        "attestation": attestation,
+        "gate_type": "STRUCTURAL_TRACEABILITY_WITH_HUMAN_ATTESTATION",
+        "acceptance_boundary": (
+            "Human attestation and structural traceability only. This endpoint does not "
+            "independently authenticate publishers, prove source independence, or determine "
+            "whether a cited source actually supports its claim. A reviewer must inspect the "
+            "original source material before attesting."
+        ),
+        "next_action": (
+            "Submit this exact package as research_evidence to the production run endpoint."
+            if validation["valid"] else
+            "Resolve every validation error and review the original sources before retrying."
+        ),
     }
 
 
@@ -5692,6 +5937,11 @@ class ProductionRenderInput(RenderInput):
 class ProductionMediaInput(BaseModel):
     # Empty means use the approved AI Video Generator / storyboard deliverable.
     scene_prompts: list[str] = Field(default_factory=list, max_length=25)
+    # Optional owner-authored camera direction for each scene; blank entries use the cinematic default.
+    camera_directions: list[str] = Field(default_factory=list, max_length=25)
+    camera_direction: str | None = Field(default=None, max_length=300)
+    # Optional outgoing transition for each scene: cut or fade.
+    scene_transitions: list[str] = Field(default_factory=list, max_length=25)
     narration: str | None = Field(default=None, max_length=4000)
     subtitles: list[str] = Field(default_factory=list, max_length=25)
     burn_subtitles: bool = True
@@ -5722,6 +5972,76 @@ def _subtitle_lines_from_narration(narration: str, scene_count: int) -> list[str
         raise ValueError("Auto subtitles bahut lambe hain. Narration ko chhote scenes mein baantein ya custom subtitle lines dein.")
     return result
 
+
+def _character_continuity_text(deliverables: dict) -> str:
+    """Return the approved character-bible text without inventing character traits."""
+    if not isinstance(deliverables, dict):
+        return ""
+    preferred = ("character bible", "character identity", "character continuity", "visual bible")
+    candidates = [
+        (str(key).lower(), value.strip())
+        for key, value in deliverables.items()
+        if isinstance(value, str) and value.strip()
+        and any(marker in str(key).lower() for marker in preferred)
+    ]
+    if not candidates:
+        return ""
+    candidates.sort(key=lambda item: next(
+        (index for index, marker in enumerate(preferred) if marker in item[0]),
+        len(preferred),
+    ))
+    # Bound prompt expansion; the complete source deliverable remains untouched.
+    return candidates[0][1][:1100]
+
+
+_CAMERA_MOVEMENTS = (
+    "wide establishing shot with a slow controlled dolly-in",
+    "medium shot with smooth lateral tracking",
+    "close-up with a gentle cinematic push-in",
+    "over-the-shoulder composition with a subtle arc move",
+    "low-angle tracking shot with restrained forward movement",
+    "high-angle reveal with a slow crane-down movement",
+    "profile composition with a smooth side-to-side track",
+    "wide environmental shot with a slow stable pan",
+)
+
+
+def _build_continuity_scene_prompts(
+    scene_prompts: list[str], character_bible: str,
+    camera_directions: list[str] | None = None,
+    global_camera_direction: str | None = None,
+) -> list[str]:
+    """Apply one shared character identity anchor and per-scene camera grammar."""
+    result = []
+    for index, prompt in enumerate(scene_prompts):
+        source = prompt.strip()
+        # Respect an explicitly authored camera instruction; otherwise use a
+        # restrained, deterministic shot progression rather than random motion.
+        has_camera = bool(re.search(
+            r"\b(camera|shot|dolly|tracking|pan(?:ning)?|tilt|crane|orbit|push[- ]?in|pull[- ]?out)\b",
+            source, re.I,
+        ))
+        requested_camera = (
+            camera_directions[index].strip()
+            if isinstance(camera_directions, list) and index < len(camera_directions)
+            and isinstance(camera_directions[index], str) else ""
+        )
+        camera = (
+            requested_camera or (global_camera_direction.strip() if isinstance(global_camera_direction, str) else "")
+            or ("" if has_camera else _CAMERA_MOVEMENTS[index % len(_CAMERA_MOVEMENTS)])
+        )
+        identity = (
+            "CHARACTER CONTINUITY LOCK: " + character_bible.replace("\n", " ").strip()
+            if character_bible else
+            "CHARACTER CONTINUITY: Keep any recurring subject's appearance, age presentation, face, hair, clothing, accessories and proportions identical to the established scene reference. Do not redesign recurring characters."
+        )
+        additions = [identity]
+        if camera:
+            additions.append("CINEMATIC CAMERA DIRECTION: " + camera + ". Keep movement smooth, motivated and physically coherent.")
+        suffix = " ".join(additions)
+        budget = max(1, 2990 - len(suffix))
+        result.append(source[:budget].rstrip() + " " + suffix)
+    return result
 
 def _scene_prompts_from_deliverables(deliverables: dict) -> list[str]:
     """Extract clean, numbered visual prompts from an approved storyboard deliverable."""
@@ -5809,6 +6129,18 @@ def _documentary_scene_count_error(format_id: str, scene_prompts: list[str]) -> 
     return None
 
 
+def _cinematic_image_requirement_error(image_health: dict) -> str | None:
+    """Require real local generative-AI scene images; procedural art is not cinematic AI."""
+    if image_health.get("ai_available") is True:
+        return None
+    diagnostics = image_health.get("local_diagnostics") or {}
+    reason = diagnostics.get("reason") or "Configure and validate the local ComfyUI image workflow."
+    return (
+        "AI cinematic production requires real local ComfyUI generative-AI images for every scene; "
+        "procedural illustrations are not accepted as AI images. " + str(reason)
+    )
+
+
 def _documentary_image_requirement_error(image_health: dict) -> str | None:
     """Reject procedural and stock fallbacks for documentary scene artwork."""
     if image_health.get("ai_available"):
@@ -5819,6 +6151,96 @@ def _documentary_image_requirement_error(image_health: dict) -> str | None:
         "Documentary production requires real local ComfyUI AI images for every scene; "
         "procedural artwork is not accepted as AI. " + str(reason)
     )
+
+
+def _cinematic_video_requirement_error(video_health: dict) -> str | None:
+    """Require real local image-to-video inference instead of silently exporting a still-image slideshow."""
+    if video_health.get("local_image_to_video_available") is True:
+        return None
+    diagnostics = video_health.get("local_image_to_video_diagnostics") or {}
+    reason = diagnostics.get("reason") or "Configure and validate a local ComfyUI image-to-video workflow."
+    return (
+        "AI cinematic video production requires real local image-to-video motion for every scene; "
+        "still-image camera pans and slideshow output are not accepted as AI video. " + str(reason)
+    )
+
+
+def _documentary_video_requirement_error(video_health: dict) -> str | None:
+    """Require real local image-to-video inference for documentary motion; never downgrade to a slideshow."""
+    error = _cinematic_video_requirement_error(video_health)
+    if error is None:
+        return None
+    diagnostics = video_health.get("local_image_to_video_diagnostics") or {}
+    reason = diagnostics.get("reason") or "Configure and validate a local ComfyUI image-to-video workflow."
+    return (
+        "Documentary production requires real local AI image-to-video motion for every scene; "
+        "still-image camera pans and procedural slideshow output are not accepted. " + str(reason)
+    )
+
+def _media_render_mode(
+    scene_count: int,
+    video_clip_count: int,
+    *,
+    procedural_animation: bool,
+) -> str:
+    """Prefer complete AI image-to-video clips over procedural animation backplates."""
+    if (
+        isinstance(scene_count, int) and not isinstance(scene_count, bool) and scene_count > 0
+        and isinstance(video_clip_count, int) and not isinstance(video_clip_count, bool)
+        and video_clip_count == scene_count
+    ):
+        return "local_ai_image_to_video"
+    if procedural_animation:
+        return "scene_aware_procedural_2d_animation"
+    return "still_image_camera_motion"
+
+
+def _media_generation_disclosure(
+    scene_image_providers: list[str],
+    video_clip_providers: list[str],
+    scene_count: int,
+    *,
+    procedural_animation: bool = False,
+) -> dict:
+    """Describe actual per-scene providers; never infer AI cinematic output from an MP4."""
+    image_ai_complete = (
+        isinstance(scene_count, int) and not isinstance(scene_count, bool) and scene_count > 0
+        and len(scene_image_providers) == scene_count
+        and all(provider == "ComfyUI (local AI)" for provider in scene_image_providers)
+    )
+    image_to_video_complete = (
+        isinstance(scene_count, int) and not isinstance(scene_count, bool) and scene_count > 0
+        and len(video_clip_providers) == scene_count
+        and all(provider == "ComfyUI (local)" for provider in video_clip_providers)
+    )
+    return {
+        "scene_image_mode": (
+            "local_comfyui_generative_ai" if image_ai_complete
+            else "procedural_or_retrieved_or_mixed" if scene_image_providers
+            else "not_generated"
+        ),
+        "motion_generation_mode": (
+            "local_comfyui_image_to_video" if image_to_video_complete
+            else "scene_aware_procedural_2d_animation" if procedural_animation
+            else "ffmpeg_still_image_camera_motion"
+        ),
+        "ai_cinematic_video_claim_allowed": bool(image_ai_complete and image_to_video_complete),
+    }
+
+
+def _required_image_to_video_duration_error(format_id: str, seconds_per_scene: int) -> str | None:
+    """Reject scene durations unsupported by mandatory local AI motion engines."""
+    requires_ai_motion = format_id in DOCUMENTARY_FORMAT_IDS or not uses_procedural_2d(format_id)
+    if not requires_ai_motion:
+        return None
+    if (not isinstance(seconds_per_scene, int) or isinstance(seconds_per_scene, bool)
+            or not 3 <= seconds_per_scene <= 10):
+        return (
+            "This production format requires local image-to-video motion; "
+            "each scene must be 3–10 seconds. Choose a supported duration instead of "
+            "silently falling back to still-image camera motion."
+        )
+    return None
 
 
 def _documentary_voice_requirement_error(format_id: str, voice_health: dict) -> str | None:
@@ -5835,8 +6257,12 @@ def _documentary_voice_requirement_error(format_id: str, voice_health: dict) -> 
 
 
 @app.post("/api/production/runs/{run_id}/produce-media")
-def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, request: Request):
-    """Generate local scene images, Hindi voice, original music and a verified MP4 for an approved run."""
+def produce_approved_run_media(
+    run_id: str,
+    request: Request,
+    payload: ProductionMediaInput = ProductionMediaInput(),
+):
+    """Queue Owner-approved local media production; rendering runs outside the HTTP request."""
     if not re.fullmatch(r"[a-f0-9]{32}", run_id):
         raise HTTPException(status_code=400, detail="Invalid production run ID.")
     owner = _production_project_owner(request)
@@ -5845,6 +6271,143 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         raise HTTPException(status_code=404, detail="Production run not found.")
     if run.get("status") != "completed" or not isinstance(run.get("result"), dict):
         raise HTTPException(status_code=409, detail="Production package must pass all builder/checker/reviewer gates first.")
+    if any(stage.get("stage_id") == "package" and stage.get("status") == "completed"
+           for stage in run.get("pipeline_stages", []) if isinstance(stage, dict)):
+        raise HTTPException(status_code=409, detail="This production run already has a completed delivery package. Start a new run for a new media build.")
+    try:
+        payload_data = payload.model_dump()
+    except AttributeError:
+        payload_data = payload.dict()
+    try:
+        job = durable_render_queue.enqueue(
+            owner,
+            MEDIA_PROJECT_PREFIX + run_id,
+            {"run_id": run_id, "media_input": payload_data},
+            max_attempts=2,
+            idempotency_key="production-media:" + run_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    return {
+        "run_id": run_id,
+        "queue_id": job["id"],
+        "queue_status": job["status"],
+        "status_url": f"/api/production/media-jobs/{job['id']}",
+        "cancel_url": f"/api/production/media-jobs/{job['id']}/cancel",
+        "detail": "Media job durably queued. The local worker will execute it after Owner approval and revalidate all evidence gates.",
+        "published": False,
+    }
+
+
+@app.get("/api/production/media-jobs/{job_id}")
+def production_media_job_status(job_id: str, request: Request):
+    owner = _production_project_owner(request)
+    job = durable_render_queue.get_item(owner, job_id)
+    if not job or not str(job.get("project_id", "")).startswith(MEDIA_PROJECT_PREFIX):
+        raise HTTPException(status_code=404, detail="Production media job not found.")
+    return {
+        "queue_id": job["id"],
+        "run_id": (job.get("payload") or {}).get("run_id"),
+        "status": job["status"],
+        "attempts": job["attempts"],
+        "max_attempts": job["max_attempts"],
+        "last_error": job.get("last_error"),
+        "progress": job.get("progress") or {},
+        "progress_history": (job.get("progress") or {}).get("history", []),
+        "result": job.get("result"),
+        "created_at": job["created_at"],
+        "updated_at": job["updated_at"],
+    }
+
+
+@app.get("/api/production/media-jobs")
+def list_production_media_jobs(request: Request, limit: int = 50):
+    """Owner-scoped queue feed for the mobile production dashboard."""
+    owner = _production_project_owner(request)
+    try:
+        jobs = durable_render_queue.list_items(
+            owner, project_id_prefix=MEDIA_PROJECT_PREFIX, limit=max(1, min(int(limit), 100))
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {
+        "worker": production_media_worker.status(),
+        "jobs": [
+            {
+                "queue_id": job["id"],
+                "run_id": (job.get("payload") or {}).get("run_id"),
+                "status": job["status"],
+                "attempts": job["attempts"],
+                "max_attempts": job["max_attempts"],
+                "last_error": job.get("last_error"),
+                "progress": job.get("progress") or {},
+                "progress_history": (job.get("progress") or {}).get("history", []),
+                "current_phase": (job.get("progress") or {}).get("phase"),
+                "current_detail": (job.get("progress") or {}).get("detail"),
+                "created_at": job["created_at"],
+                "updated_at": job["updated_at"],
+                "cancel_requested": bool(job.get("cancel_requested")),
+            }
+            for job in jobs
+        ],
+    }
+
+
+@app.post("/api/production/media-jobs/{job_id}/cancel")
+def cancel_production_media_job(job_id: str, request: Request):
+    owner = _production_project_owner(request)
+    existing = durable_render_queue.get_item(owner, job_id)
+    if not existing or not str(existing.get("project_id", "")).startswith(MEDIA_PROJECT_PREFIX):
+        raise HTTPException(status_code=404, detail="Production media job not found.")
+    job = durable_render_queue.request_cancel(owner, job_id)
+    if not job:
+        raise HTTPException(status_code=409, detail="Production media job changed before cancellation could be recorded.")
+    return {"queue_id": job_id, "status": job["status"],
+            "cancel_requested": bool(job.get("cancel_requested")),
+            "detail": "Cancellation recorded; an active local render will unwind before its lease is released."}
+
+
+def _produce_approved_run_media(
+    run_id: str,
+    owner: str,
+    payload: ProductionMediaInput,
+    progress_state: dict | None = None,
+    progress_callback=None,
+):
+    """Execute a queued local media job after revalidating Owner/evidence gates."""
+    progress_state = progress_state if isinstance(progress_state, dict) else {}
+
+    last_render_percent = {"value": -1}
+
+    def report_render_progress(percent: int) -> None:
+        percent = max(0, min(100, int(percent)))
+        if percent > last_render_percent["value"]:
+            last_render_percent["value"] = percent
+            report_progress(
+                "render", f"FFmpeg render {percent}% complete.", render_percent=percent,
+            )
+
+    def report_progress(phase: str, detail: str, **extra) -> None:
+        if progress_callback:
+            progress_callback({
+                "phase": phase,
+                "detail": detail[:400],
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+                **extra,
+            })
+
+    run = get_production_run(run_id, owner)
+    if not run:
+        raise HTTPException(status_code=404, detail="Production run not found.")
+    if run.get("status") != "completed" or not isinstance(run.get("result"), dict):
+        raise HTTPException(status_code=409, detail="Production package must pass all builder/checker/reviewer gates first.")
+    stage_statuses = {
+        stage.get("stage_id"): stage.get("status")
+        for stage in run.get("pipeline_stages", [])
+        if isinstance(stage, dict)
+    }
+    if stage_statuses.get("package") == "completed":
+        raise HTTPException(status_code=409, detail="This production run already has a completed delivery package. Start a new run for a new media build.")
     # The AI Owner Agent recommendation cannot approve the human Owner gate.
     research_record = None
     if run.get("format_id") in DOCUMENTARY_FORMAT_IDS:
@@ -5869,6 +6432,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         raise HTTPException(status_code=409, detail=str(exc)) from None
     use_procedural_2d = uses_procedural_2d(run["format_id"])
     deliverables = run["result"].get("deliverables") or {}
+    character_bible = _character_continuity_text(deliverables)
     scene_prompts = [item.strip() for item in payload.scene_prompts]
     if not scene_prompts:
         scene_prompts = _scene_prompts_from_deliverables(deliverables)
@@ -5882,6 +6446,26 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         raise HTTPException(status_code=400, detail=scene_count_error)
     if any(not item or len(item) > 3000 for item in scene_prompts):
         raise HTTPException(status_code=400, detail="Each scene prompt must contain 1 to 3000 characters.")
+    if payload.camera_direction is not None and len(payload.camera_direction) > 300:
+        raise HTTPException(status_code=400, detail="Global camera direction must not exceed 300 characters.")
+    if payload.camera_directions:
+        if len(payload.camera_directions) != len(scene_prompts):
+            raise HTTPException(status_code=400, detail="Camera directions must be empty or contain exactly one entry per scene.")
+        if any(not isinstance(item, str) or len(item) > 300 for item in payload.camera_directions):
+            raise HTTPException(status_code=400, detail="Each camera direction must be text no longer than 300 characters.")
+    if payload.scene_transitions and (
+        len(payload.scene_transitions) != len(scene_prompts)
+        or any(value not in {"cut", "fade"} for value in payload.scene_transitions)
+    ):
+        raise HTTPException(status_code=400, detail="Scene transitions must contain exactly one cut/fade value per scene.")
+    visual_scene_prompts = _build_continuity_scene_prompts(
+        scene_prompts, character_bible, payload.camera_directions,
+        payload.camera_direction,
+    )
+    visual_prompt_hashes = [
+        hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+        for prompt in visual_scene_prompts
+    ]
     narration = (payload.narration or "").strip()
     if not narration:
         narration = next((value for key, value in deliverables.items()
@@ -5896,52 +6480,436 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
     if payload.fps not in {24, 30, 60} or payload.quality not in {"standard", "high", "maximum"}:
         raise HTTPException(status_code=400, detail="Unsupported FPS or render quality.")
     is_documentary = run.get("format_id") in DOCUMENTARY_FORMAT_IDS
+    motion_duration_error = _required_image_to_video_duration_error(
+        run.get("format_id", ""), payload.seconds_per_scene,
+    )
+    if motion_duration_error:
+        raise HTTPException(status_code=400, detail=motion_duration_error)
     image_health = image_status()
-    image_error = _documentary_image_requirement_error(image_health) if is_documentary else None
+    image_error = (
+        _documentary_image_requirement_error(image_health)
+        if is_documentary else
+        _cinematic_image_requirement_error(image_health)
+        if not use_procedural_2d else None
+    )
     if image_error:
         raise HTTPException(status_code=503, detail=image_error)
-    if not is_documentary and not use_procedural_2d and not image_health.get("local_available"):
-        raise HTTPException(status_code=503, detail="Local ComfyUI image workflow is not ready. Configure a validated free local ComfyUI workflow; paid providers are not enabled by this route.")
+    video_capability = video_status()
+    video_error = (
+        _documentary_video_requirement_error(video_capability)
+        if is_documentary else
+        _cinematic_video_requirement_error(video_capability)
+        if not use_procedural_2d else None
+    )
+    if video_error:
+        raise HTTPException(status_code=503, detail=video_error)
     voice_error = _documentary_voice_requirement_error(run.get("format_id", ""), voice_status())
     if voice_error:
         raise HTTPException(status_code=503, detail=voice_error)
     try:
         transition_owner_media_stage(
-            run_id, "render", "running", owner_username=owner,
+            run_id, "generation", "running", owner_username=owner,
         )
     except (ValueError, PermissionError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
-    created_images, created_image_providers = [], []
+    created_images, created_image_providers, created_image_checkpoints = [], [], []
+    created_video_clips, created_video_providers, created_video_checkpoints = [], [], []
+    reused_scene_images = reused_video_clips = 0
+    cached_scene_images = progress_state.get("scene_images")
+    if not isinstance(cached_scene_images, list):
+        cached_scene_images = []
+    cached_scene_video_clips = progress_state.get("scene_video_clips")
+    if not isinstance(cached_scene_video_clips, list):
+        cached_scene_video_clips = []
     audio_id = music_id = None
     render_output_path = render_manifest_file = delivery_package_file = thumbnail_path = None
     documentary_qa_file = None
+    documentary_qa_report = None
+    scene_continuity_report_file = None
+    scene_continuity_report = None
+    clip_boundary_report_file = None
+    clip_boundary_report = None
+    final_acceptance_report_file = None
+    final_acceptance_report = None
     package_verified = False
+    render_verified = False
+    audio_checkpointed = False
+    music_checkpointed = False
     try:
         if is_documentary or not use_procedural_2d:
-            for scene_number, prompt in enumerate(scene_prompts, start=1):
-                width, height = (int(value) for value in resolution.split("x"))
-                aspect = "portrait" if height > width else ("square" if height == width else "landscape")
-                image_result = generate_image(prompt, "scene", aspect)
-                provider = str(image_result.get("provider", "")).strip()
-                if is_documentary and provider != "ComfyUI (local AI)":
-                    raise RenderFailed(
-                        f"Documentary scene {scene_number} was not generated by local ComfyUI AI; "
-                        "procedural or stock fallback cannot satisfy the AI-image acceptance gate."
+            report_progress("generation", "Scene image generation started.", scene_total=len(scene_prompts), scene_completed=0)
+            reference_conditioning = bool(
+                image_health.get("comfyui_available")
+                and image_health.get("image_consistency_available")
+            )
+            report_progress(
+                "generation",
+                "Character identity conditioning: " + ("reference-image workflow enabled." if reference_conditioning else "shared character-bible prompt only; reference-image workflow not configured."),
+                character_consistency_mode="reference_image" if reference_conditioning else "prompt_anchor_only",
+                camera_direction_mode=(
+                    "owner_defined_per_scene" if payload.camera_directions
+                    else "owner_defined_global" if payload.camera_direction
+                    else "scene_instruction_or_deterministic_sequence"
+                ),
+            )
+            for scene_number, prompt in enumerate(visual_scene_prompts, start=1):
+                character_reference_id = created_images[0] if reference_conditioning and created_images else None
+                image_prompt_hash = hashlib.sha256(
+                    (prompt + "\nreference_image_id=" + str(character_reference_id or "")).encode("utf-8")
+                ).hexdigest()
+                cached = cached_scene_images[scene_number - 1] if scene_number <= len(cached_scene_images) else None
+                cached_id = cached.get("image_id") if isinstance(cached, dict) else None
+                cached_provider = cached.get("provider") if isinstance(cached, dict) else None
+                cached_prompt_hash = cached.get("prompt_sha256") if isinstance(cached, dict) else None
+                cached_reference_id = cached.get("reference_image_id") if isinstance(cached, dict) else None
+                cached_image_sha = cached.get("sha256") if isinstance(cached, dict) else None
+                cached_image_size = cached.get("size_bytes") if isinstance(cached, dict) else None
+                cached_image_path = IMAGE_DIR / f"{cached_id}.jpg" if isinstance(cached_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_id) else None
+                cached_image_valid = False
+                if (cached_image_path is not None and cached_image_path.is_file() and not cached_image_path.is_symlink()
+                        and cached_prompt_hash == image_prompt_hash
+                        and cached_reference_id == character_reference_id
+                        and isinstance(cached_image_sha, str) and re.fullmatch(r"[a-f0-9]{64}", cached_image_sha)
+                        and isinstance(cached_image_size, int) and not isinstance(cached_image_size, bool)
+                        and isinstance(cached_provider, str) and cached_provider.strip()):
+                    try:
+                        cached_image_valid = (
+                            cached_image_path.stat().st_size == cached_image_size
+                            and _sha256_file(cached_image_path) == cached_image_sha
+                        )
+                    except OSError:
+                        cached_image_valid = False
+                if cached_image_valid:
+                    image_id, provider = cached_id, cached_provider.strip()
+                    reused_scene_images += 1
+                else:
+                    width, height = (int(value) for value in resolution.split("x"))
+                    aspect = "portrait" if height > width else ("square" if height == width else "landscape")
+                    image_result = generate_image(
+                        prompt, "scene", aspect, reference_image_id=character_reference_id,
+                        _status=image_health, require_ai=(is_documentary or not use_procedural_2d),
                     )
-                created_images.append(image_result["image_id"])
+                    image_id = image_result["image_id"]
+                    provider = str(image_result.get("provider", "")).strip()
+                    cached_image_path = IMAGE_DIR / f"{image_id}.jpg"
+                    if cached_image_path.is_symlink() or not cached_image_path.is_file():
+                        raise RenderFailed("Image generator did not persist a safe scene image.")
+                    cached_image_sha = _sha256_file(cached_image_path)
+                    cached_image_size = cached_image_path.stat().st_size
+                if cached_image_valid:
+                    cached_image_sha = cached.get("sha256")
+                    cached_image_size = cached.get("size_bytes")
+                if (is_documentary or not use_procedural_2d) and provider != "ComfyUI (local AI)":
+                    raise RenderFailed(
+                        f"Scene {scene_number} was not generated by local ComfyUI AI; "
+                        "procedural or stock fallback cannot satisfy the AI-cinematic image gate."
+                    )
+                created_images.append(image_id)
                 created_image_providers.append(provider)
-        voice_result = generate_voiceover(narration)
-        audio_id = voice_result["audio_id"]
-        music_result = generate_music(
-            "Original instrumental background score; no vocals; cinematic documentary ambience",
-            max(5, min(360, len(scene_prompts) * payload.seconds_per_scene)),
+                created_image_checkpoints.append({
+                    "image_id": image_id, "provider": provider,
+                    "prompt_sha256": image_prompt_hash,
+                    "reference_image_id": character_reference_id,
+                    "sha256": cached_image_sha, "size_bytes": cached_image_size,
+                })
+                report_progress(
+                    "generation", f"Scene {scene_number}/{len(scene_prompts)} image ready.",
+                    scene_total=len(scene_prompts), scene_completed=scene_number,
+                    scene_images_reused=reused_scene_images,
+                    scene_images=list(created_image_checkpoints),
+                )
+        else:
+            report_progress(
+                "generation", "Preparing the selected scene-aware procedural 2D animation.",
+                scene_total=len(scene_prompts), scene_completed=len(scene_prompts),
+            )
+        generation_evidence = (
+            f"Generated {len(created_images)} scene images; providers={json.dumps(created_image_providers, ensure_ascii=False)}; "
+            f"character_consistency={'reference_image_conditioned' if image_health.get('image_consistency_available') else 'prompt_anchor_only'}."
+            if created_images else
+            "Scene prompt set accepted for the selected procedural 2D format; native clip synthesis is performed by the animation renderer."
         )
-        music_id = music_result["music_id"]
+        transition_owner_media_stage(
+            run_id, "generation", "completed", owner_username=owner,
+            evidence=generation_evidence,
+        )
+        report_progress("audio", "Preparing Hindi narration and background music.")
+        transition_owner_media_stage(run_id, "audio", "running", owner_username=owner)
+        cached_audio = progress_state.get("audio_asset")
+        voice_result = None
+        verified_audio = verify_media_asset_checkpoint(
+            AUDIO_DIR, cached_audio, id_field="audio_id",
+            allowed_extensions={".wav", ".mp3"},
+        )
+        if verified_audio is not None:
+            audio_checkpoint, _audio_path = verified_audio
+            voice_result = {
+                "audio_id": audio_checkpoint["audio_id"],
+                "filename": audio_checkpoint["filename"],
+                "provider": audio_checkpoint["provider"],
+            }
+            audio_checkpointed = True
+            report_progress(
+                "audio", "Hindi narration checkpoint hash and size verified; reusing existing voice asset.",
+                asset_type="voice", asset_completed=1, asset_total=1, asset_reused=True,
+                audio_asset=audio_checkpoint,
+            )
+        if voice_result is None:
+            report_progress(
+                "audio", "Generating Hindi narration with the configured local voice engine.",
+                asset_type="voice", asset_completed=0, asset_total=1, asset_reused=False,
+            )
+            voice_result = generate_voiceover(narration)
+            try:
+                audio_checkpoint, _audio_path = create_media_asset_checkpoint(
+                    AUDIO_DIR,
+                    {
+                        **voice_result,
+                        "provider": str(
+                            voice_result.get("provider")
+                            or ("Local TTS" if voice_result.get("local") else "configured voice provider")
+                        ),
+                    },
+                    id_field="audio_id",
+                    allowed_extensions={".wav", ".mp3"},
+                )
+            except ValueError as exc:
+                raise RenderFailed(f"Voice generator returned an unsafe or unverifiable audio asset: {exc}") from exc
+            audio_id = audio_checkpoint["audio_id"]
+            report_progress(
+                "audio", "Hindi narration generated; file hash and size checkpointed.",
+                asset_type="voice", asset_completed=1, asset_total=1, asset_reused=False,
+                audio_asset=audio_checkpoint,
+            )
+            audio_checkpointed = True
+        audio_id = voice_result["audio_id"]
+        cached_music = progress_state.get("music_asset")
+        music_result = None
+        music_matches = []
+        verified_music = verify_media_asset_checkpoint(
+            MUSIC_DIR, cached_music, id_field="music_id",
+            allowed_extensions={".wav", ".mp3"},
+        )
+        if verified_music is not None:
+            music_checkpoint, cached_music_path = verified_music
+            music_id = music_checkpoint["music_id"]
+            music_matches = [cached_music_path]
+            music_result = {
+                "music_id": music_id,
+                "provider": music_checkpoint["provider"],
+            }
+            music_checkpointed = True
+            report_progress(
+                "audio", "Background music checkpoint hash and size verified; reusing existing music asset.",
+                asset_type="music", asset_completed=1, asset_total=1, asset_reused=True,
+                music_asset=music_checkpoint,
+            )
+        if music_result is None:
+            report_progress(
+                "audio", "Generating original instrumental background music.",
+                asset_type="music", asset_completed=0, asset_total=1, asset_reused=False,
+            )
+            music_result = generate_music(
+                "Original instrumental background score; no vocals; cinematic documentary ambience",
+                max(5, min(360, len(scene_prompts) * payload.seconds_per_scene)),
+            )
+            music_id = music_result.get("music_id") if isinstance(music_result, dict) else None
+            music_matches = list(MUSIC_DIR.glob(music_id + ".*")) if isinstance(music_id, str) and re.fullmatch(r"[a-f0-9]{32}", music_id) else []
+            if len(music_matches) != 1:
+                raise RenderFailed("Music generator returned an unsafe, missing or ambiguous music asset.")
+            try:
+                music_checkpoint, music_path = create_media_asset_checkpoint(
+                    MUSIC_DIR,
+                    {
+                        "music_id": music_id,
+                        "filename": music_matches[0].name,
+                        "provider": str(music_result.get("provider") or "local"),
+                    },
+                    id_field="music_id",
+                    allowed_extensions={".wav", ".mp3"},
+                )
+            except ValueError as exc:
+                raise RenderFailed(f"Music generator returned an unsafe or unverifiable asset: {exc}") from exc
+            music_matches = [music_path]
+            report_progress(
+                "audio", "Background music generated; file hash and size checkpointed.",
+                asset_type="music", asset_completed=1, asset_total=1, asset_reused=False,
+                music_asset=music_checkpoint,
+            )
+            music_checkpointed = True
         image_paths = [IMAGE_DIR / f"{image_id}.jpg" for image_id in created_images]
+        if image_paths:
+            from .documentary_qa import audit_scene_image_sequence
+            report_progress(
+                "quality", "Running multi-scene image continuity and duplicate QA.",
+                scene_total=len(image_paths), scene_completed=0,
+            )
+            try:
+                scene_continuity_report = audit_scene_image_sequence(image_paths)
+            except Exception as exc:
+                raise RenderFailed(f"Scene continuity QA failed: {exc}") from exc
+            report_dir = DATA_DIR / "production_manifests"
+            report_dir.mkdir(parents=True, exist_ok=True)
+            scene_continuity_report_file = report_dir / f"{run_id}-scene-continuity.json"
+            if (report_dir.is_symlink()
+                    or not report_dir.resolve().is_relative_to(DATA_DIR.resolve())
+                    or scene_continuity_report_file.is_symlink()):
+                raise RenderFailed("Scene continuity QA report path is unsafe.")
+            temporary_report = report_dir / ("." + run_id + "-scene-continuity-" + secrets.token_hex(6) + ".tmp")
+            try:
+                temporary_report.write_text(
+                    json.dumps(scene_continuity_report, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+                os.replace(temporary_report, scene_continuity_report_file)
+            finally:
+                temporary_report.unlink(missing_ok=True)
+            report_progress(
+                "quality",
+                "Scene continuity QA " + ("passed." if scene_continuity_report.get("passed") else "failed."),
+                scene_total=len(image_paths), scene_completed=len(image_paths),
+                scene_continuity_mode="heuristic_visual_sequence_audit",
+                scene_continuity_warnings=scene_continuity_report.get("warnings", {}),
+            )
+            if scene_continuity_report.get("passed") is not True:
+                raise RenderFailed("Scene continuity QA found exact duplicate scene images.")
         audio_path = AUDIO_DIR / voice_result["filename"]
-        music_matches = list(MUSIC_DIR.glob(music_id + ".*"))
         if (not use_procedural_2d and not all(path.is_file() for path in image_paths)) or not audio_path.is_file() or not music_matches:
             raise RenderFailed("A generated media asset is missing; final render was stopped.")
+        transition_owner_media_stage(
+            run_id, "audio", "completed", owner_username=owner,
+            evidence=f"Verified local narration file and original music file; voice={voice_result.get('provider', 'local')}; music={music_result.get('provider', 'local')}.",
+        )
+        report_progress("editing", "Preparing image-conditioned motion and ordered scene edit timeline.", scene_total=len(scene_prompts), scene_completed=len(scene_prompts))
+        transition_owner_media_stage(run_id, "editing", "running", owner_username=owner)
+        # Generate real image-conditioned motion clips only when a separately
+        # validated local ComfyUI I2V workflow is configured. Never label a still
+        # image/zoom render as an AI-generated video clip.
+        if (created_images and len(created_images) == len(scene_prompts)
+                and 3 <= payload.seconds_per_scene <= 10
+                and video_capability.get("local_image_to_video_available")):
+            report_progress(
+                "editing", "Local image-to-video clip generation started.",
+                video_scene_total=len(scene_prompts), video_scene_completed=0,
+                video_clip_mode="ComfyUI image-to-video",
+                scene_transition_mode="owner_defined_per_scene" if payload.scene_transitions else "default_fade",
+            )
+            clip_resolution = "1080p" if resolution in {"1080x1920", "1920x1080"} else "720p"
+            clip_aspect = "9:16" if resolution in {"720x1280", "1080x1920"} else "16:9"
+            for scene_number, (prompt, image_id) in enumerate(zip(visual_scene_prompts, created_images), start=1):
+                cached_clip = cached_scene_video_clips[scene_number - 1] if scene_number <= len(cached_scene_video_clips) else None
+                cached_video_id = cached_clip.get("video_id") if isinstance(cached_clip, dict) else None
+                cached_video_provider = cached_clip.get("provider") if isinstance(cached_clip, dict) else None
+                cached_video_sha = cached_clip.get("sha256") if isinstance(cached_clip, dict) else None
+                cached_video_size = cached_clip.get("size_bytes") if isinstance(cached_clip, dict) else None
+                clip_prompt_hash = hashlib.sha256(
+                    (prompt + "\nreference_image_id=" + image_id).encode("utf-8")
+                ).hexdigest()
+                cached_video_prompt_hash = cached_clip.get("prompt_sha256") if isinstance(cached_clip, dict) else None
+                cached_video_reference_id = cached_clip.get("reference_image_id") if isinstance(cached_clip, dict) else None
+                clip_path = AI_VIDEO_DIR / f"{cached_video_id}.mp4" if isinstance(cached_video_id, str) and re.fullmatch(r"[a-f0-9]{32}", cached_video_id) else None
+                cached_video_valid = False
+                if (clip_path is not None and clip_path.is_file() and not clip_path.is_symlink()
+                        and clip_path.resolve().is_relative_to(AI_VIDEO_DIR.resolve())
+                        and cached_video_provider == "ComfyUI (local)"
+                        and cached_video_prompt_hash == clip_prompt_hash
+                        and cached_video_reference_id == image_id
+                        and isinstance(cached_video_sha, str) and re.fullmatch(r"[a-f0-9]{64}", cached_video_sha)
+                        and isinstance(cached_video_size, int) and not isinstance(cached_video_size, bool)):
+                    try:
+                        cached_video_valid = (
+                            clip_path.stat().st_size == cached_video_size
+                            and _sha256_file(clip_path) == cached_video_sha
+                        )
+                    except OSError:
+                        cached_video_valid = False
+                if cached_video_valid:
+                    video_id = cached_video_id
+                    video_provider = cached_video_provider
+                    reused_video_clips += 1
+                else:
+                    clip_result = None
+                    last_clip_error = None
+                    for clip_attempt in range(1, 3):
+                        report_progress(
+                            "editing",
+                            f"Scene {scene_number}/{len(scene_prompts)} AI clip attempt {clip_attempt}/2.",
+                            video_scene_total=len(scene_prompts),
+                            video_scene_completed=scene_number - 1,
+                            video_clip_attempt=clip_attempt,
+                            video_clip_retries=clip_attempt - 1,
+                        )
+                        try:
+                            clip_result = generate_video(
+                                prompt, aspect_ratio=clip_aspect, resolution=clip_resolution,
+                                style="documentary" if is_documentary else "cinematic",
+                                reference_image_id=image_id,
+                                duration_seconds=payload.seconds_per_scene,
+                                _status=video_capability, require_local=True,
+                            )
+                            last_clip_error = None
+                            break
+                        except Exception as exc:
+                            last_clip_error = exc
+                            report_progress(
+                                "editing",
+                                f"Scene {scene_number} AI clip attempt {clip_attempt}/2 failed: {str(exc)[:220]}",
+                                video_scene_total=len(scene_prompts),
+                                video_scene_completed=scene_number - 1,
+                                video_clip_attempt=clip_attempt,
+                                video_clip_retrying=clip_attempt < 2,
+                            )
+                    if last_clip_error is not None or not isinstance(clip_result, dict):
+                        raise RenderFailed(
+                            f"Scene {scene_number} AI image-to-video failed after 2 attempts: "
+                            + str(last_clip_error or "No valid clip result.")
+                        )
+                    video_id = clip_result.get("video_id")
+                    video_provider = str(clip_result.get("provider") or "").strip()
+                    if (not isinstance(video_id, str) or not re.fullmatch(r"[a-f0-9]{32}", video_id)
+                            or video_provider != "ComfyUI (local)"):
+                        raise RenderFailed("Image-to-video engine returned an invalid or non-local clip.")
+                    clip_path = AI_VIDEO_DIR / f"{video_id}.mp4"
+                    if (clip_path.is_symlink() or not clip_path.is_file()
+                            or not clip_path.resolve().is_relative_to(AI_VIDEO_DIR.resolve())):
+                        raise RenderFailed("Image-to-video engine did not persist a safe MP4 clip.")
+                    cached_video_sha = _sha256_file(clip_path)
+                    cached_video_size = clip_path.stat().st_size
+                created_video_clips.append(video_id)
+                created_video_providers.append(video_provider)
+                created_video_checkpoints.append({
+                    "video_id": video_id, "provider": video_provider,
+                    "prompt_sha256": clip_prompt_hash,
+                    "reference_image_id": image_id,
+                    "sha256": cached_video_sha, "size_bytes": cached_video_size,
+                })
+                report_progress(
+                    "editing", f"Scene {scene_number}/{len(scene_prompts)} AI motion clip ready.",
+                    video_scene_total=len(scene_prompts), video_scene_completed=scene_number,
+                    video_clips_reused=reused_video_clips,
+                    scene_video_clips=list(created_video_checkpoints),
+                )
+        elif created_images:
+            reason = (video_capability.get("local_image_to_video_diagnostics") or {}).get("reason")
+            if not 3 <= payload.seconds_per_scene <= 10:
+                reason = "Per-scene duration must be 3–10 seconds for the current AI video generator."
+            report_progress(
+                "editing",
+                "AI image-to-video unavailable; retaining still-image storyboard mode. " + str(reason or "Configure a local ComfyUI I2V workflow."),
+                video_scene_total=len(scene_prompts), video_scene_completed=0,
+                video_clip_mode="unavailable; still-image mode only",
+            )
+        transition_owner_media_stage(
+            run_id, "editing", "completed", owner_username=owner,
+            evidence=(
+                f"Prepared ordered {len(scene_prompts)}-scene edit timeline; {payload.seconds_per_scene}s per scene; "
+                f"image-conditioned AI motion clips={len(created_video_clips)}; "
+                f"motion providers={json.dumps(created_video_providers, ensure_ascii=False)}; "
+                "final mux follows in render stage."
+            ),
+        )
+        report_progress("localization", "Preparing Hindi subtitle cues.")
+        transition_owner_media_stage(run_id, "localization", "running", owner_username=owner)
         if payload.subtitles and len(payload.subtitles) != len(scene_prompts):
             raise HTTPException(status_code=400, detail="Custom subtitle lines ki sankhya scene prompts ke barabar honi chahiye.")
         caption_lines = (
@@ -5950,99 +6918,413 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             else _subtitle_lines_from_narration(narration, len(scene_prompts))
         )
         subtitle_lines = caption_lines if payload.burn_subtitles else []
-        animation_report = None
-        if use_procedural_2d:
-            from .documentary_animation import render_documentary_animation_clips
-            with tempfile.TemporaryDirectory(prefix="sintu-approved-documentary-2d-") as animation_temp:
-                animation_clips, animation_report = render_documentary_animation_clips(
-                    scene_prompts, payload.seconds_per_scene, Path(animation_temp),
-                    resolution=resolution, fps=payload.fps,
-                    scene_images=image_paths,
-                    scene_image_providers=created_image_providers,
-                )
+        transition_owner_media_stage(
+            run_id, "localization", "completed", owner_username=owner,
+            evidence=f"Prepared {len(caption_lines)} scene-aligned Hindi caption cues; burned_in={bool(subtitle_lines)}.",
+        )
+        report_progress("branding", "Applying SINTU watermark and branding policy.")
+        transition_owner_media_stage(run_id, "branding", "running", owner_username=owner)
+        transition_owner_media_stage(
+            run_id, "branding", "completed", owner_username=owner,
+            evidence="SINTU AI YOUTUBE STUDIO watermark and clean-frame branding policy configured for the final renderer; final file verification occurs in render QA.",
+        )
+        report_progress("render", "Final video render and quality verification started.")
+        transition_owner_media_stage(run_id, "render", "running", owner_username=owner)
+        # A prior attempt may have completed and verified the MP4 but failed while
+        # building its ZIP. Re-open every provenance file and verify hashes before
+        # deciding to reuse it; never trust queue JSON alone.
+        cached_render = progress_state.get("verified_render")
+        cached_render_valid = False
+        if isinstance(cached_render, dict):
+            try:
+                cached_manifest_rel = cached_render.get("manifest_path")
+                if (not isinstance(cached_manifest_rel, str)
+                        or cached_manifest_rel != f"production_manifests/{run_id}-{Path(str(cached_render.get('filename') or '')).stem}.json"
+                        or Path(cached_manifest_rel).is_absolute()
+                        or ".." in Path(cached_manifest_rel).parts):
+                    raise ValueError("Invalid cached provenance manifest reference.")
+                manifest_path = DATA_DIR / cached_manifest_rel
+                if manifest_path.is_symlink() or not manifest_path.is_file() or not manifest_path.resolve().is_relative_to(DATA_DIR.resolve()):
+                    raise ValueError("Cached provenance manifest is unavailable.")
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if (manifest.get("run_id") != run_id or manifest.get("format_id") != run.get("format_id")
+                        or manifest.get("quality_check", {}).get("verified") is not True):
+                    raise ValueError("Cached render manifest does not match this approved run.")
+                records = [manifest.get("output")] + list(manifest.get("inputs") or [])
+                for record in records:
+                    relative = record.get("path") if isinstance(record, dict) else None
+                    if not isinstance(relative, str) or Path(relative).is_absolute() or ".." in Path(relative).parts:
+                        raise ValueError("Cached render manifest contains an unsafe path.")
+                    candidate = DATA_DIR / relative
+                    if (candidate.is_symlink() or not candidate.is_file()
+                            or not candidate.resolve().is_relative_to(DATA_DIR.resolve())
+                            or candidate.stat().st_size != record.get("size_bytes")
+                            or _sha256_file(candidate) != record.get("sha256")):
+                        raise ValueError("A cached render or provenance input failed integrity verification.")
+                filename = Path(manifest["output"]["path"]).name
+                if (filename != cached_render.get("filename")
+                        or not re.fullmatch(r"[a-f0-9]{32}\.mp4", filename)
+                        or manifest["output"].get("sha256") != cached_render.get("sha256")
+                        or manifest["output"].get("size_bytes") != cached_render.get("size_bytes")):
+                    raise ValueError("Cached render filename or checkpoint digest does not match its manifest.")
+                render_output_path = DATA_DIR / manifest["output"]["path"]
+                render_manifest_file = manifest_path
+                thumbnail_relative = f"production_thumbnails/{run_id}.jpg"
+                thumbnail_path = DATA_DIR / thumbnail_relative
+                if thumbnail_path.is_symlink() or not thumbnail_path.is_file():
+                    raise ValueError("Cached render thumbnail is missing.")
+                thumbnail_result = {
+                    "path": thumbnail_path, "relative_path": thumbnail_relative,
+                    "width": 1280, "height": 720, "source": "verified MP4 representative frame (local FFmpeg)",
+                }
+                quality_report = manifest["quality_check"]["report"]
+                if not isinstance(quality_report, dict) or quality_report.get("verified") is not True:
+                    raise ValueError("Cached quality report is incomplete.")
+                manifest = dict(manifest)
+                manifest["manifest_path"] = cached_manifest_rel
+                rendered = {
+                    "video_id": Path(filename).stem, "filename": filename,
+                    "url": f"/api/videos/{Path(filename).stem}",
+                    "scenes": len(scene_prompts),
+                    "duration_seconds": len(scene_prompts) * payload.seconds_per_scene,
+                    "resolution": manifest.get("settings", {}).get("resolution", resolution),
+                    "fps": manifest.get("settings", {}).get("fps", payload.fps),
+                    "quality": manifest.get("settings", {}).get("quality", payload.quality),
+                    "video_codec": quality_report.get("video_codec", "H.264 / libx264"),
+                    "pixel_format": quality_report.get("pixel_format"),
+                    "color_range": quality_report.get("color_range"),
+                    "quality_report": quality_report,
+                    "motion_audit": quality_report.get("motion_audit"),
+                    "format": "MP4 / H.264",
+                    "brand_watermark": "SINTU AI YOUTUBE STUDIO",
+                    "note": "Reused after SHA-256 verification of the existing render and provenance inputs.",
+                }
+                animation_report = manifest.get("settings", {}).get("animation_report")
+                documentary_qa_report = quality_report.get("documentary_qa")
+                documentary_qa_file = None
+                cached_render_valid = True
+            except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+                cached_render_valid = False
+                report_progress("render", "Saved render checkpoint failed integrity validation; a fresh render is required.")
+        if not cached_render_valid:
+            animation_report = None
+            media_render_mode = _media_render_mode(
+                len(scene_prompts), len(created_video_clips),
+                procedural_animation=use_procedural_2d,
+            )
+            if media_render_mode == "scene_aware_procedural_2d_animation":
+                from .documentary_animation import render_documentary_animation_clips
+                with tempfile.TemporaryDirectory(prefix="sintu-approved-documentary-2d-") as animation_temp:
+                    animation_clips, animation_report = render_documentary_animation_clips(
+                        visual_scene_prompts, payload.seconds_per_scene, Path(animation_temp),
+                        resolution=resolution, fps=payload.fps,
+                        scene_images=image_paths,
+                        scene_image_providers=created_image_providers,
+                    )
+                    rendered = render_ai_clips(
+                        animation_clips, audio_path=audio_path, music_path=music_matches[0],
+                        music_volume=0.16, subtitles=subtitle_lines, transition="fade",
+                        scene_descriptions=visual_scene_prompts,
+                        sound_effects_enabled=payload.sound_effects_enabled,
+                        sound_effects_volume=payload.sound_effects_volume,
+                        resolution=resolution, fps=payload.fps, quality=payload.quality,
+                        progress_callback=report_render_progress,
+                    )
+                rendered["animation_mode"] = "scene-aware 2D documentary animation"
+                rendered["animation_provider"] = animation_report["engine"]
+                rendered["animation_report"] = animation_report
+            elif media_render_mode == "local_ai_image_to_video":
+                clip_paths = [AI_VIDEO_DIR / f"{video_id}.mp4" for video_id in created_video_clips]
+                if not all(path.is_file() and not path.is_symlink() for path in clip_paths):
+                    raise RenderFailed("One or more checkpointed AI motion clips are missing or unsafe.")
                 rendered = render_ai_clips(
-                    animation_clips, audio_path=audio_path, music_path=music_matches[0],
+                    clip_paths, audio_path=audio_path, music_path=music_matches[0],
                     music_volume=0.16, subtitles=subtitle_lines, transition="fade",
-                    scene_descriptions=scene_prompts,
+                    transitions=payload.scene_transitions or ["fade"] * len(clip_paths),
+                    scene_descriptions=visual_scene_prompts,
                     sound_effects_enabled=payload.sound_effects_enabled,
                     sound_effects_volume=payload.sound_effects_volume,
                     resolution=resolution, fps=payload.fps, quality=payload.quality,
+                    progress_callback=report_render_progress,
                 )
-            rendered["animation_mode"] = "scene-aware 2D documentary animation"
-            rendered["animation_provider"] = animation_report["engine"]
-            rendered["animation_report"] = animation_report
-        else:
-            rendered = render_storyboard(
-                run.get("topic", "SINTU AI Studio Production"), scene_prompts,
-                payload.seconds_per_scene, image_paths=image_paths, audio_path=audio_path,
-                music_path=music_matches[0], music_volume=0.16, subtitles=subtitle_lines,
-                transition="fade", motion="slow-zoom-in", resolution=resolution,
-                sound_effects_enabled=payload.sound_effects_enabled,
-                sound_effects_volume=payload.sound_effects_volume,
-                fps=payload.fps, quality=payload.quality,
-            )
-        render_output_path = OUTPUT_DIR / rendered["filename"]
-        quality_report = rendered.get("quality_report") if isinstance(rendered, dict) else None
-        if not isinstance(quality_report, dict) or quality_report.get("verified") is not True:
-            raise RenderFailed("Renderer did not return a verified quality report; provenance PASS withheld.")
-        documentary_qa_report = None
-        if use_procedural_2d and subtitle_lines:
-            # Independently re-open the final MP4 and inspect actual burned Hindi
-            # glyph pixels; renderer metadata or character counts are not enough.
-            from .documentary_qa import audit_documentary_mp4
-            width, height = (int(value) for value in resolution.split("x"))
+                from .documentary_qa import audit_ai_clip_boundaries
+                try:
+                    clip_boundary_report = audit_ai_clip_boundaries(
+                        clip_paths,
+                        payload.scene_transitions or ["fade"] * len(clip_paths),
+                        expected_fps=payload.fps,
+                    )
+                except Exception as exc:
+                    raise RenderFailed(f"AI clip boundary QA failed: {exc}") from exc
+                if clip_boundary_report.get("passed") is not True:
+                    raise RenderFailed("AI clip boundary QA found invalid frame metadata or scene resolution mismatch.")
+                from .documentary_qa import audit_rendered_transition_boundaries
+                try:
+                    final_boundary_report = audit_rendered_transition_boundaries(
+                        OUTPUT_DIR / rendered["filename"],
+                        [item["duration_seconds"] for item in clip_boundary_report["clips"]],
+                        payload.scene_transitions or ["fade"] * len(clip_paths),
+                        expected_fps=payload.fps,
+                    )
+                except Exception as exc:
+                    raise RenderFailed(f"Final MP4 transition-boundary QA failed: {exc}") from exc
+                if final_boundary_report.get("passed") is not True:
+                    raise RenderFailed("Final MP4 transition-boundary QA did not verify every scene join.")
+                clip_boundary_report["final_render_boundaries"] = final_boundary_report
+                report_dir = DATA_DIR / "production_manifests"
+                report_dir.mkdir(parents=True, exist_ok=True)
+                clip_boundary_report_file = report_dir / f"{run_id}-clip-boundaries.json"
+                if (report_dir.is_symlink()
+                        or not report_dir.resolve().is_relative_to(DATA_DIR.resolve())
+                        or clip_boundary_report_file.is_symlink()):
+                    raise RenderFailed("AI clip boundary QA report path is unsafe.")
+                temporary_report = report_dir / ("." + run_id + "-clip-boundaries-" + secrets.token_hex(6) + ".tmp")
+                try:
+                    temporary_report.write_text(
+                        json.dumps(clip_boundary_report, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                    os.replace(temporary_report, clip_boundary_report_file)
+                finally:
+                    temporary_report.unlink(missing_ok=True)
+                report_progress(
+                    "quality", "AI clip opening/closing frames and final MP4 scene-join frames decoded; timeline alignment verified.",
+                    scene_continuity_mode="decoded_clip_boundary_audit",
+                    scene_continuity_warnings={"boundaries": len(final_boundary_report.get("scene_boundaries", []))},
+                    clip_boundary_count=len(final_boundary_report.get("scene_boundaries", [])),
+                    clip_boundary_passed=bool(clip_boundary_report.get("passed")),
+                    clip_boundary_smoothness="not_measured",
+                )
+                rendered["clip_boundary_qa"] = clip_boundary_report
+                rendered["animation_mode"] = "AI image-to-video scene clips"
+                rendered["animation_provider"] = "ComfyUI (local)"
+                rendered["scene_video_clips"] = [
+                    {"video_id": video_id, "provider": provider}
+                    for video_id, provider in zip(created_video_clips, created_video_providers)
+                ]
+            else:
+                rendered = render_storyboard(
+                    run.get("topic", "SINTU AI Studio Production"), visual_scene_prompts,
+                    payload.seconds_per_scene, image_paths=image_paths, audio_path=audio_path,
+                    music_path=music_matches[0], music_volume=0.16, subtitles=subtitle_lines,
+                    transition="fade", motion="slow-zoom-in", resolution=resolution,
+                    sound_effects_enabled=payload.sound_effects_enabled,
+                    sound_effects_volume=payload.sound_effects_volume,
+                    fps=payload.fps, quality=payload.quality,
+                    progress_callback=report_render_progress,
+                )
+                rendered["animation_mode"] = "still-image storyboard with camera motion; no AI video clips"
+                rendered["animation_provider"] = "FFmpeg camera motion";
+
+            render_output_path = OUTPUT_DIR / rendered["filename"]
+            quality_report = rendered.get("quality_report") if isinstance(rendered, dict) else None
+            if not isinstance(quality_report, dict) or quality_report.get("verified") is not True:
+                raise RenderFailed("Renderer did not return a verified quality report; provenance PASS withheld.")
+            if scene_continuity_report is not None:
+                rendered["scene_continuity_qa"] = scene_continuity_report
+                quality_report["scene_continuity_qa"] = scene_continuity_report
+            if clip_boundary_report is not None:
+                rendered["clip_boundary_qa"] = clip_boundary_report
+                quality_report["clip_boundary_qa"] = clip_boundary_report
+            from .documentary_qa import audit_final_av_synchronization, audit_subtitle_timeline
             try:
-                documentary_qa_report = audit_documentary_mp4(
-                    render_output_path,
-                    subtitle_lines,
-                    [payload.seconds_per_scene] * len(scene_prompts),
-                    width,
-                    height,
+                av_sync_report = audit_final_av_synchronization(render_output_path)
+            except Exception as exc:
+                raise RenderFailed(f"Final MP4 audio-video synchronization QA failed: {exc}") from exc
+            if av_sync_report.get("passed") is not True:
+                raise RenderFailed("Final MP4 audio/video stream timing is outside the accepted synchronization limits.")
+            subtitle_timeline_report = None
+            if subtitle_lines:
+                subtitle_durations = (
+                    [float(item["duration_seconds"]) for item in clip_boundary_report["clips"]]
+                    if clip_boundary_report is not None
+                    else [float(payload.seconds_per_scene)] * len(scene_prompts)
+                )
+                try:
+                    subtitle_timeline_report = audit_subtitle_timeline(
+                        subtitle_lines, subtitle_durations,
+                    )
+                except Exception as exc:
+                    raise RenderFailed(f"Hindi subtitle timeline QA failed: {exc}") from exc
+                if subtitle_timeline_report.get("passed") is not True:
+                    raise RenderFailed("Hindi subtitle cue timing did not match the scene timeline.")
+            final_acceptance_report = {
+                "schema_version": 1,
+                "run_id": run_id,
+                "verified": True,
+                "verified_checks": ["audio_video_stream_sync", "full_audio_decode", "subtitle_scene_timing"],
+                "not_measured": ["phoneme_level_lip_sync", "final_mp4_subtitle_ocr_visibility", "cinematic_smoothness"],
+                "audio_video_sync": av_sync_report,
+                "subtitle_timeline": subtitle_timeline_report,
+                "subtitle_burn_requested": bool(subtitle_lines),
+                "subtitle_visual_pixel_qa": (
+                    documentary_qa_report.get("subtitle_pixel_audit")
+                    if isinstance(documentary_qa_report, dict) else None
+                ),
+                "scene_continuity_qa": scene_continuity_report,
+                "clip_boundary_qa": clip_boundary_report,
+                "limitations": [
+                    "A/V stream timestamps and durations do not prove phoneme-level lip sync.",
+                    "Subtitle timeline reconstruction does not prove OCR visibility in the final MP4.",
+                    "Cinematic smoothness and semantic character identity require separate visual/human review.",
+                ],
+            }
+            report_dir = DATA_DIR / "production_manifests"
+            report_dir.mkdir(parents=True, exist_ok=True)
+            final_acceptance_report_file = report_dir / f"{run_id}-final-acceptance.json"
+            if (report_dir.is_symlink()
+                    or not report_dir.resolve().is_relative_to(DATA_DIR.resolve())
+                    or final_acceptance_report_file.is_symlink()):
+                raise RenderFailed("Final acceptance report path is unsafe.")
+            temporary_acceptance = report_dir / ("." + run_id + "-acceptance-" + secrets.token_hex(6) + ".tmp")
+            try:
+                temporary_acceptance.write_text(
+                    json.dumps(final_acceptance_report, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+                os.replace(temporary_acceptance, final_acceptance_report_file)
+            finally:
+                temporary_acceptance.unlink(missing_ok=True)
+            rendered["final_acceptance_qa"] = final_acceptance_report
+            quality_report["final_acceptance_qa"] = final_acceptance_report
+            report_progress(
+                "quality", "Final MP4 A/V synchronization and subtitle scene-timing evidence verified.",
+                av_sync_passed=True,
+                av_start_offset_seconds=av_sync_report["absolute_start_offset_seconds"],
+                av_duration_delta_seconds=av_sync_report["absolute_stream_duration_delta_seconds"],
+                subtitle_cue_count=(subtitle_timeline_report or {}).get("cue_count", 0),
+                subtitle_hindi_ratio=(subtitle_timeline_report or {}).get("total_devanagari_letter_ratio"),
+            )
+            if use_procedural_2d and subtitle_lines:
+                # Independently re-open the final MP4 and inspect actual burned Hindi
+                # glyph pixels; renderer metadata or character counts are not enough.
+                from .documentary_qa import audit_documentary_mp4
+                width, height = (int(value) for value in resolution.split("x"))
+                try:
+                    documentary_qa_report = audit_documentary_mp4(
+                        render_output_path,
+                        subtitle_lines,
+                        [payload.seconds_per_scene] * len(scene_prompts),
+                        width,
+                        height,
+                    )
+                except Exception as exc:
+                    raise RenderFailed(f"Independent documentary MP4/subtitle QA failed: {exc}") from exc
+                if documentary_qa_report.get("passed") is not True:
+                    raise RenderFailed("Independent documentary MP4/subtitle pixel QA did not pass.")
+                documentary_qa_file = Path(documentary_qa_report["report_path"])
+                rendered["documentary_qa"] = documentary_qa_report
+                quality_report["documentary_qa"] = documentary_qa_report
+            if isinstance(final_acceptance_report, dict) and documentary_qa_report:
+                final_acceptance_report["subtitle_visual_pixel_qa"] = documentary_qa_report.get("subtitle_pixel_audit")
+                final_acceptance_report["documentary_mp4_qa"] = {
+                    "passed": documentary_qa_report.get("passed"),
+                    "audio_quality": documentary_qa_report.get("audio_quality"),
+                    "visual_scene_audit": documentary_qa_report.get("visual_scene_audit"),
+                }
+                temporary_acceptance = final_acceptance_report_file.with_name(
+                    "." + final_acceptance_report_file.stem + "-" + secrets.token_hex(6) + ".tmp"
+                )
+                try:
+                    temporary_acceptance.write_text(
+                        json.dumps(final_acceptance_report, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                    os.replace(temporary_acceptance, final_acceptance_report_file)
+                finally:
+                    temporary_acceptance.unlink(missing_ok=True)
+                rendered["final_acceptance_qa"] = final_acceptance_report
+                quality_report["final_acceptance_qa"] = final_acceptance_report
+            thumbnail_result = create_video_frame_thumbnail(render_output_path, run_id)
+            thumbnail_path = thumbnail_result["path"]
+            generation_disclosure = _media_generation_disclosure(
+                created_image_providers, created_video_providers, len(scene_prompts),
+                procedural_animation=bool(animation_report),
+            )
+            try:
+                manifest = write_render_manifest(
+                    data_dir=DATA_DIR,
+                    run_id=run_id,
+                    format_id=run["format_id"],
+                    topic=run.get("topic", ""),
+                    output_path=render_output_path,
+                    asset_paths=[*image_paths, *([AI_VIDEO_DIR / f"{video_id}.mp4" for video_id in created_video_clips]), audio_path, music_matches[0], thumbnail_path,
+                                 *([Path(documentary_qa_report["report_path"])] if documentary_qa_report else []),
+                                 *([scene_continuity_report_file] if scene_continuity_report_file else []),
+                                 *([clip_boundary_report_file] if clip_boundary_report_file else []),
+                                 *([final_acceptance_report_file] if final_acceptance_report_file else [])],
+                    settings={
+                        "resolution": resolution,
+                        "fps": payload.fps,
+                        "quality": payload.quality,
+                        "seconds_per_scene": payload.seconds_per_scene,
+                        "scene_count": len(scene_prompts),
+                        "subtitles_burned_in": bool(subtitle_lines),
+                        "animation_report": animation_report if use_procedural_2d else None,
+                        "scene_video_clip_ids": list(created_video_clips),
+                        "scene_video_providers": list(created_video_providers),
+                        "scene_transitions_requested": payload.scene_transitions or (["fade"] * len(created_video_clips)),
+                        "scene_transitions_applied": bool(created_video_clips),
+                        "scene_transitions_note": (
+                            "Applied by AI clip renderer." if created_video_clips
+                            else "Not applied in still-image storyboard mode; per-scene transitions require AI video clips."
+                        ),
+                        "scene_continuity_qa": scene_continuity_report,
+                        "clip_boundary_qa": clip_boundary_report,
+                        "final_acceptance_qa": final_acceptance_report,
+                        "ai_video_clip_mode": "image-to-video" if created_video_clips else "unavailable_or_not_selected",
+                        "generation_disclosure": generation_disclosure,
+                        "character_consistency_mode": (
+                            "reference_image_conditioned" if image_health.get("image_consistency_available")
+                            else "shared_character_bible_prompt_only"
+                        ),
+                        "character_bible_sha256": hashlib.sha256(character_bible.encode("utf-8")).hexdigest() if character_bible else None,
+                        "visual_prompt_sha256": list(visual_prompt_hashes),
+                        "camera_direction_mode": (
+                            "owner_defined_per_scene" if payload.camera_directions
+                            else "owner_defined_global" if payload.camera_direction
+                            else "explicit_scene_instruction_or_deterministic_cinematic_sequence"
+                        ),
+                        "research_evidence_sha256": research_record["sha256"] if research_record else None,
+                        "research_evidence_status": "STRUCTURAL_TRACEABILITY_VALIDATED_NOT_FACT_VERIFIED" if research_record else None,
+                    },
+                    engines={
+                        "image": created_image_providers[0] if created_image_providers else "SINTU Scene-aware 2D Animation",
+                        "image_providers_by_scene": list(created_image_providers),
+                        "animation": animation_report["engine"] if animation_report else (
+                            "ComfyUI (local image-to-video)" if created_video_clips else "FFmpeg still-image camera motion"
+                        ),
+                        "video_clip_providers": list(created_video_providers),
+                        "voice": str(voice_result.get("provider") or "local"),
+                        "music": str(music_result.get("provider") or "local"),
+                        "renderer": "FFmpeg",
+                        "thumbnail": "FFmpeg verified MP4 representative frame",
+                    },
+                    quality_report=quality_report,
                 )
             except Exception as exc:
-                raise RenderFailed(f"Independent documentary MP4/subtitle QA failed: {exc}") from exc
-            if documentary_qa_report.get("passed") is not True:
-                raise RenderFailed("Independent documentary MP4/subtitle pixel QA did not pass.")
-            documentary_qa_file = Path(documentary_qa_report["report_path"])
-            rendered["documentary_qa"] = documentary_qa_report
-            quality_report["documentary_qa"] = documentary_qa_report
-        thumbnail_result = create_video_frame_thumbnail(render_output_path, run_id)
-        thumbnail_path = thumbnail_result["path"]
-        try:
-            manifest = write_render_manifest(
-                data_dir=DATA_DIR,
-                run_id=run_id,
-                format_id=run["format_id"],
-                topic=run.get("topic", ""),
-                output_path=render_output_path,
-                asset_paths=[*image_paths, audio_path, music_matches[0], thumbnail_path,
-                             *([Path(documentary_qa_report["report_path"])] if documentary_qa_report else [])],
-                settings={
-                    "resolution": resolution,
-                    "fps": payload.fps,
-                    "quality": payload.quality,
-                    "seconds_per_scene": payload.seconds_per_scene,
-                    "scene_count": len(scene_prompts),
-                    "subtitles_burned_in": bool(subtitle_lines),
-                    "animation_report": animation_report if use_procedural_2d else None,
-                    "research_evidence_sha256": research_record["sha256"] if research_record else None,
-                    "research_evidence_status": "STRUCTURAL_TRACEABILITY_VALIDATED_NOT_FACT_VERIFIED" if research_record else None,
-                },
-                engines={
-                    "image": created_image_providers[0] if created_image_providers else "SINTU Scene-aware 2D Animation",
-                    "image_providers_by_scene": list(created_image_providers),
-                    "animation": animation_report["engine"] if animation_report else None,
-                    "voice": str(voice_result.get("provider") or "local"),
-                    "music": str(music_result.get("provider") or "local"),
-                    "renderer": "FFmpeg",
-                    "thumbnail": "FFmpeg verified MP4 representative frame",
-                },
-                quality_report=quality_report,
+                (OUTPUT_DIR / rendered["filename"]).unlink(missing_ok=True)
+                raise RenderFailed("Could not persist the render provenance manifest; the MP4 result is withheld.") from exc
+            render_manifest_file = DATA_DIR / manifest["manifest_path"]
+
+        else:
+            report_progress(
+                "render", "Reusing SHA-256-verified MP4; skipping image/voice/music regeneration and FFmpeg render.",
+                render_reused=True,
             )
-        except Exception as exc:
-            (OUTPUT_DIR / rendered["filename"]).unlink(missing_ok=True)
-            raise RenderFailed("Could not persist the render provenance manifest; the MP4 result is withheld.") from exc
-        render_manifest_file = DATA_DIR / manifest["manifest_path"]
+            render_verified = True
+        # Once the MP4 and its provenance manifest are verified, a later ZIP/package
+        # failure must not delete this expensive, independently verified render.
+        render_verified = True
+        report_progress(
+            "render", "MP4 and provenance verified; preserving render checkpoint.",
+            verified_render={
+                "filename": rendered["filename"],
+                "manifest_path": manifest["manifest_path"],
+                "sha256": manifest["output"]["sha256"],
+                "size_bytes": manifest["output"]["size_bytes"],
+            },
+        )
         delivery_package = create_delivery_package(
             data_dir=DATA_DIR,
             run_id=run_id,
@@ -6107,6 +7389,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             run_id, "render", "completed", owner_username=owner,
             evidence=f"Verified MP4 {rendered.get('video_id', '')}; provenance manifest {manifest['manifest_path']}; quality report PASS.",
         )
+        report_progress("package", "Building verified delivery ZIP.")
         transition_owner_media_stage(
             run_id, "package", "running", owner_username=owner,
         )
@@ -6130,9 +7413,9 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
             } if research_record else None),
             "detail": "Local MP4 and SHA-256-verified production delivery ZIP generated. YouTube publishing still requires separate human approval.",
         }
-    except (ImageUnavailable, VoiceUnavailable, MusicUnavailable, RendererUnavailable, RuntimeError) as exc:
+    except (ImageUnavailable, VoiceUnavailable, MusicUnavailable, VideoUnavailable, RendererUnavailable, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
-    except (ImageGenerationFailed, VoiceGenerationFailed, MusicGenerationFailed, RenderFailed) as exc:
+    except (ImageGenerationFailed, VoiceGenerationFailed, MusicGenerationFailed, VideoGenerationFailed, RenderFailed) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     except OSError:
         raise HTTPException(status_code=503, detail="Local production delivery storage is unavailable; render/package checkpoint was paused.") from None
@@ -6142,7 +7425,7 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
         # Failed attempts must not leave a collection of orphaned partial assets.
         import sys
         if sys.exc_info()[0] is not None:
-            for stage_id in ("package", "render"):
+            for stage_id in ("package", "render", "branding", "editing", "localization", "audio", "generation"):
                 try:
                     current_run = get_production_run(run_id, owner)
                     current_stage = next(
@@ -6158,22 +7441,47 @@ def produce_approved_run_media(run_id: str, payload: ProductionMediaInput, reque
                 except Exception:
                     pass
             if not package_verified:
-                for artifact in (render_output_path, render_manifest_file, delivery_package_file, thumbnail_path, documentary_qa_file):
+                # Keep verified MP4/provenance/thumbnail/QA outputs after package-stage
+                # failure. Only unverified partial render artifacts are disposable.
+                disposable = (
+                    (delivery_package_file,)
+                    if render_verified else
+                    (render_output_path, render_manifest_file, delivery_package_file, thumbnail_path, documentary_qa_file)
+                )
+                for artifact in disposable:
                     try:
                         if (artifact is not None and not artifact.is_symlink() and artifact.is_file()
                                 and artifact.resolve().is_relative_to(DATA_DIR.resolve())):
                             artifact.unlink()
                     except OSError:
                         pass
-                for image_id in created_images:
-                    (IMAGE_DIR / f"{image_id}.jpg").unlink(missing_ok=True)
-                if audio_id:
+                # Keep checkpointed scene images so a durable retry can reuse them.
+                if not progress_callback or not created_images:
+                    for image_id in created_images:
+                        (IMAGE_DIR / f"{image_id}.jpg").unlink(missing_ok=True)
+                if audio_id and not audio_checkpointed:
                     for suffix in (".wav", ".mp3"):
                         (AUDIO_DIR / f"{audio_id}{suffix}").unlink(missing_ok=True)
-                if music_id:
+                if music_id and not music_checkpointed:
                     for path in MUSIC_DIR.glob(music_id + ".*"):
                         if not path.is_symlink():
                             path.unlink(missing_ok=True)
+
+
+def _execute_queued_production_media(
+    run_id: str, owner: str, media_input: dict,
+    progress_state: dict | None = None, progress_callback=None,
+    queue_job_id: str | None = None,
+) -> dict:
+    """Typed adapter used only by the durable local media worker."""
+    payload = ProductionMediaInput(**media_input)
+    if not queue_job_id:
+        raise RuntimeError("Durable queue job ID is required for render process fencing.")
+    with render_process.render_job(queue_job_id):
+        return _produce_approved_run_media(
+            run_id, owner, payload, progress_state=progress_state,
+            progress_callback=progress_callback,
+        )
 
 
 @app.get("/api/production/runs/{run_id}/package")

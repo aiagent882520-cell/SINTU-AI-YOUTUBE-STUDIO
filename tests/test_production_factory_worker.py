@@ -39,3 +39,20 @@ def test_supervisor_stop_is_safe_when_never_started():
     assert worker.start() is True
     worker.stop()
     worker.stop()
+
+
+
+def test_supervisor_status_reports_liveness_without_lock_recursion():
+    worker = ProductionRunSupervisor(
+        poll_interval=0.25,
+        queued_reader=lambda limit: [],
+        run_executor=lambda run_id, owner: None,
+    )
+    assert worker.status()["running"] is False
+    assert worker.start() is True
+    try:
+        assert worker.status()["running"] is True
+        assert worker.status()["auto_pickup_status"] == "queued_only"
+    finally:
+        worker.stop()
+    assert worker.status()["running"] is False

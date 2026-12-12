@@ -128,3 +128,53 @@ def test_image_generation_removes_asset_when_provenance_write_fails(tmp_path, mo
     assert list(tmp_path.glob("*.jpg")) == []
     assert list(tmp_path.glob("*.source.json")) == []
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_image_api_forwards_valid_character_reference_id(monkeypatch):
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
+    monkeypatch.setattr(main, "image_status", lambda: {
+        "local_available": True, "enabled_by_admin": False,
+        "provider_configured": False, "comfyui_available": True,
+        "image_consistency_available": True,
+    })
+    captured = {}
+    def fake_generate(prompt, kind, aspect, reference_image_id=None):
+        captured.update(prompt=prompt, kind=kind, aspect=aspect,
+                        reference_image_id=reference_image_id)
+        return {"image_id": "b" * 32, "provider": "ComfyUI (local AI)"}
+    monkeypatch.setattr(main, "generate_image", fake_generate)
+    reference_id = "a" * 32
+    response = TestClient(main.app).post("/api/images", json={
+        "prompt": "same character at a railway station",
+        "kind": "scene", "aspect": "portrait",
+        "reference_image_id": reference_id,
+    })
+    assert response.status_code == 200
+    assert captured == {
+        "prompt": "same character at a railway station",
+        "kind": "scene", "aspect": "portrait",
+        "reference_image_id": reference_id,
+    }
+
+
+def test_image_api_rejects_malformed_character_reference_id(monkeypatch):
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "true")
+    response = TestClient(main.app).post("/api/images", json={
+        "prompt": "character portrait", "reference_image_id": "../outside",
+    })
+    assert response.status_code == 422
+
+
+def test_image_studio_exposes_verified_character_reference_control():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    script = (root / "app" / "static" / "app.js").read_text(encoding="utf-8")
+    assert 'id="imageReferenceId"' in html
+    assert 'id="imageReferenceNotice"' in html
+    assert "SINTU_IMAGE_CONSISTENCY_AVAILABLE" in script
+    assert "reference_image_id: referenceImageId" in script
+    assert "Procedural illustration is a separate fallback, not generative AI;" in script

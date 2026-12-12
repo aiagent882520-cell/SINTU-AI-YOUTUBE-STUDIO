@@ -8,6 +8,7 @@ COMFYUI_PYTHON="${COMFYUI_PYTHON:-python3}"
 COMFYUI_DEVICE="${COMFYUI_DEVICE:-cpu}"
 COMFYUI_LISTEN="${COMFYUI_LISTEN:-127.0.0.1}"
 COMFYUI_PORT="${COMFYUI_PORT:-8188}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ ! -f "$COMFYUI_ROOT/main.py" ]]; then
   echo "BLOCKED: ComfyUI main.py not found at $COMFYUI_ROOT" >&2
@@ -37,6 +38,14 @@ except Exception as exc:
  print("torch=unavailable:" + type(exc).__name__)
 ')"
 echo "$device_info"
+
+# Fail early with the exact import traceback instead of repeatedly launching a
+# ComfyUI process that cannot initialize its Torch/model-management runtime.
+PREFLIGHT="$SCRIPT_DIR/comfyui_termux_preflight.py"
+if [[ -f "$PREFLIGHT" ]]; then
+  echo "Running read-only ComfyUI runtime preflight..."
+  "$COMFYUI_PYTHON" "$PREFLIGHT" --comfyui-root "$COMFYUI_ROOT" --python "$COMFYUI_PYTHON"
+fi
 
 args=()
 if [[ "$COMFYUI_DEVICE" == "cpu" ]]; then

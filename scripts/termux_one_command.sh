@@ -155,72 +155,38 @@ if ! command -v llama-server >/dev/null 2>&1; then
 fi
 
 if command -v llama-server >/dev/null 2>&1; then
-  RAM_KB="$(awk '/MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || echo 0)"
-  FREE_KB="$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)"
-  MODEL_DIR="$HOME/.sintu/models"
-  mkdir -p "$MODEL_DIR"
-  MODEL_URL=""
-  MODEL_NAME=""
-  MIN_MODEL_BYTES=0
-  if [ "${RAM_KB:-0}" -ge 4194304 ] && [ "${FREE_KB:-0}" -ge 3145728 ]; then
-    MODEL_NAME="qwen2.5-3b-instruct-q4_k_m.gguf"
-    MODEL_URL="https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/$MODEL_NAME"
-    MIN_MODEL_BYTES=1700000000
-  elif [ "${RAM_KB:-0}" -ge 2097152 ] && [ "${FREE_KB:-0}" -ge 900000 ]; then
-    MODEL_NAME="qwen2.5-0.5b-instruct-q4_k_m.gguf"
-    MODEL_URL="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/$MODEL_NAME"
-    MIN_MODEL_BYTES=350000000
-  fi
-
-  if [ -n "$MODEL_URL" ]; then
-    MODEL_PATH="$MODEL_DIR/$MODEL_NAME"
-    if [ ! -s "$MODEL_PATH" ] && [ -s "$MODEL_PATH.part" ]; then
-      PART_BYTES="$(wc -c < "$MODEL_PATH.part" | tr -d ' ')"
-      if [ "${PART_BYTES:-0}" -ge "$MIN_MODEL_BYTES" ]; then
-        mv "$MODEL_PATH.part" "$MODEL_PATH"
-      fi
+  # Reuse the canonical installer: it checks live RAM/storage and verifies the
+  # pinned Qwen2.5 GGUF checksum before any model is accepted.
+  if bash scripts/setup_local_ai_termux.sh; then
+    if [ -f "$LOG_DIR/llama-server.pid" ] && kill -0 "$(cat "$LOG_DIR/llama-server.pid")" 2>/dev/null; then
+      say "Existing local llama.cpp server process found"
+    else
+      say "Starting memory-bounded local AI on 127.0.0.1:8080"
+      nohup bash scripts/start_local_ai_termux.sh >>"$LOG_DIR/llama-server.log" 2>&1 </dev/null &
+      echo $! > "$LOG_DIR/llama-server.pid"
     fi
-    if [ ! -s "$MODEL_PATH" ]; then
-      say "Downloading free Qwen GGUF model selected from available RAM and storage"
-      if curl --fail --location --retry 3 --retry-all-errors --continue-at - \
-        --output "$MODEL_PATH.part" "$MODEL_URL"; then
-        MODEL_BYTES="$(wc -c < "$MODEL_PATH.part" | tr -d ' ')"
-        if [ "${MODEL_BYTES:-0}" -ge "$MIN_MODEL_BYTES" ]; then
-          mv "$MODEL_PATH.part" "$MODEL_PATH"
-        else
-          say "Model download was incomplete; keeping partial file for a later resume"
-        fi
+    AI_READY=0
+    for _ in $(seq 1 90); do
+      if curl -fsS http://127.0.0.1:8080/v1/models >/dev/null 2>&1; then AI_READY=1; break; fi
+      if [ -f "$LOG_DIR/llama-server.pid" ] && ! kill -0 "$(cat "$LOG_DIR/llama-server.pid")" 2>/dev/null; then break; fi
+      sleep 2
+    done
+    if [ "$AI_READY" -eq 1 ]; then
+      say "Local AI model endpoint is responding; checking actual inference"
+      if RESPONSE="$(curl --fail --silent --show-error --max-time 120 \
+        -H 'Content-Type: application/json' \
+        -d '{"model":"Qwen2.5-0.5B-Instruct","messages":[{"role":"user","content":"Reply with exactly: SINTU_LOCAL_MODEL_OK"}],"temperature":0,"max_tokens":32}' \
+        http://127.0.0.1:8080/v1/chat/completions 2>>"$LOG_DIR/llama-server.log")" \
+        && .venv/bin/python -c 'import json,sys; r=json.loads(sys.argv[1]); c=r["choices"][0]["message"]["content"]; sys.exit(0 if isinstance(c,str) and c.strip() else 1)' "$RESPONSE"; then
+        say "Local AI real chat-completion smoke test: PASS"
       else
-        say "Model download failed; the app will still install and can use an existing local model"
+        say "Local AI endpoint is up but real inference did not pass; inspect $LOG_DIR/llama-server.log"
       fi
-    fi
-
-    if [ -s "$MODEL_PATH" ]; then
-      MODEL_BYTES="$(wc -c < "$MODEL_PATH" | tr -d ' ')"
-      if [ "${MODEL_BYTES:-0}" -ge "$MIN_MODEL_BYTES" ]; then
-        if [ -f "$LOG_DIR/llama-server.pid" ] && kill -0 "$(cat "$LOG_DIR/llama-server.pid")" 2>/dev/null; then
-          say "Existing local llama.cpp server process found"
-        else
-          say "Starting local llama.cpp model server on 127.0.0.1:8080"
-          nohup llama-server -m "$MODEL_PATH" --host 127.0.0.1 --port 8080 -c 4096 -t 4 \
-            >>"$LOG_DIR/llama-server.log" 2>&1 </dev/null &
-          echo $! > "$LOG_DIR/llama-server.pid"
-        fi
-        AI_READY=0
-        for _ in $(seq 1 60); do
-          if curl -fsS http://127.0.0.1:8080/v1/models >/dev/null 2>&1; then AI_READY=1; break; fi
-          if [ -f "$LOG_DIR/llama-server.pid" ] && ! kill -0 "$(cat "$LOG_DIR/llama-server.pid")" 2>/dev/null; then break; fi
-          sleep 2
-        done
-        if [ "$AI_READY" -eq 1 ]; then
-          say "Free local AI model server is ready"
-        else
-          say "Local AI server did not become ready in time; inspect $LOG_DIR/llama-server.log"
-        fi
-      fi
+    else
+      say "Local AI server did not become ready in time; inspect $LOG_DIR/llama-server.log"
     fi
   else
-    say "Device RAM/storage is below the safe automatic model-download threshold; no large model was downloaded"
+    say "Local AI model setup was blocked or failed; studio installation continues without claiming Local AI ready"
   fi
 else
   say "llama-server is unavailable; local LLM setup is deferred, but the studio installation continues"

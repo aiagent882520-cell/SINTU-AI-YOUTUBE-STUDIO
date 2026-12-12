@@ -23,6 +23,7 @@ from .management_hierarchy import SENIOR_MANAGER_NAMES, management_hierarchy
 from .ai_brain import generate_text, ProviderNotConfigured, ProviderRequestError
 from .documentary_research import DOCUMENTARY_FORMAT_IDS, validate_documentary_evidence_for_production, build_research_prompt_context
 from .research_evidence_store import get_research_evidence
+from .research_discovery import discover_research_sources, ResearchDiscoveryError
 from .production_factory_orchestrator import route_specialist_roles
 
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(Path(__file__).resolve().parent.parent))).expanduser().resolve()
@@ -127,12 +128,12 @@ def init_runtime_db() -> None:
         ).fetchall()
         for legacy in legacy_runs:
             for sequence, (stage_id, _name, department, _capabilities, approval) in enumerate(_STAGE_DEFINITIONS, 1):
-                if legacy["status"] == "completed" and sequence < 16:
-                    stage_status = "skipped"
-                    issues = ["Legacy run predates stage-level tracking; no per-stage evidence is available."]
-                elif legacy["status"] == "completed" and sequence == 16:
+                if legacy["status"] == "completed" and stage_id == "owner_review":
                     stage_status = "awaiting_owner"
                     issues = ["Legacy run requires explicit Owner approval before local media generation."]
+                elif legacy["status"] == "completed" and sequence < 16:
+                    stage_status = "skipped"
+                    issues = ["Legacy run predates stage-level tracking; no per-stage evidence is available."]
                 else:
                     stage_status = "pending"
                     issues = []
@@ -503,6 +504,88 @@ def list_youtube_analytics_snapshots(run_id: str, owner_username: str) -> list[d
     return snapshots
 
 
+
+def complete_owner_evidence_stage(
+    run_id: str,
+    owner_username: str,
+    stage_id: str,
+    evidence: str,
+) -> dict[str, Any] | None:
+    """Complete a post-render publishing/analytics/learning checkpoint from verified Owner-scoped evidence."""
+    allowed = {"publishing", "analytics_earnings", "learning"}
+    if stage_id not in allowed:
+        raise ValueError("Only publishing, analytics_earnings or learning evidence checkpoints are supported.")
+    if not owner_username or len(owner_username) > 120:
+        raise ValueError("Owner username is invalid.")
+    if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 12000:
+        raise ValueError("A bounded, non-empty evidence record is required.")
+    init_runtime_db()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        run = conn.execute(
+            "SELECT owner_username,status,cancel_requested,result_json FROM production_runs WHERE id=?",
+            (run_id,),
+        ).fetchone()
+        stage = conn.execute(
+            "SELECT sequence,status,approval FROM production_pipeline_stages WHERE run_id=? AND stage_id=?",
+            (run_id, stage_id),
+        ).fetchone()
+        if not run or run["owner_username"] != owner_username or not stage:
+            return None
+        if run["status"] != "completed" or run["cancel_requested"]:
+            raise PermissionError("Post-render evidence requires a completed, uncancelled Owner-scoped production run.")
+        if stage_id == "publishing" and stage["approval"] != "owner_required":
+            raise PermissionError("Publishing must remain an explicit Owner-gated stage.")
+        if stage_id != "publishing" and stage["approval"] == "owner_required":
+            raise PermissionError("Unexpected Owner-only approval policy for analytics evidence.")
+        earlier = conn.execute(
+            """SELECT stage_id,status FROM production_pipeline_stages
+               WHERE run_id=? AND sequence<? ORDER BY sequence""",
+            (run_id, stage["sequence"]),
+        ).fetchall()
+        incomplete = [item["stage_id"] for item in earlier if item["status"] not in {"completed", "skipped"}]
+        if incomplete:
+            raise ValueError("Earlier pipeline stages are incomplete: " + ", ".join(incomplete[:5]))
+        if stage["status"] == "completed":
+            conn.commit()
+            return get_run(run_id, owner_username)
+        if stage["status"] not in {"pending", "awaiting_owner", "paused"}:
+            raise ValueError("Evidence checkpoint is not in a completable state.")
+        previous_status = stage["status"]
+        if stage_id == "publishing" and stage["status"] == "pending":
+            conn.execute(
+                "UPDATE production_pipeline_stages SET status='awaiting_owner',updated_at=? WHERE run_id=? AND stage_id=?",
+                (_now(), run_id, stage_id),
+            )
+            _event(conn, run_id, owner_username, "pending", "awaiting_owner",
+                   "pipeline_owner_gate", "Publishing completion follows a verified upload and authenticated Owner action.")
+            previous_status = "awaiting_owner"
+        now = _now()
+        conn.execute(
+            """UPDATE production_pipeline_stages SET status='completed',evidence=?,issues_json='[]',
+               completed_at=?,updated_at=? WHERE run_id=? AND stage_id=?""",
+            (evidence.strip(), now, now, run_id, stage_id),
+        )
+        _event(conn, run_id, owner_username, previous_status, "completed",
+               "owner_evidence_stage_completed",
+               f"stage={stage_id}; evidence_sha256={hashlib.sha256(evidence.encode('utf-8')).hexdigest()}")
+        result_payload = json.loads(run["result_json"] or "null")
+        if isinstance(result_payload, dict):
+            dispatch = result_payload.get("pipeline_dispatch")
+            if isinstance(dispatch, dict):
+                for key in ("completed_stage_ids", "skipped_stage_ids", "awaiting_owner_stage_ids"):
+                    dispatch[key] = [item for item in dispatch.get(key, []) if item != stage_id]
+                dispatch.setdefault("completed_stage_ids", []).append(stage_id)
+                dispatch["deferred_stage_ids"] = [
+                    item for item in dispatch.get("deferred_stage_ids", []) if item != stage_id
+                ]
+                conn.execute(
+                    "UPDATE production_runs SET result_json=?,updated_at=? WHERE id=? AND owner_username=?",
+                    (json.dumps(result_payload, ensure_ascii=False), now, run_id, owner_username),
+                )
+    return get_run(run_id, owner_username)
+
+
 def recover_stale_runs() -> int:
     """Fence expired workers and return their runs to a safe resumable/cancelled state."""
     init_runtime_db()
@@ -568,10 +651,16 @@ def get_run(run_id: str, owner_username: str | None = None) -> dict[str, Any] | 
         stage = dict(item)
         stage["issues"] = json.loads(stage.pop("issues_json") or "[]")
         result["pipeline_stages"].append(stage)
+    has_dispatch = bool(
+        isinstance(result.get("result"), dict) and result["result"].get("pipeline_dispatch")
+    )
+    # Role dispatch exists, but the complete 21-stage lifecycle is not yet implemented.
     result["pipeline_stage_execution_implemented"] = False
     result["pipeline_stage_evidence_enforced"] = True
-    result["pipeline_stage_role_dispatch_integrated"] = bool(
-        isinstance(result.get("result"), dict) and result["result"].get("pipeline_dispatch")
+    result["pipeline_stage_role_dispatch_integrated"] = has_dispatch
+    result["pipeline_stage_execution_scope"] = (
+        "specialist/checker creative-package execution plus Owner-authorized local media and evidence-gated publishing/analytics checkpoints"
+        if has_dispatch else "pipeline ledger only; no execution dispatch recorded"
     )
     result["steps"] = []
     for item in steps:
@@ -758,9 +847,10 @@ def transition_owner_media_stage(
     evidence: str | None = None,
     issues: list[str] | None = None,
 ) -> dict[str, Any] | None:
-    """Advance the synchronous local render/package stages from an authenticated Owner action."""
-    if stage_id not in {"render", "package"}:
-        raise ValueError("Owner media action may only advance render or package stages.")
+    """Advance post-approval local media stages using evidence from their real executors."""
+    media_stage_ids = {"generation", "audio", "editing", "localization", "branding", "render", "package"}
+    if stage_id not in media_stage_ids:
+        raise ValueError("Owner media action may only advance a post-approval media stage.")
     if status not in {"running", "completed", "paused"}:
         raise ValueError("Unsupported Owner media stage status.")
     if not owner_username or len(owner_username) > 120:
@@ -803,7 +893,13 @@ def transition_owner_media_stage(
             "pending": {"running"},
             "paused": {"running"},
             "running": {"completed", "paused"},
-            "completed": set(),
+            # An explicit authenticated Owner retry may regenerate an earlier
+            # media checkpoint after a later stage failed. Final render/package
+            # completion is guarded by the API and cannot be silently overwritten.
+            "completed": {"running"} if stage_id in {"generation", "audio", "editing", "localization", "branding", "render"} else set(),
+            # Pre-approval dispatch may skip a media stage with no text specialist;
+            # an authenticated Owner media job can reopen that deferred checkpoint.
+            "skipped": {"running"} if stage_id in {"generation", "audio", "editing", "localization", "branding"} else set(),
         }
         if status not in transitions.get(stage["status"], set()):
             raise ValueError(f"Invalid Owner media stage transition: {stage['status']} -> {status}.")
@@ -1039,6 +1135,66 @@ def _checker_payload(text: str) -> dict:
 
 
 
+
+def validate_scene_prompt_section(text: str, *, documentary: bool) -> dict[str, Any]:
+    """Validate the numbered, text-free visual prompt handoff; never infer missing scenes."""
+    source = str(text or "")
+    match = re.search(
+        r"(?im)^\s{0,3}#{0,6}\s*SCENE PROMPTS\s*:?[ \t]*$([\s\S]*?)(?=^\s{0,3}#{1,6}\s+|\Z)",
+        source,
+    )
+    if not match:
+        return {
+            "valid": False,
+            "scene_count": 0,
+            "required_scene_count": 15 if documentary else "6-12",
+            "issues": ["Required SCENE PROMPTS section is missing."],
+        }
+
+    numbered = []
+    numbering = []
+    malformed_lines = []
+    for line in match.group(1).splitlines():
+        if not line.strip():
+            continue
+        item = re.match(r"^\s*(\d{1,2})[.)]\s+(.+?)\s*$", line)
+        if not item:
+            malformed_lines.append(line.strip()[:120])
+            continue
+        numbering.append(int(item.group(1)))
+        prompt = item.group(2).strip()
+        if len(prompt) < 60:
+            return {
+                "valid": False,
+                "scene_count": len(numbered) + 1,
+                "required_scene_count": 15 if documentary else "6-12",
+                "issues": ["Every scene prompt must contain at least 60 characters of shot detail."],
+            }
+        numbered.append(prompt)
+
+    required = 15 if documentary else None
+    normalized = [re.sub(r"\s+", " ", item).casefold() for item in numbered]
+    issues = []
+    if malformed_lines:
+        issues.append(
+            "Every non-empty scene prompt line must use numbered 1. prompt format; bullets and free text are rejected."
+        )
+    if numbering != list(range(1, len(numbering) + 1)):
+        issues.append("Scene numbering must be sequential, unique, and start at 1.")
+    if required is not None and len(numbered) != required:
+        issues.append(f"Documentary requires exactly {required} numbered scene prompts.")
+    if required is None and not 6 <= len(numbered) <= 12:
+        issues.append("Non-documentary formats require 6 to 12 numbered scene prompts.")
+    if len(set(normalized)) != len(normalized):
+        issues.append("Scene prompts must be unique; duplicate prompts were found.")
+    return {
+        "valid": not issues,
+        "scene_count": len(numbered),
+        "required_scene_count": required if required is not None else "6-12",
+        "issues": issues,
+    }
+
+
 def _review_payload(text: str) -> dict:
     """Parse a final reviewer verdict; malformed or ambiguous output fails closed."""
     verdict = _checker_payload(text)
@@ -1047,6 +1203,53 @@ def _review_payload(text: str) -> dict:
                 "issues": ["Reviewer did not return valid PASS/FAIL JSON with evidence."],
                 "revision_instructions": ["Return JSON with decision, non-empty evidence, empty issues for PASS, and revision_instructions."]}
     return verdict
+
+
+def _build_deterministic_strategy_payload(
+    run: dict[str, Any],
+    selected: dict[str, Any],
+    research_record: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Create a transparent strategy framework without inventing audience or performance data."""
+    topic = str(run.get("topic", "")).strip()
+    format_id = str(run.get("format_id", "")).strip()
+    if not topic or not format_id:
+        raise ValueError("A valid topic and format are required for the strategy framework.")
+    return {
+        "kind": "deterministic_content_strategy",
+        "schema_version": 1,
+        "run_id": str(run.get("id", "")),
+        "topic_sha256": hashlib.sha256(topic.encode("utf-8")).hexdigest(),
+        "format_id": format_id,
+        "format_name": selected.get("name"),
+        "platform": "YouTube",
+        "content_angle": "Topic-led explanatory treatment; factual claims must remain within reviewed source evidence.",
+        "audience": {
+            "status": "UNVALIDATED_HYPOTHESIS",
+            "definition": "Validate the intended audience using the channel's actual analytics; no audience data was supplied.",
+        },
+        "hook_framework": "Open with one concise, topic-specific question; do not imply an unsupported fact.",
+        "narrative_framework": [
+            "Establish the question and why it matters.",
+            "Explain the subject in a clear, logically ordered sequence.",
+            "Separate verified facts from unresolved claims.",
+            "Close with a concise takeaway and a relevant viewer question.",
+        ],
+        "visual_direction": "Derive shot choices from the approved storyboard; this strategy does not claim image or video generation.",
+        "retention_guidance": [
+            "Keep each section focused on one idea.",
+            "Use meaningful scene transitions rather than repetitive filler.",
+            "Ensure narration and visuals advance the same point.",
+        ],
+        "call_to_action": "Invite viewers to share a relevant question or perspective; do not promise outcomes.",
+        "research_evidence_sha256": research_record.get("sha256") if research_record else None,
+        "research_status": (
+            "SOURCE_LEDGER_PRESENT_REQUIRES_HUMAN_FACT_CHECK"
+            if research_record else "NO_VERIFIED_RESEARCH_LEDGER"
+        ),
+        "performance_forecast": "NOT_GENERATED_NO_CHANNEL_ANALYTICS",
+        "status": "STRATEGY_FRAMEWORK_CREATED_NOT_PERFORMANCE_VALIDATED",
+    }
 
 
 def execute_run(run_id: str, owner_username: str | None = None) -> None:
@@ -1164,8 +1367,11 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
         )
         for stage in role_routing["stages"]:
             stage_id = stage["stage_id"]
-            if (stage_order.get(stage_id, 99) > 15 or stage["roles"]
-                    or (stage_id == "quality" and REVIEWERS)
+            # Unassigned pre-approval stages are marked skipped; the authenticated
+            # post-Owner media executor may explicitly reopen its media checkpoints.
+            if (stage_id in {"intake", "planning", "research", "strategy"}
+                    or stage_order.get(stage_id, 99) > stage_order.get("quality", 15)
+                    or stage["roles"] or (stage_id == "quality" and REVIEWERS)
                     or (stage_id == "research" and research_record)):
                 continue
             current = next((row for row in run.get("pipeline_stages", []) if row["stage_id"] == stage_id), None)
@@ -1256,16 +1462,231 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                         "output_sha256": hashlib.sha256(builder["output_text"].encode("utf-8")).hexdigest(),
                         "checker_evidence": checker.get("evidence", []),
                     })
+                if stage_id in {"generation", "audio", "editing", "localization", "branding"}:
+                    evidence_payload = {
+                        "kind": "approved_media_handoff",
+                        "stage_id": stage_id,
+                        "roles": role_evidence,
+                        "execution_status": "PLAN_APPROVED_NOT_EXECUTED",
+                        "actual_execution": "deferred_until_authenticated_owner_approval_and_local_media_worker",
+                    }
+                else:
+                    evidence_payload = {
+                        "kind": "approved_specialist_stage",
+                        "stage_id": stage_id,
+                        "roles": role_evidence,
+                    }
+            if stage_id == "storyboard":
+                storyboard_roles = [
+                    role for role in stage_roles
+                    if any(token in role.casefold() for token in (
+                        "filmmaking director", "film director", "creative director",
+                        "documentary producer", "storyboard", "shot planner",
+                        "scene order agent", "cinematographer", "camera movement planner",
+                    ))
+                ]
+                scene_validations = []
+                for storyboard_role in storyboard_roles:
+                    builder = next(
+                        (item for item in reversed(current_steps)
+                         if item.get("role") == storyboard_role
+                         and item.get("step_type") == "builder"
+                         and item.get("status") == "completed"
+                         and isinstance(item.get("output_text"), str)),
+                        None,
+                    )
+                    validation = validate_scene_prompt_section(
+                        builder.get("output_text", "") if builder else "",
+                        documentary=run["format_id"] in DOCUMENTARY_FORMAT_IDS,
+                    )
+                    scene_validations.append({"role": storyboard_role, **validation})
+                if storyboard_roles and (
+                    len(scene_validations) != len(storyboard_roles)
+                    or any(not item["valid"] for item in scene_validations)
+                ):
+                    raise ValueError(
+                        "Storyboard cannot complete: required unique numbered scene prompts are missing or invalid."
+                    )
                 evidence_payload = {
-                    "kind": "approved_specialist_stage",
-                    "stage_id": stage_id,
+                    "kind": "validated_storyboard_handoff",
+                    "stage_id": "storyboard",
                     "roles": role_evidence,
+                    "scene_prompt_validation": scene_validations,
+                    "status": "STRUCTURE_VALIDATED_NOT_RENDERED",
+                }
+            if stage_id == "fact_check":
+                evidence_payload = {
+                    "kind": "fact_check_review_boundary",
+                    "stage_id": "fact_check",
+                    "reviewer_roles": role_evidence,
+                    "claim_verification": (
+                        "OWNER_ATTESTED_EVIDENCE_PRESENT_NOT_INDEPENDENTLY_REVERIFIED"
+                        if research_record else "NOT_PERFORMED"
+                    ),
+                    "status": (
+                        "AI_REVIEW_PLUS_OWNER_ATTESTED_RESEARCH_LEDGER"
+                        if research_record else "AI_REVIEW_ONLY_NOT_FACT_VERIFIED"
+                    ),
+                    "source_claim_semantic_verification": False,
+                    "human_fact_check_required": not bool(research_record),
+                    "automated_checker_is_not_human_attestation": True,
                 }
             transition_pipeline_stage(
                 run_id, stage_id, "completed", owner_username=owner_username or "local",
                 worker_token=worker_token,
                 evidence=json.dumps(evidence_payload, ensure_ascii=False, sort_keys=True),
             )
+        def execute_candidate_research():
+            nonlocal research_context_instruction
+            if stage_status("research") not in {"pending", "paused"}:
+                return
+            start_pipeline_stage("research")
+            try:
+                language = "hi" if re.search(r"[\u0900-\u097f]", str(run.get("topic", ""))) else "en"
+                discovery = discover_research_sources(
+                    str(run.get("topic", ""))[:1000], language=language, max_results_per_provider=3,
+                )
+                candidate_sources = discovery.get("sources", []) if isinstance(discovery, dict) else []
+                if not candidate_sources:
+                    raise ResearchDiscoveryError("No public source candidates were returned.")
+                discovery_payload = {
+                    "kind": "public_research_candidate_discovery",
+                    "schema_version": 1,
+                    "provider_status": discovery.get("provider_status", {}),
+                    "source_count": len(candidate_sources),
+                    "sources": candidate_sources[:10],
+                    "claim_verification": "NOT_PERFORMED",
+                    "claim_source_links_created_automatically": False,
+                    "human_source_review_required": True,
+                    "production_fact_check_pass": False,
+                }
+                transition_pipeline_stage(
+                    run_id, "research", "completed", owner_username=owner_username or "local",
+                    worker_token=worker_token,
+                    evidence=json.dumps(discovery_payload, ensure_ascii=False, sort_keys=True),
+                )
+                research_context_instruction += (
+                    "PUBLIC RESEARCH CANDIDATES (unverified; do not cite as proof or infer claim support):\\n"
+                    + json.dumps(candidate_sources[:10], ensure_ascii=False)
+                    + "\\nEvery factual claim remains unverified until a human links and reviews source evidence.\\n"
+                )
+            except (ResearchDiscoveryError, ValueError, TypeError) as exc:
+                transition_pipeline_stage(
+                    run_id, "research", "skipped", owner_username=owner_username or "local",
+                    worker_token=worker_token,
+                    issues=[f"Research discovery not completed: {str(exc)[:300]}", "Factual claims remain unverified."],
+                )
+        # Deterministic intake executor: validate and fingerprint the actual run brief
+        # before any model handoff. This is evidence-backed execution, not a model claim.
+        if stage_status("intake") in {"pending", "paused"}:
+            start_pipeline_stage("intake")
+            topic_text = str(run.get("topic", "")).strip()
+            format_id = str(run.get("format_id", ""))
+            intake_payload = {
+                "kind": "deterministic_production_intake",
+                "schema_version": 1,
+                "run_id": run_id,
+                "owner_scope": hashlib.sha256(owner_username.encode("utf-8")).hexdigest(),
+                "topic_sha256": hashlib.sha256(topic_text.encode("utf-8")).hexdigest(),
+                "topic_characters": len(topic_text),
+                "format_id": format_id,
+                "format_name": selected.get("name"),
+                "aspect_ratio": selected.get("aspect_ratio"),
+                "recommended_resolution": selected.get("recommended_resolution"),
+                "documentary_evidence_required": run["format_id"] in DOCUMENTARY_FORMAT_IDS,
+                "paid_services_enabled": False,
+                "external_publishing_enabled": False,
+                "owner_approval_required_before_media": True,
+                "validation": "PASS",
+            }
+            if not topic_text or len(topic_text) > 5000 or not format_id:
+                raise ValueError("Production intake validation failed.")
+            transition_pipeline_stage(
+                run_id, "intake", "completed", owner_username=owner_username or "local",
+                worker_token=worker_token,
+                evidence=json.dumps(intake_payload, ensure_ascii=False, sort_keys=True),
+            )
+        # Deterministic planning executor runs only when no planning specialist is
+        # assigned. Specialist-led planning remains governed by its builder/checker gate.
+        planning_roles = next(
+            (item.get("roles", []) for item in role_routing["stages"] if item["stage_id"] == "planning"),
+            [],
+        )
+        if not planning_roles and stage_status("planning") in {"pending", "paused"}:
+            start_pipeline_stage("planning")
+            topic_text = str(run.get("topic", "")).strip()
+            documentary = run["format_id"] in DOCUMENTARY_FORMAT_IDS
+            planning_payload = {
+                "kind": "deterministic_production_plan",
+                "schema_version": 1,
+                "run_id": run_id,
+                "topic_sha256": hashlib.sha256(topic_text.encode("utf-8")).hexdigest(),
+                "format_id": run["format_id"],
+                "format_name": selected.get("name"),
+                "deliverables": [
+                    "Hindi-first script and scene plan",
+                    "visual prompts and continuity requirements",
+                    "voice/audio assets",
+                    "edit timeline and localization assets",
+                    "quality report and delivery manifest",
+                ],
+                "acceptance_criteria": [
+                    "All claims trace to supplied research evidence; unresolved claims remain flagged",
+                    "Documentary visuals use real model inference or remain explicitly blocked",
+                    "No procedural slideshow is represented as cinematic AI generation",
+                    "Hindi-first narration meets the configured language validation threshold",
+                    "Audio/video codecs, duration, dimensions and frame rate are probed before acceptance",
+                    "Owner review is required before media generation and public publishing",
+                ],
+                "resource_constraints": {
+                    "paid_services_enabled": False,
+                    "external_gpu_or_hosting_enabled": False,
+                    "local_open_source_preferred": True,
+                    "budget_authorized": False,
+                },
+                "gated_actions": {
+                    "media_generation": "owner_review_required",
+                    "public_publishing": "explicit_owner_approval_per_action",
+                    "deployment": "explicit_owner_approval_required",
+                },
+                "documentary_evidence_required": documentary,
+                "research_evidence_sha256": research_record.get("sha256") if research_record else None,
+                "status": "PLAN_CREATED_NOT_EXECUTED",
+            }
+            if not topic_text or len(topic_text) > 5000:
+                raise ValueError("Production planning requires a valid topic.")
+            transition_pipeline_stage(
+                run_id, "planning", "completed", owner_username=owner_username or "local",
+                worker_token=worker_token,
+                evidence=json.dumps(planning_payload, ensure_ascii=False, sort_keys=True),
+            )
+        research_roles = next(
+            (item.get("roles", []) for item in role_routing["stages"] if item["stage_id"] == "research"),
+            [],
+        )
+        if not research_roles and not research_record and stage_status("research") in {"pending", "paused"}:
+            execute_candidate_research()
+        def execute_deterministic_strategy():
+            strategy_roles = next(
+                (item.get("roles", []) for item in role_routing["stages"] if item["stage_id"] == "strategy"),
+                [],
+            )
+            if strategy_roles or stage_status("strategy") not in {"pending", "paused"}:
+                return
+            fact_check_status = stage_status("fact_check")
+            if fact_check_status in {"pending", "paused", "running"}:
+                return
+            prior_stages = ("intake", "planning", "research", "fact_check")
+            if any(stage_status(stage_id) not in {"completed", "skipped"} for stage_id in prior_stages):
+                return
+            start_pipeline_stage("strategy")
+            strategy_payload = _build_deterministic_strategy_payload(run, selected, research_record)
+            transition_pipeline_stage(
+                run_id, "strategy", "completed", owner_username=owner_username or "local",
+                worker_token=worker_token,
+                evidence=json.dumps(strategy_payload, ensure_ascii=False, sort_keys=True),
+            )
+
         existing_steps = run.get("steps", [])
         deliverables: dict[str, str] = {}
         management_reports: dict[str, str] = {}
@@ -1285,16 +1706,21 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             if next_stage != active_pipeline_stage:
                 if active_pipeline_stage and active_pipeline_stage != "quality":
                     complete_pipeline_stage(active_pipeline_stage, "All assigned specialist deliverables passed their independent checkers.")
+                if next_stage and stage_order.get(next_stage, 99) > stage_order.get("strategy", 5):
+                    execute_deterministic_strategy()
                 active_pipeline_stage = next_stage
-                if (active_pipeline_stage and research_record
+                if (active_pipeline_stage
                         and not next(stage for stage in role_routing["stages"] if stage["stage_id"] == "research")["roles"]
                         and stage_order.get(active_pipeline_stage, 99) > stage_order.get("research", 3)
-                        and stage_status("research") == "pending"):
-                    start_pipeline_stage("research")
-                    complete_pipeline_stage(
-                        "research",
-                        "Persisted documentary research ledger structurally validated; source contents still require human fact-check.",
-                    )
+                        and stage_status("research") in {"pending", "paused"}):
+                    if research_record:
+                        start_pipeline_stage("research")
+                        complete_pipeline_stage(
+                            "research",
+                            "Persisted documentary research ledger structurally validated; source contents still require human fact-check.",
+                        )
+                    else:
+                        execute_candidate_research()
                 if active_pipeline_stage:
                     start_pipeline_stage(active_pipeline_stage)
             if role in approved_roles:
@@ -1319,11 +1745,20 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     if role in SENIOR_MANAGER_NAMES else ""
                 )
                 + (
-                    "Include a section headed exactly SCENE PROMPTS, then provide 6 to 12 numbered lines "
-                    "(1. prompt, 2. prompt...). Each line must be a standalone, richly detailed, text-free "
-                    "visual shot prompt with subject, setting, lighting and camera composition. Do not include "
-                    "subtitles, words, labels or logos.\n"
-                    if any(term in role.lower() for term in ("ai video generator", "filmmaking director", "storyboard"))
+                    "Include a section headed exactly SCENE PROMPTS. "
+                    + ("Provide exactly 15 unique numbered lines (1. prompt, 2. prompt...) in sequential order for this documentary format. "
+                       if run["format_id"] in DOCUMENTARY_FORMAT_IDS
+                       else "Provide 6 to 12 unique sequentially numbered lines (1. prompt, 2. prompt...). ")
+                    + "Use numbered lines only; do not use bullets, prose outside the prompts, or skipped/repeated numbers. "
+                    + "Each line must be a standalone, richly detailed, text-free visual shot prompt with subject, "
+                      "setting, lighting and camera composition. Maintain character, location, wardrobe and prop "
+                      "continuity across scenes. Do not include subtitles, words, labels or logos.\\n"
+                    if any(term in role.casefold() for term in (
+                        "ai video generator", "filmmaking director", "film director",
+                        "creative director", "documentary producer", "storyboard",
+                        "shot planner", "scene order agent", "cinematographer",
+                        "camera movement planner",
+                    ))
                     else ""
                 )
                 + "Use free/open-source tools by default. Do not claim external research, rendering or publishing occurred."
@@ -1388,6 +1823,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 active_pipeline_stage,
                 "All assigned specialist deliverables passed their independent checkers.",
             )
+        execute_deterministic_strategy()
         if research_record and stage_status("research") == "pending":
             start_pipeline_stage("research")
             complete_pipeline_stage(
@@ -1575,7 +2011,11 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 ],
                 "unmapped_worker_roles": role_routing["unmapped_roles"],
                 "deferred_worker_roles": role_routing.get("deferred_roles", []),
-                "deferred_stage_ids": ["render", "package", "publishing", "analytics_earnings", "learning"],
+                "deferred_stage_ids": [
+                    "generation", "audio", "editing", "localization", "branding",
+                    "render", "package", "publishing", "analytics_earnings", "learning",
+                ],
+                "post_owner_media_executor": "/api/production/runs/{run_id}/produce-media",
                 "full_21_stage_execution": False,
             },
             "publishing_approval_required": True,

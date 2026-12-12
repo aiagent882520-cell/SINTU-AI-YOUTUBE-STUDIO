@@ -91,8 +91,18 @@
         if(run.status==="completed" && run.has_render && run.video_url){
           const rendered=document.createElement("a");rendered.href=run.video_url;rendered.target="_blank";rendered.rel="noopener";rendered.textContent="Open verified MP4";card.append(rendered);
         }else if(run.status==="completed"){
+          const cameraLabel=document.createElement("label");cameraLabel.textContent="Camera direction (optional · all scenes)";
+          const cameraInput=document.createElement("input");cameraInput.type="text";cameraInput.maxLength=300;
+          cameraInput.placeholder="e.g. slow dolly-in, smooth tracking, gentle orbit";
+          cameraInput.setAttribute("aria-label","Optional global cinematic camera direction");
+          cameraLabel.append(cameraInput);card.append(cameraLabel);
+          const transitionLabel=document.createElement("label");transitionLabel.textContent="Scene transitions (optional · comma-separated cut/fade, one per scene)";
+          const transitionInput=document.createElement("input");transitionInput.type="text";transitionInput.maxLength=150;
+          transitionInput.placeholder="fade,cut,fade,fade";
+          transitionInput.setAttribute("aria-label","Optional per-scene transitions, comma-separated cut or fade");
+          transitionLabel.append(transitionInput);card.append(transitionLabel);
           const render=document.createElement("button");render.type="button";render.className="primary";render.textContent="Generate final MP4";
-          render.addEventListener("click",()=>produceMedia(run.run_id));card.append(render);
+          render.addEventListener("click",()=>produceMedia(run.run_id,cameraInput.value.trim(),transitionInput.value.trim()));card.append(render);
         }
         if(!["completed","failed","cancelled"].includes(run.status)){
           const cancel=document.createElement("button");cancel.type="button";cancel.className="secondary";cancel.textContent="Cancel run";
@@ -110,7 +120,7 @@
       await loadRuns();
     }catch(error){notice(error.message,true);}
   }
-  async function produceMedia(id) {
+  async function produceMedia(id,cameraDirection="",transitionText="") {
     if(!window.confirm("Approved production package se local images, Hindi voice, original background music aur verified MP4 generate karein? Ismein sirf configured free local engines use honge; YouTube par publish nahi hoga.")) return;
     notice("Local media generation shuru… ComfyUI, Hindi Piper voice aur FFmpeg available hone chahiye.");
     const buttons=[...$("factoryRuns").querySelectorAll("button")];
@@ -119,9 +129,18 @@
     try{
       const result=await api("/api/production/runs/"+encodeURIComponent(id)+"/produce-media",{
         method:"POST",
-        body:JSON.stringify({burn_subtitles:true,sound_effects_enabled:true,quality:"high",fps:30})
+        body:JSON.stringify({
+          burn_subtitles:true,sound_effects_enabled:true,quality:"high",fps:30,
+          ...(cameraDirection?{camera_direction:cameraDirection}:{}),
+          ...(transitionText?{scene_transitions:transitionText.split(",").map(value=>value.trim().toLowerCase()).filter(Boolean)}:{})
+        })
       });
-      notice(result.detail||"Verified MP4 and production ZIP ready. Publishing remains disabled.");
+      notice(result.detail||("Media job queued: "+(result.queue_id||"pending")+". Rendering will begin in the local worker; publishing remains disabled."));
+      if(result.status_url){
+        const statusLink=document.createElement("a");statusLink.href=result.status_url;
+        statusLink.textContent="Open media job status";statusLink.rel="noopener";
+        $("factoryNotice").append(document.createTextNode(" "),statusLink);
+      }
       await loadRuns();
       if(result.render?.url || result.render?.video_id){
         const link=document.createElement("a");link.href=result.render.url||("/api/videos/"+encodeURIComponent(result.render.video_id));

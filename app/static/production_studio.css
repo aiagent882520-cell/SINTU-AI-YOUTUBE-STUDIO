@@ -6,3 +6,12 @@
 .agent-details{margin:14px 0;border:1px solid var(--line);border-radius:10px;padding:12px}.agent-details summary{cursor:pointer;font-weight:700}.agent-pairs,.run-task-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}.agent-pair{border:1px solid var(--line);border-radius:8px;padding:9px;font-size:12px;overflow-wrap:anywhere}.agent-pair b,.agent-pair span,.agent-pair small{display:block}.agent-pair span,.agent-pair small{color:var(--muted);margin-top:4px}.agent-pair small{white-space:pre-wrap}.run-task-list{max-height:360px;overflow:auto}@media(max-width:720px){.agent-pairs,.run-task-list{grid-template-columns:1fr}}
 
 .local-media-panel{margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface,#0c1727)}.local-media-panel h3{margin-top:0}.local-media-panel textarea{width:100%;box-sizing:border-box}.local-media-panel button{margin-top:12px}.local-media-panel .production-grid{margin-top:12px}
+
+#productionMediaQueuePanel{margin-top:18px}
+#productionMediaQueueJobs .local-draft{min-width:0;overflow-wrap:anywhere}
+#productionMediaQueueJobs .actions button{min-height:38px}
+#productionMediaQueueHealth{overflow-wrap:anywhere}
+@media(max-width:720px){#productionMediaQueueJobs{grid-template-columns:1fr}}
+
+#productionMediaQueueJobs progress{display:block;width:100%;height:10px;margin:8px 0 3px}
+#productionMediaQueueJobs small{overflow-wrap:anywhere}

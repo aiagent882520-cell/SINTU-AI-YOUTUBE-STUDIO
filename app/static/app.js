@@ -1229,18 +1229,22 @@ checkVoiceService();
 async function checkImageService() {
   try {
     const info = await request("/api/images/capabilities");
-    window.SINTU_IMAGE_LOCAL_AVAILABLE=!!info.local_available;
+    window.SINTU_IMAGE_LOCAL_AVAILABLE=!!info.ai_available;
+    window.SINTU_IMAGE_CONSISTENCY_AVAILABLE=!!info.image_consistency_available;
+    const referenceDiagnostic = info.image_consistency_diagnostics || {};
+    $("imageReferenceNotice").textContent = info.image_consistency_available
+      ? "Ready: ComfyUI character-reference conditioning verified. Use a generated SINTU image ID."
+      : "Unavailable: character-reference conditioning needs a connected IPAdapter/Redux workflow. " + (referenceDiagnostic.reason || "");
     const diagnostic = info.local_diagnostics || {};
     const issues = [
       ...(diagnostic.missing_nodes || []).map(node => "Missing node: " + node),
       ...(diagnostic.missing_models || []).map(item => "Missing model (" + item.node_type + "." + item.input + "): " + item.configured)
     ];
     const detail = issues.length ? issues.join(" · ") : (diagnostic.reason || "");
-    $("imageNotice").textContent = info.local_available
-      ? "Ready: free local ComfyUI image workflow · no API key or media token."
-      : info.available ? "Ready: optional paid image provider. Local ComfyUI: " + (detail || "not ready.")
-      : "Free local image engine not ready. " + (detail || "Configure COMFYUI_IMAGE_WORKFLOW_PATH and start ComfyUI.");
-    $("imageButton").disabled = !info.available;
+    $("imageNotice").textContent = info.ai_available
+      ? "Ready: ComfyUI generative AI image workflow · no paid API."
+      : "AI image engine not ready. Procedural illustration is a separate fallback, not generative AI; AI Image Studio is disabled until ComfyUI is ready. " + (detail || "Configure COMFYUI_IMAGE_WORKFLOW_PATH and start ComfyUI.");
+    $("imageButton").disabled = !info.ai_available;
   } catch (error) {
     $("imageNotice").textContent = "Image service status unavailable.";
     $("imageButton").disabled = true;
@@ -1253,7 +1257,14 @@ $("imageButton").addEventListener("click", async () => {
   const prompt = $("imagePrompt").value.trim();
   const kind = $("imageKind").value;
   const aspect = $("imageAspect").value;
+  const referenceImageId = $("imageReferenceId").value.trim();
   if (!prompt) { $("imageNotice").textContent = "Pehle image prompt likhein."; return; }
+  if (referenceImageId && !/^[a-f0-9]{32}$/.test(referenceImageId)) {
+    $("imageReferenceNotice").textContent = "Reference image ID exactly 32 lowercase hexadecimal characters ka hona chahiye."; return;
+  }
+  if (referenceImageId && !window.SINTU_IMAGE_CONSISTENCY_AVAILABLE) {
+    $("imageReferenceNotice").textContent = "Reference conditioning unavailable hai. Verified ComfyUI IPAdapter/Redux workflow configure karein."; return;
+  }
   if (kind === "thumbnail" && aspect !== "landscape") {
     $("imageNotice").textContent = "YouTube thumbnail ke liye landscape aspect ratio chunein."; return;
   }
@@ -1264,7 +1275,7 @@ $("imageButton").addEventListener("click", async () => {
     const result = await request("/api/images", {
       method: "POST",
       headers: window.SINTU_IMAGE_LOCAL_AVAILABLE ? {} : {"X-Media-Token": $("mediaToken").value},
-      body: JSON.stringify({prompt, kind, aspect})
+      body: JSON.stringify({prompt, kind, aspect, ...(referenceImageId ? {reference_image_id: referenceImageId} : {})})
     });
     $("generatedImage").src = result.url;
     $("imageAssetId").textContent = "Image ID: " + result.image_id + " · Har scene image ID ko comma-separated order mein paste karein.";
@@ -1423,7 +1434,7 @@ async function loadAdminPanel() {
     const session = await request("/api/auth/session");
     if (!session.authenticated || !session.is_owner) { panel.hidden = true; return; }
     panel.hidden = false;
-    const [usersData, auditData, featureData] = await Promise.all([request("/api/admin/users"), request("/api/admin/audit?limit=40"), request("/api/admin/features")]);
+    const [usersData, auditData, featureData, readinessData] = await Promise.all([request("/api/admin/users"), request("/api/admin/audit?limit=40"), request("/api/admin/features"), request("/api/admin/feature-readiness")]);
     $("adminUsers").innerHTML = usersData.users.map(user => `
       <div class="admin-row">
         <div><strong>${adminEscape(user.username)}</strong><small>#${user.id} · ${adminEscape(user.created_at)}</small></div>
@@ -1450,6 +1461,16 @@ async function loadAdminPanel() {
         <div><b>${adminEscape(event.method)} ${adminEscape(event.path)}</b><small>HTTP ${event.status_code}</small></div>
       </div>`).join("") || "No security events yet.";
     $("adminNotice").textContent = "Users: " + usersData.users.length + " · Recent security events: " + auditData.events.length;
+    const readinessFeatures = readinessData.features || [];
+    const sourcePresent = readinessFeatures.filter(item => item.source_present).length;
+    const sourceMissing = readinessFeatures.length - sourcePresent;
+    $("readinessSummary").innerHTML = [
+      ["Features inventoried", readinessFeatures.length], ["Source present", readinessData.source_present_count ?? sourcePresent],
+      ["Source missing", readinessData.source_missing_count ?? sourceMissing], ["Runtime verified", readinessData.runtime_verified_count || 0],
+      ["Device verified", readinessData.device_verified_count || 0], ["Completion", "Not calculated"]
+    ].map(([label, value]) => `<div class="integration-card"><strong>${adminEscape(label)}</strong><span>${adminEscape(value)}</span></div>`).join("");
+    $("readinessFeatures").innerHTML = readinessFeatures.map(item => `<div class="admin-row"><strong>${adminEscape(item.name)}</strong><span>${item.source_present ? "Source files present" : "Source files missing: " + (item.missing_paths || []).length} · Runtime: NOT VERIFIED · Device: NOT VERIFIED</span><small>${adminEscape(item.area)}${item.device_required ? " · Physical device evidence required" : ""}${item.owner_approval_required ? " · Owner approval required" : ""}</small><small>Source files: ${adminEscape((item.source_paths || []).join(", "))}</small>${(item.missing_paths || []).length ? `<small>Missing: ${adminEscape(item.missing_paths.join(", "))}</small>` : ""}<small>Acceptance: ${adminEscape((item.acceptance_checks || []).join(" · "))}</small>${(item.external_dependencies || []).length ? `<small>Dependencies: ${adminEscape(item.external_dependencies.join(" · "))}</small>` : ""}</div>`).join("");
+    $("readinessSummary").insertAdjacentHTML("beforeend", `<p class="muted">Evidence generated: ${adminEscape(readinessData.generated_at || "unknown")}. Source presence is not proof of a working feature.</p>`);
     await loadAdminBackups();
     document.querySelectorAll("[data-user-feature]").forEach(input => input.addEventListener("change", async () => {
       const userId = input.dataset.userFeature;
@@ -1572,6 +1593,7 @@ $("adminBackups")?.addEventListener("click", async event => {
 });
 $("adminBackupRefresh")?.addEventListener("click", loadAdminBackups);
 $("adminRefresh")?.addEventListener("click", loadAdminPanel);
+$("readinessRefresh")?.addEventListener("click", loadAdminPanel);
 function copyPromptAndOpen(prompt, url, notice) {
   const w = window.open(url, "_blank");
   if (!w) { notice.textContent = "Popup blocked. Allow popups, then press the button again."; return; }

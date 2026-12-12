@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import tempfile
 import uuid
 from datetime import datetime, timezone
@@ -9,7 +10,8 @@ from io import BytesIO
 from pathlib import Path
 from .policy import paid_upgrades_allowed
 from PIL import Image, UnidentifiedImageError
-from .comfyui_client import image_workflow_status, generate_image_bytes, ComfyUIUnavailable
+from .comfyui_client import (image_workflow_status, image_consistency_workflow_status,
+                             generate_image_bytes, ComfyUIUnavailable)
 from .procedural_art import generate_procedural_scene_bytes
 from .commons_image_source import fetch_documentary_image, CommonsImageUnavailable
 
@@ -87,6 +89,7 @@ def image_status():
     configured = bool(os.getenv("OPENAI_API_KEY"))
     token_configured = bool(os.getenv("MEDIA_GENERATION_TOKEN"))
     comfy = image_workflow_status()
+    consistency = image_consistency_workflow_status()
     # Keep AI availability distinct from the always-available illustration fallback.
     ai_available = bool(comfy["available"])
     local_available = True  # Offline procedural illustration only; not generative AI.
@@ -99,6 +102,8 @@ def image_status():
         "ai_engine": "ComfyUI (local generative AI)" if ai_available else None,
         "local_engine": engine,
         "comfyui_available": comfy["available"],
+        "image_consistency_available": consistency["available"],
+        "image_consistency_diagnostics": {key: consistency.get(key) for key in ("server_reachable", "workflow_valid", "nodes_verified", "missing_nodes", "missing_models", "reason")},
         "procedural_fallback_available": True,
         "local_workflow_configured": comfy["workflow_configured"],
         "local_diagnostics": {key: comfy.get(key) for key in ("server_reachable", "workflow_valid", "nodes_verified", "missing_nodes", "missing_models", "selected_checkpoint", "reason")},
@@ -112,8 +117,11 @@ def image_status():
     }
 
 
-def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -> dict:
-    status = image_status()
+def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait",
+                   reference_image_id: str | None = None, _status: dict | None = None,
+                   require_ai: bool = False) -> dict:
+    # A production run can reuse its single capability snapshot across all scenes.
+    status = _status if isinstance(_status, dict) else image_status()
     if kind not in {"scene", "thumbnail"}:
         raise ValueError("Image kind must be scene or thumbnail.")
     if aspect not in {"portrait", "landscape", "square"}:
@@ -121,7 +129,18 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     prompt = prompt.strip()
     if not prompt or len(prompt) > 3000:
         raise ValueError("Image prompt must contain 1 to 3000 characters.")
-    generation_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE", "auto").strip().lower()
+    reference_path = None
+    if reference_image_id is not None:
+        if not re.fullmatch(r"[a-f0-9]{32}", reference_image_id):
+            raise ValueError("Invalid character reference image ID.")
+        reference_path = IMAGE_DIR / f"{reference_image_id}.jpg"
+        if (reference_path.is_symlink() or not reference_path.is_file()
+                or not reference_path.resolve().is_relative_to(IMAGE_DIR.resolve())):
+            raise FileNotFoundError("Character reference image not found or unsafe.")
+        if not status.get("comfyui_available") or not status.get("image_consistency_available"):
+            reason = (status.get("image_consistency_diagnostics") or {}).get("reason")
+            raise ImageUnavailable("Reference-conditioned character consistency requires both the base ComfyUI image workflow and COMFYUI_IMAGE_CONSISTENCY_WORKFLOW_PATH: " + str(reason or "Configure both local workflows."))
+    generation_mode = "ai" if require_ai else os.getenv("SINTU_IMAGE_GENERATION_MODE", "auto").strip().lower()
     if generation_mode not in {"auto", "ai", "procedural", "wikimedia"}:
         raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")
     size = {"portrait": "1024x1536", "landscape": "1536x1024", "square": "1024x1024"}[aspect]
@@ -136,14 +155,16 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
         raise ImageUnavailable("AI-only mode is enabled but ComfyUI is not ready: " + reason)
     if generation_mode == "ai" and status.get("comfyui_available", False):
         try:
-            raw = generate_image_bytes(clean_prompt, width, height)
+            raw = (generate_image_bytes(clean_prompt, width, height, reference_image_path=reference_path)
+                   if reference_path is not None else generate_image_bytes(clean_prompt, width, height))
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
             raise ImageUnavailable(str(exc)) from None
     elif status.get("comfyui_available", False):
         try:
-            raw = generate_image_bytes(clean_prompt, width, height)
+            raw = (generate_image_bytes(clean_prompt, width, height, reference_image_path=reference_path)
+                   if reference_path is not None else generate_image_bytes(clean_prompt, width, height))
             provider = "ComfyUI (local AI)"
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
@@ -202,6 +223,9 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
         "created_at": datetime.now(timezone.utc).isoformat(),
         "notice": notice,
     }
+    if reference_image_id is not None:
+        metadata["reference_image_id"] = reference_image_id
+        metadata["reference_conditioning"] = "ComfyUI reference-conditioned workflow"
     if provider == "Wikimedia Commons (licensed real photograph)":
         metadata["source"] = provenance
     try:
