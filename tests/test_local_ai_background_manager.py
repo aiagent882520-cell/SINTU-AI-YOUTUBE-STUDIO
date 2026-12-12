@@ -3,6 +3,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "manage_local_ai_termux.sh"
+LAUNCHER = ROOT / "scripts" / "start_local_ai_termux.sh"
 
 
 def test_local_ai_background_manager_has_valid_bash_syntax():
@@ -10,12 +11,13 @@ def test_local_ai_background_manager_has_valid_bash_syntax():
     assert result.returncode == 0, result.stderr
 
 
-def test_local_ai_background_manager_keeps_server_loopback_only():
-    content = SCRIPT.read_text(encoding="utf-8")
-    assert "127.0.0.1" in content
-    assert "start_local_ai_termux.sh" in content
-    assert "--host" in content
-    assert "0.0.0.0" not in content
+def test_local_ai_background_manager_uses_loopback_only_launcher():
+    manager = SCRIPT.read_text(encoding="utf-8")
+    launcher = LAUNCHER.read_text(encoding="utf-8")
+    assert "127.0.0.1" in manager
+    assert "start_local_ai_termux.sh" in manager
+    assert '--host 127.0.0.1' in launcher
+    assert '--host 0.0.0.0' not in launcher
 
 
 def test_local_ai_background_manager_has_safe_pid_and_port_guards():
