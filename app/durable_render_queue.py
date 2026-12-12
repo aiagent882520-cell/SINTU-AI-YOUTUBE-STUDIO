@@ -317,6 +317,9 @@ def update_progress(item_id: str, lease_token: str, progress: dict) -> bool:
                         "subtitle_hindi_ratio")
             if key in progress
         }
+        # Keep the append-only trace useful for a restart audit: record the
+        # exact asset IDs, providers, prompt hashes, byte sizes and SHA-256 values
+        # for every media boundary, without copying filesystem paths or secrets.
         scene_video_clips = progress.get("scene_video_clips")
         if isinstance(scene_video_clips, list) and scene_video_clips:
             latest_clip = scene_video_clips[-1]
@@ -332,8 +335,21 @@ def update_progress(item_id: str, lease_token: str, progress: dict) -> bool:
             if isinstance(latest_scene, dict):
                 event["scene_image"] = {
                     key: latest_scene[key]
-                    for key in ("image_id", "provider", "reference_image_id", "prompt_sha256")
+                    for key in ("image_id", "provider", "reference_image_id", "prompt_sha256", "sha256", "size_bytes")
                     if key in latest_scene
+                }
+        for field, allowed in (
+            ("audio_asset", ("audio_id", "filename", "provider", "sha256", "size_bytes")),
+            ("music_asset", ("music_id", "filename", "provider", "sha256", "size_bytes")),
+            ("verified_render", ("video_id", "filename", "provider", "sha256", "size_bytes",
+                                 "manifest_sha256", "verified")),
+            ("delivery_package", ("filename", "sha256", "size_bytes", "file_count", "verified")),
+        ):
+            artifact = progress.get(field)
+            if isinstance(artifact, dict):
+                event[field] = {
+                    key: artifact[key] for key in allowed
+                    if key in artifact and isinstance(artifact[key], (str, int, float, bool))
                 }
         if event:
             history.append(event)
