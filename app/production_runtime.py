@@ -23,6 +23,7 @@ from .management_hierarchy import SENIOR_MANAGER_NAMES, management_hierarchy
 from .ai_brain import generate_text, ProviderNotConfigured, ProviderRequestError
 from .documentary_research import DOCUMENTARY_FORMAT_IDS, validate_documentary_evidence_for_production, build_research_prompt_context
 from .research_evidence_store import get_research_evidence
+from .research_discovery import discover_research_sources, ResearchDiscoveryError
 from .production_factory_orchestrator import route_specialist_roles
 
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(Path(__file__).resolve().parent.parent))).expanduser().resolve()
@@ -1261,7 +1262,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             stage_id = stage["stage_id"]
             # Unassigned pre-approval stages are marked skipped; the authenticated
             # post-Owner media executor may explicitly reopen its media checkpoints.
-            if (stage_id in {"intake", "planning"}
+            if (stage_id in {"intake", "planning", "research"}
                     or stage_order.get(stage_id, 99) > stage_order.get("quality", 15)
                     or stage["roles"] or (stage_id == "quality" and REVIEWERS)
                     or (stage_id == "research" and research_record)):
@@ -1448,6 +1449,50 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 worker_token=worker_token,
                 evidence=json.dumps(planning_payload, ensure_ascii=False, sort_keys=True),
             )
+        # Discover public research candidates when this format has no research
+        # specialist and no pre-reviewed documentary ledger. Candidates are never
+        # treated as verified facts or linked to claims automatically.
+        research_roles = next(
+            (item.get("roles", []) for item in role_routing["stages"] if item["stage_id"] == "research"),
+            [],
+        )
+        if not research_roles and not research_record and stage_status("research") in {"pending", "paused"}:
+            start_pipeline_stage("research")
+            try:
+                language = "hi" if re.search(r"[\\u0900-\\u097f]", str(run.get("topic", ""))) else "en"
+                discovery = discover_research_sources(
+                    str(run.get("topic", ""))[:1000], language=language, max_results_per_provider=3,
+                )
+                candidate_sources = discovery.get("sources", []) if isinstance(discovery, dict) else []
+                if not candidate_sources:
+                    raise ResearchDiscoveryError("No public source candidates were returned.")
+                discovery_payload = {
+                    "kind": "public_research_candidate_discovery",
+                    "schema_version": 1,
+                    "provider_status": discovery.get("provider_status", {}),
+                    "source_count": len(candidate_sources),
+                    "sources": candidate_sources[:10],
+                    "claim_verification": "NOT_PERFORMED",
+                    "claim_source_links_created_automatically": False,
+                    "human_source_review_required": True,
+                    "production_fact_check_pass": False,
+                }
+                transition_pipeline_stage(
+                    run_id, "research", "completed", owner_username=owner_username or "local",
+                    worker_token=worker_token,
+                    evidence=json.dumps(discovery_payload, ensure_ascii=False, sort_keys=True),
+                )
+                research_context_instruction += (
+                    "PUBLIC RESEARCH CANDIDATES (unverified; do not cite as proof or infer claim support):\\n"
+                    + json.dumps(candidate_sources[:10], ensure_ascii=False)
+                    + "\\nEvery factual claim remains unverified until a human links and reviews source evidence.\\n"
+                )
+            except (ResearchDiscoveryError, ValueError, TypeError) as exc:
+                transition_pipeline_stage(
+                    run_id, "research", "skipped", owner_username=owner_username or "local",
+                    worker_token=worker_token,
+                    issues=[f"Research discovery not completed: {str(exc)[:300]}", "Factual claims remain unverified."],
+                )
         existing_steps = run.get("steps", [])
         deliverables: dict[str, str] = {}
         management_reports: dict[str, str] = {}
