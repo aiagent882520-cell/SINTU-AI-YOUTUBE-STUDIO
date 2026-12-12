@@ -110,3 +110,20 @@ Use the image generation API/UI's `reference_image_id` field to select a previou
 
 
 The `POST /api/images` request accepts an optional `reference_image_id` containing a previously generated SINTU image ID (32 lowercase hexadecimal characters). The API forwards this ID into the same fail-closed reference-conditioned generation path; malformed IDs are rejected by request validation.
+
+## Manual character-consistency contact sheet
+
+After generating images with the same reference image ID, create a provenance-filtered
+review sheet:
+
+```bash
+python scripts/reference_contact_sheet.py \
+  --image-dir generated_images \
+  --reference-id YOUR_32_CHARACTER_IMAGE_ID \
+  --output reports/character-reference-review.jpg
+```
+
+The tool includes only decodable images whose `.source.json` sidecar records that
+exact `reference_image_id`. The sheet prints each image ID and recorded source.
+It deliberately provides no automated identity score: compare face, clothing,
+silhouette, age cues, and other character traits manually before approving scenes.
