@@ -1360,6 +1360,23 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     "stage_id": stage_id,
                     "roles": role_evidence,
                 }
+            if stage_id == "fact_check":
+                evidence_payload = {
+                    "kind": "fact_check_review_boundary",
+                    "stage_id": "fact_check",
+                    "reviewer_roles": role_evidence,
+                    "claim_verification": (
+                        "OWNER_ATTESTED_EVIDENCE_PRESENT_NOT_INDEPENDENTLY_REVERIFIED"
+                        if research_record else "NOT_PERFORMED"
+                    ),
+                    "status": (
+                        "AI_REVIEW_PLUS_OWNER_ATTESTED_RESEARCH_LEDGER"
+                        if research_record else "AI_REVIEW_ONLY_NOT_FACT_VERIFIED"
+                    ),
+                    "source_claim_semantic_verification": False,
+                    "human_fact_check_required": not bool(research_record),
+                    "automated_checker_is_not_human_attestation": True,
+                }
             transition_pipeline_stage(
                 run_id, stage_id, "completed", owner_username=owner_username or "local",
                 worker_token=worker_token,
