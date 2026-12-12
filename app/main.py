@@ -72,7 +72,7 @@ from .offline_media import (OfflineMediaError, MAX_MEDIA_BYTES, import_media_fil
 from .documentary_research import DOCUMENTARY_FORMAT_IDS, validate_documentary_evidence_for_production
 from .documentary_routing import uses_procedural_2d
 from .research_evidence_store import save_research_evidence, get_research_evidence
-from .research_discovery import discover_research_sources
+from .research_discovery import build_research_draft, discover_research_sources
 from .resumable_media_upload import (ResumableUploadError, create_upload, get_upload, append_upload_chunk, complete_upload)
 
 ROOT = Path(__file__).resolve().parent
@@ -5808,6 +5808,34 @@ def discover_production_research(payload: ResearchDiscoveryInput, request: Reque
             "acceptance_boundary": result["acceptance_boundary"],
         })
     return result
+
+
+class ResearchDraftInput(BaseModel):
+    topic: str = Field(min_length=1, max_length=1000)
+    claims: list[str] = Field(min_length=1, max_length=100)
+    language: str = Field(default="en", min_length=2, max_length=3)
+    max_results_per_provider: int = Field(default=5, ge=1, le=5)
+
+
+@app.post("/api/production/research/draft")
+def create_production_research_draft(payload: ResearchDraftInput, request: Request):
+    """Return an editable source/claim ledger; claims stay unverified."""
+    _production_project_owner(request)
+    try:
+        discovery = discover_research_sources(
+            payload.topic,
+            language=payload.language,
+            max_results_per_provider=payload.max_results_per_provider,
+        )
+        if not discovery["sources"]:
+            raise HTTPException(status_code=503, detail={
+                "message": "No research candidates were returned; documentary production remains blocked.",
+                "provider_results": discovery["provider_results"],
+                "provider_errors": discovery["provider_errors"],
+            })
+        return build_research_draft(discovery, payload.claims)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
 @app.get("/api/production/runs/{run_id}/research-evidence")
