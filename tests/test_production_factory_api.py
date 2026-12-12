@@ -477,3 +477,97 @@ def test_research_draft_endpoint_blocks_when_discovery_has_no_candidates(monkeyp
     assert exc.value.status_code == 503
     assert "documentary production remains blocked" in exc.value.detail["message"]
 
+def _human_reviewable_research_package():
+    return {
+        "schema_version": 1,
+        "topic": "Hindi history",
+        "researched_at": "2026-12-12T10:00:00+00:00",
+        "sources": [
+            {
+                "id": "source-one",
+                "title": "Primary archive record",
+                "publisher": "National Archive",
+                "url": "https://archives.example.org/record/1",
+                "published_at": "2020-01-01",
+                "accessed_at": "2026-12-12",
+                "source_type": "primary",
+                "evidence_excerpt": "Excerpt reviewed against the original archive record.",
+            },
+            {
+                "id": "source-two",
+                "title": "Peer reviewed historical analysis",
+                "publisher": "University History Journal",
+                "url": "https://history.example.edu/article/2",
+                "published_at": "2021-02-01",
+                "accessed_at": "2026-12-12",
+                "source_type": "academic",
+                "evidence_excerpt": "Independent analysis reviewed by the human reviewer.",
+            },
+        ],
+        "claims": [{
+            "id": "claim-001",
+            "text": "The documented event occurred in the stated year.",
+            "claim_type": "factual",
+            "status": "corroborated",
+            "source_ids": ["source-one", "source-two"],
+            "evidence_notes": "Both original records were opened and compared; each independently supports the date.",
+        }],
+    }
+
+
+def test_research_review_endpoint_is_registered_and_feature_gated():
+    route = next(
+        route for route in main.app.routes
+        if getattr(route, "path", None) == "/api/production/research/review"
+    )
+    assert "POST" in route.methods
+    assert access_control.feature_for_path("/api/production/research/review") == "production"
+
+
+def test_research_review_requires_explicit_human_attestation(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-1")
+    payload = main.ResearchReviewInput(
+        package=_human_reviewable_research_package(),
+        reviewer_attestation=False,
+        reviewer_notes="Reviewed the listed sources and compared the dates.",
+    )
+    with pytest.raises(HTTPException) as exc:
+        main.review_production_research(payload, object())
+    assert exc.value.status_code == 403
+
+
+def test_research_review_returns_structural_gate_and_human_review_boundary(monkeypatch):
+    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-1")
+    payload = main.ResearchReviewInput(
+        package=_human_reviewable_research_package(),
+        reviewer_attestation=True,
+        reviewer_notes="Opened both cited records and checked that each supports the stated date.",
+    )
+    result = main.review_production_research(payload, object())
+    assert result["reviewer"] == "owner-1"
+    assert result["production_gate_passed"] is True
+    assert result["gate_type"] == "STRUCTURAL_TRACEABILITY_WITH_HUMAN_ATTESTATION"
+    assert result["validation"]["valid"] is True
+    assert result["validation"]["sha256"]
+    assert "does not independently authenticate publishers" in result["acceptance_boundary"]
+    assert "research_evidence" in result["next_action"]
+
+
+def test_research_review_keeps_gate_closed_for_unverified_claims(monkeypatch):
+    monkeypatch.setattr(main, "_production_project_owner", lambda request: "owner-1")
+    package = _human_reviewable_research_package()
+    package["claims"][0]["status"] = "unverified"
+    package["claims"][0]["source_ids"] = []
+    package["claims"][0]["evidence_notes"] = ""
+    payload = main.ResearchReviewInput(
+        package=package,
+        reviewer_attestation=True,
+        reviewer_notes="Reviewed the available source records, but the claim is not yet supported.",
+    )
+    result = main.review_production_research(payload, object())
+    assert result["production_gate_passed"] is False
+    assert any("must be structurally corroborated" in error for error in result["validation"]["errors"])
+
