@@ -1365,6 +1365,45 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 worker_token=worker_token,
                 evidence=json.dumps(evidence_payload, ensure_ascii=False, sort_keys=True),
             )
+        def execute_candidate_research():
+            if stage_status("research") not in {"pending", "paused"}:
+                return
+                start_pipeline_stage("research")
+                try:
+                    language = "hi" if re.search(r"[\\u0900-\\u097f]", str(run.get("topic", ""))) else "en"
+                    discovery = discover_research_sources(
+                        str(run.get("topic", ""))[:1000], language=language, max_results_per_provider=3,
+                    )
+                    candidate_sources = discovery.get("sources", []) if isinstance(discovery, dict) else []
+                    if not candidate_sources:
+                        raise ResearchDiscoveryError("No public source candidates were returned.")
+                    discovery_payload = {
+                        "kind": "public_research_candidate_discovery",
+                        "schema_version": 1,
+                        "provider_status": discovery.get("provider_status", {}),
+                        "source_count": len(candidate_sources),
+                        "sources": candidate_sources[:10],
+                        "claim_verification": "NOT_PERFORMED",
+                        "claim_source_links_created_automatically": False,
+                        "human_source_review_required": True,
+                        "production_fact_check_pass": False,
+                    }
+                    transition_pipeline_stage(
+                        run_id, "research", "completed", owner_username=owner_username or "local",
+                        worker_token=worker_token,
+                        evidence=json.dumps(discovery_payload, ensure_ascii=False, sort_keys=True),
+                    )
+                    research_context_instruction += (
+                        "PUBLIC RESEARCH CANDIDATES (unverified; do not cite as proof or infer claim support):\\n"
+                        + json.dumps(candidate_sources[:10], ensure_ascii=False)
+                        + "\\nEvery factual claim remains unverified until a human links and reviews source evidence.\\n"
+                    )
+                except (ResearchDiscoveryError, ValueError, TypeError) as exc:
+                    transition_pipeline_stage(
+                        run_id, "research", "skipped", owner_username=owner_username or "local",
+                        worker_token=worker_token,
+                        issues=[f"Research discovery not completed: {str(exc)[:300]}", "Factual claims remain unverified."],
+                    )
         # Deterministic intake executor: validate and fingerprint the actual run brief
         # before any model handoff. This is evidence-backed execution, not a model claim.
         if stage_status("intake") in {"pending", "paused"}:
@@ -1405,53 +1444,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             start_pipeline_stage("planning")
             topic_text = str(run.get("topic", "")).strip()
             documentary = run["format_id"] in DOCUMENTARY_FORMAT_IDS
-            planning_payload = {
-                "kind": "deterministic_production_plan",
-                "schema_version": 1,
-                "run_id": run_id,
-                "topic_sha256": hashlib.sha256(topic_text.encode("utf-8")).hexdigest(),
-                "format_id": run["format_id"],
-                "format_name": selected.get("name"),
-                "deliverables": [
-                    "Hindi-first script and scene plan",
-                    "visual prompts and continuity requirements",
-                    "voice/audio assets",
-                    "edit timeline and localization assets",
-                    "quality report and delivery manifest",
-                ],
-                "acceptance_criteria": [
-                    "All claims trace to supplied research evidence; unresolved claims remain flagged",
-                    "Documentary visuals use real model inference or remain explicitly blocked",
-                    "No procedural slideshow is represented as cinematic AI generation",
-                    "Hindi-first narration meets the configured language validation threshold",
-                    "Audio/video codecs, duration, dimensions and frame rate are probed before acceptance",
-                    "Owner review is required before media generation and public publishing",
-                ],
-                "resource_constraints": {
-                    "paid_services_enabled": False,
-                    "external_gpu_or_hosting_enabled": False,
-                    "local_open_source_preferred": True,
-                    "budget_authorized": False,
-                },
-                "gated_actions": {
-                    "media_generation": "owner_review_required",
-                    "public_publishing": "explicit_owner_approval_per_action",
-                    "deployment": "explicit_owner_approval_required",
-                },
-                "documentary_evidence_required": documentary,
-                "research_evidence_sha256": research_record.get("sha256") if research_record else None,
-                "status": "PLAN_CREATED_NOT_EXECUTED",
-            }
-            if not topic_text or len(topic_text) > 5000:
-                raise ValueError("Production planning requires a valid topic.")
-            transition_pipeline_stage(
-                run_id, "planning", "completed", owner_username=owner_username or "local",
-                worker_token=worker_token,
-                evidence=json.dumps(planning_payload, ensure_ascii=False, sort_keys=True),
-            )
-        # Discover public research candidates when this format has no research
-        # specialist and no pre-reviewed documentary ledger. Candidates are never
-        # treated as verified facts or linked to claims automatically.
+   cally.
         research_roles = next(
             (item.get("roles", []) for item in role_routing["stages"] if item["stage_id"] == "research"),
             [],
@@ -1513,15 +1506,18 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 if active_pipeline_stage and active_pipeline_stage != "quality":
                     complete_pipeline_stage(active_pipeline_stage, "All assigned specialist deliverables passed their independent checkers.")
                 active_pipeline_stage = next_stage
-                if (active_pipeline_stage and research_record
+                if (active_pipeline_stage
                         and not next(stage for stage in role_routing["stages"] if stage["stage_id"] == "research")["roles"]
                         and stage_order.get(active_pipeline_stage, 99) > stage_order.get("research", 3)
-                        and stage_status("research") == "pending"):
-                    start_pipeline_stage("research")
-                    complete_pipeline_stage(
-                        "research",
-                        "Persisted documentary research ledger structurally validated; source contents still require human fact-check.",
-                    )
+                        and stage_status("research") in {"pending", "paused"}):
+                    if research_record:
+                        start_pipeline_stage("research")
+                        complete_pipeline_stage(
+                            "research",
+                            "Persisted documentary research ledger structurally validated; source contents still require human fact-check.",
+                        )
+                    else:
+                        execute_candidate_research()
                 if active_pipeline_stage:
                     start_pipeline_stage(active_pipeline_stage)
             if role in approved_roles:
