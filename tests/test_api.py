@@ -4636,6 +4636,9 @@ def test_owner_feature_readiness_api_is_honest_and_does_not_leak_server_paths(tm
     assert response.status_code == 200
     report = response.json()
     assert report["feature_count"] >= 30
+    assert report["source_present_count"] == 0
+    assert report["source_missing_count"] == report["feature_count"]
+    assert report["features"][0]["source_paths"]
     assert report["runtime_verified_count"] == 0
     assert report["device_verified_count"] == 0
     assert report["completion_percentage"] is None
