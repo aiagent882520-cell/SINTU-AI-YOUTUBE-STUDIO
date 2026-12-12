@@ -161,3 +161,21 @@ def test_cinematic_video_gate_rejects_still_image_slideshow_fallback():
     assert main._cinematic_video_requirement_error({
         "local_image_to_video_available": True,
     }) is None
+
+
+
+def test_cinematic_image_gate_rejects_procedural_illustration_fallback():
+    assert main._cinematic_image_requirement_error({
+        "ai_available": False,
+        "local_available": True,
+        "local_engine": "SINTU Procedural Art (offline)",
+        "local_diagnostics": {"reason": "ComfyUI is offline."},
+    }) == (
+        "AI cinematic production requires real local ComfyUI generative-AI images for every scene; "
+        "procedural illustrations are not accepted as AI images. ComfyUI is offline."
+    )
+    assert main._cinematic_image_requirement_error({
+        "ai_available": True,
+        "local_available": True,
+        "ai_engine": "ComfyUI (local generative AI)",
+    }) is None
