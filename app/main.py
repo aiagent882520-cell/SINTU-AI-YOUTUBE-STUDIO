@@ -6845,7 +6845,7 @@ def _produce_approved_run_media(
                                 style="documentary" if is_documentary else "cinematic",
                                 reference_image_id=image_id,
                                 duration_seconds=payload.seconds_per_scene,
-                                _status=video_capability,
+                                _status=video_capability, require_local=True,
                             )
                             last_clip_error = None
                             break
