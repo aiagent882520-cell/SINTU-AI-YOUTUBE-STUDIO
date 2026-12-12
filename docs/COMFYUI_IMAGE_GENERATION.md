@@ -127,3 +127,89 @@ The tool includes only decodable images whose `.source.json` sidecar records tha
 exact `reference_image_id`. The sheet prints each image ID and recorded source.
 It deliberately provides no automated identity score: compare face, clothing,
 silhouette, age cues, and other character traits manually before approving scenes.
+
+
+## Separate Linux/NVIDIA host and secure Termux connection
+
+The Android phone audit showed about 1.48 GiB available RAM. Do not download
+SDXL weights or attempt a CPU diffusion install on that phone. The supported
+path is to run ComfyUI on a separate Linux/NVIDIA host and connect from Termux
+through an SSH local-forward. The SSH tunnel makes the remote service appear
+at the phone's loopback address, so SINTU's existing local-only URL allowlist
+does not need to be weakened.
+
+### 1. Read-only host preflight
+
+On the Linux host, clone/update the SINTU repository and run:
+
+```bash
+python scripts/comfyui_host_preflight.py
+```
+
+The SDXL host profile requires Linux, 16 GiB currently available system RAM,
+40 GiB free disk, a working NVIDIA driver/ `nvidia-smi`, and at least 10 GiB
+VRAM on one GPU. These are conservative admission checks, not a guarantee of
+speed or quality. The script is read-only: it never installs software,
+downloads model weights, or starts ComfyUI.
+
+### 2. Install ComfyUI on the eligible host
+
+Use a dedicated account and Python virtual environment. Install a PyTorch build
+whose CUDA runtime matches the installed NVIDIA driver using the official
+PyTorch install selector, then install ComfyUI's pinned requirements. Verify
+`python -c "import torch; print(torch.cuda.is_available())"` returns `True`
+before proceeding. Follow the current ComfyUI installation instructions for
+the host's supported Python version; do not copy a random CUDA wheel command
+from an unrelated machine.
+
+Start ComfyUI bound to loopback only:
+
+```bash
+cd ~/ComfyUI
+. .venv/bin/activate
+python main.py --listen 127.0.0.1 --port 8188
+```
+
+Do not bind to `0.0.0.0`, create a public port-forward, or expose the
+unauthenticated ComfyUI API to the internet. Place a legally obtained,
+license-reviewed `sd_xl_base_1.0.safetensors` checkpoint in
+`~/ComfyUI/models/checkpoints/`. Model weights are intentionally not bundled
+or silently downloaded by SINTU.
+
+### 3. Connect from Termux without opening a public port
+
+Install OpenSSH in Termux if needed, then run from the SINTU repository:
+
+```bash
+bash scripts/comfyui_ssh_tunnel.sh <linux-host-or-vpn-ip> <ssh-user>
+```
+
+Use SSH key authentication and a trusted private network/VPN. Keep the tunnel
+process running. It binds only `127.0.0.1:8188` on the phone and forwards to
+`127.0.0.1:8188` on the Linux host. Do not paste SSH passwords or private
+keys into chat.
+
+In a second Termux session, configure SINTU's existing SDXL workflow:
+
+```bash
+bash scripts/setup_comfyui_image.sh
+```
+
+The setup script preserves unrelated `.env` entries and sets mode 0600.
+Restart SINTU, then verify the image status endpoint reports ComfyUI reachable,
+the SDXL workflow valid, required nodes verified, and an installed checkpoint.
+If any check fails, image generation remains unavailable rather than silently
+falling back to procedural art.
+
+### 4. Real acceptance
+
+Run the strict documentary acceptance command only after the live host and
+Piper Hindi voice are configured:
+
+```bash
+python scripts/live_e2e.py --offline-video --require-ai-images --require-piper-voice
+```
+
+All 15 scenes must report the ComfyUI local-AI provider and Piper TTS. This
+does not prove visual identity consistency; use the reference workflow and
+manual contact-sheet review for that. It also does not publish to YouTube.
