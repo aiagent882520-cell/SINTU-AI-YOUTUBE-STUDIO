@@ -4261,6 +4261,15 @@ def test_documentary_run_rejects_unverified_factual_claims_before_workers_start(
 
 def test_documentary_run_persists_evidence_before_scheduling_workers(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
+    # Explicit principal-Owner attestation is now required before any documentary run.
+    monkeypatch.setattr(main, "_require_principal_ai_owner", lambda request: "local")
+    review = client.post("/api/production/research/review", json={
+        "package": _documentary_research_package(),
+        "reviewer_attestation": True,
+        "reviewer_notes": "Opened both source records and reviewed their support for the documentary claim.",
+    })
+    assert review.status_code == 200, review.text
+    assert review.json()["attestation_persisted"] is True
     run_id = "a" * 32
     scheduled = []
     monkeypatch.setattr(main, "create_production_run", lambda fmt, topic, owner: {
