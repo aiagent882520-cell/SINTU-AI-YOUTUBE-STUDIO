@@ -71,7 +71,7 @@ from .youtube_upload import transfer_resumable_upload, sha256_file as youtube_sh
 from .offline_media import (OfflineMediaError, MAX_MEDIA_BYTES, import_media_file, list_offline_media, get_offline_media_path)
 from .documentary_research import DOCUMENTARY_FORMAT_IDS, validate_documentary_evidence_for_production
 from .documentary_routing import uses_procedural_2d
-from .research_evidence_store import save_research_evidence, get_research_evidence
+from .research_evidence_store import (save_research_evidence, get_research_evidence, save_research_review_attestation, get_research_review_attestation)
 from .research_discovery import build_research_draft, discover_research_sources
 from .resumable_media_upload import (ResumableUploadError, create_upload, get_upload, append_upload_chunk, complete_upload)
 
@@ -5542,6 +5542,15 @@ def start_production_run(payload: ProductionRunInput, background_tasks: Backgrou
                 "message": "Documentary research evidence failed the structural production gate.",
                 "validation": evidence_validation,
             })
+        try:
+            review_attestation = get_research_review_attestation(DB_PATH, evidence_validation["sha256"])
+        except (OSError, ValueError, sqlite3.Error):
+            raise HTTPException(status_code=503, detail="Owner research review attestation could not be verified; production was not started.") from None
+        if not review_attestation:
+            raise HTTPException(
+                status_code=403,
+                detail="Documentary production requires a persisted principal-Owner review attestation for this exact research package.",
+            )
     try:
         run = create_production_run(payload.format_id, payload.topic, owner)
     except ValueError as exc:
@@ -5856,12 +5865,22 @@ def review_production_research(payload: ResearchReviewInput, request: Request):
     if not payload.reviewer_notes.strip():
         raise HTTPException(status_code=422, detail="Reviewer notes are required.")
     validation = validate_documentary_evidence_for_production(payload.package)
+    attestation = None
+    if validation["valid"]:
+        try:
+            attestation = save_research_review_attestation(
+                DB_PATH, payload.package, owner, payload.reviewer_notes, validation
+            )
+        except (OSError, ValueError, sqlite3.Error):
+            raise HTTPException(status_code=503, detail="Owner research review attestation could not be persisted.") from None
     return {
         "reviewer": owner,
         "reviewed_at": datetime.now(timezone.utc).isoformat(),
         "reviewer_notes": payload.reviewer_notes.strip(),
         "validation": validation,
         "production_gate_passed": validation["valid"] is True,
+        "attestation_persisted": bool(attestation),
+        "attestation": attestation,
         "gate_type": "STRUCTURAL_TRACEABILITY_WITH_HUMAN_ATTESTATION",
         "acceptance_boundary": (
             "Human attestation and structural traceability only. This endpoint does not "
