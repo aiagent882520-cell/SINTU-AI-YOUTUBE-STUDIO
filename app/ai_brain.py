@@ -14,6 +14,9 @@ from .policy import paid_upgrades_allowed
 
 load_dotenv()
 
+# Strict allowlist: Phase 1 may call only models currently priced as Free by Google.
+GEMINI_FREE_MODELS = {"gemini-2.5-flash-lite"}
+
 SYSTEM_INSTRUCTIONS = (
     "You are SINTU AI STUDIO's production assistant. Create complete, practical "
     "creator deliverables in the user's language. Follow the selected workflow's "
@@ -233,7 +236,10 @@ def _selected_provider(selected_override=None):
         # Free-first: auto always selects the local model. Paid providers are never auto-enabled.
         return "local"
     if selected == "gemini":
-        # Explicitly selected Google Gemini Free Tier model only; quota is provider-controlled.
+        # Never allow a configurable paid Gemini model while the zero-cost rule is active.
+        model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip()
+        if model not in GEMINI_FREE_MODELS:
+            raise ProviderNotConfigured("Zero-cost mode में केवल allowlisted Gemini Free Tier model gemini-2.5-flash-lite अनुमत है।")
         if not status["gemini"]["configured"]:
             raise ProviderNotConfigured("Gemini Free Tier चुना गया है, लेकिन GEMINI_API_KEY server पर set नहीं है।")
         return "gemini"
