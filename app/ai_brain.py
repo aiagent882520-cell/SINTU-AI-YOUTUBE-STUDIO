@@ -395,6 +395,44 @@ def _generate_gemini(user_input: str) -> str:
 
 
 
+def _generate_groq(user_input: str) -> str:
+    """Call Groq's OpenAI-compatible API using an allowlisted Free-tier model."""
+    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip()
+    if model not in GROQ_FREE_MODELS:
+        raise ProviderNotConfigured("Configured Groq model is not allowlisted for zero-cost mode.")
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": SYSTEM_INSTRUCTIONS},
+            {"role": "user", "content": user_input},
+        ],
+        "temperature": 0.7,
+        "max_tokens": 8192,
+    }
+    request = urllib.request.Request(
+        "https://api.groq.com/openai/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + os.environ["GROQ_API_KEY"],
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise ProviderRequestError(f"Groq Free API returned HTTP {exc.code}. Check key and Free-tier quota.") from None
+    except (urllib.error.URLError, TimeoutError):
+        raise ProviderRequestError("Groq Free API connection timed out or network is unavailable.") from None
+    choices = data.get("choices", [])
+    message = choices[0].get("message", {}) if choices and isinstance(choices[0], dict) else {}
+    output = message.get("content", "")
+    if not isinstance(output, str) or not output.strip():
+        raise ProviderRequestError("Groq Free API returned an empty response.")
+    return output.strip()
+
+
 def _generate_claude(user_input: str) -> str:
     """Generate text through Anthropic's official Messages API."""
     model = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
