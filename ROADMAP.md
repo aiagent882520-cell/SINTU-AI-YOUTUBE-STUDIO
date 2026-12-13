@@ -28,15 +28,15 @@
 - Google Gemini Developer API pricing currently lists no Free Tier for the image-generation models checked; Gemini text Free Tier does not imply free image generation.
 - Hugging Face Inference Providers currently list no included monthly credits for Free users; pay-as-you-go may charge.
 - Pollinations' current API docs direct developers to obtain a secret key; a dependable no-billing daily quota was not verified.
-- Therefore none of these external API adapters are called automatically. The provider panel explains their locked status. Re-evaluate only against official pricing/quota terms before enabling.
+- Therefore none of these external API adapters are called automatically. ChatGPT/Gemini mobile-app generation plus per-scene upload is the default zero-cost workflow; ComfyUI is optional and only available when a local server/model is ready. The provider selector lists Pollinations, Hugging Face and paid OpenAI image API as locked until verified no-billing entitlement or Owner approval exists.
 
 1. Polish Phase 1 research outline into readable Hindi cards/bullets.
 2. Import saved Phase 1 projects directly into Phase 2.
 3. Hindi Edge TTS: Pratham alias -> `hi-IN-MadhurNeural`; Priyamvada alias -> `hi-IN-SwaraNeural`. Scene-wise MP3 generation, audio playback/download.
 4. Auto SRT generation from scene dialogue and planned scene durations. Timing is scene-level approximation, not forced-alignment/word-level synchronization.
-5. Character/style consistency prompt lock and local ComfyUI AI image generation with provenance. No paid or metered API fallback. This requires a working local ComfyUI model/workflow on the device.
+5. Character/style consistency prompt lock. ChatGPT/Gemini mobile-app image generation and per-scene upload is the default manual workflow; optional local ComfyUI AI generation is available only when its server/model/workflow is ready. No paid or metered API fallback.
 6. Per-scene "Copy Prompt for ChatGPT/Gemini App" and safe JPG/PNG/WEBP manual image upload (15 MB cap), owner-scoped SQLite asset record and provenance. Manual app images are not labelled as SINTU-generated.
-7. Image provider status/zero-cost gate: local ComfyUI is the only automatic API-free image generator; Gemini image API, Hugging Face Inference Providers and Pollinations remain locked until a verifiable no-billing free entitlement exists. OpenAI paid image API remains locked. No billable provider probing or hidden fallback.
+7. Image provider selector defaults to ChatGPT/Gemini app manual upload; optional ComfyUI can be explicitly selected when ready. Gemini API image, Hugging Face Inference Providers and Pollinations remain locked until a verifiable no-billing free entitlement exists. OpenAI paid image API remains locked in Zero-Cost Mode. No billable provider probing or hidden fallback.
 8. SQLite asset metadata, owner-scoped media access, bounded output and file validation.
 9. Unit/API tests, GitHub CI, then Owner's real Termux voice/image acceptance.
 
