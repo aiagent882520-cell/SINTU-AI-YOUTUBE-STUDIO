@@ -10,7 +10,7 @@ import urllib.request
 from dotenv import load_dotenv
 
 from .agent_orchestrator import workflow_team, orchestration_summary
-from .policy import paid_upgrades_allowed
+from .policy import paid_upgrades_allowed, zero_cost_mode_enabled
 
 load_dotenv()
 
@@ -256,10 +256,12 @@ def _provider_candidates(selected_override=None):
         return [selected]
     if selected not in ("openai", "deepseek", "claude"):
         raise ProviderRequestError("AI_PROVIDER must be auto, local, gemini, groq, openai, deepseek, or claude.")
-    if not paid_upgrades_allowed():
+    if zero_cost_mode_enabled():
         raise ProviderNotConfigured("Zero-cost mode is enabled. Paid AI providers are blocked.")
+    if not paid_upgrades_allowed():
+        raise ProviderNotConfigured("Paid upgrade locked: revenue confirmation and explicit Owner approval are required.")
     if not status[selected]["configured"]:
-        raise ProviderNotConfigured(f"{selected} API key is not configured.")
+        raise ProviderNotConfigured(f"{selected} API key server par set nahi hai.")
     return [selected]
 
 
