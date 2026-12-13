@@ -261,3 +261,16 @@ def test_ollama_generation_rejects_remote_endpoint_before_network(monkeypatch):
     with pytest.raises(ai_brain.ProviderNotConfigured, match="remote endpoints are disabled"):
         ai_brain._generate_ollama("hello")
     assert called == []
+
+def test_local_openai_compatible_rejects_invalid_port(monkeypatch):
+    monkeypatch.setenv("LOCAL_OPENAI_BASE_URL", "http://127.0.0.1:99999/v1")
+    status = ai_brain._local_openai_compatible_status()
+    assert status["service_running"] is False
+    assert status["model_available"] is False
+
+
+def test_ollama_status_rejects_invalid_port(monkeypatch):
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://127.0.0.1:99999")
+    status = ai_brain._ollama_status()
+    assert status["service_running"] is False
+    assert status["model_available"] is False
