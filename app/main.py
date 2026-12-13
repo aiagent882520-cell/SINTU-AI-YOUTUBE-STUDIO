@@ -6592,6 +6592,9 @@ def _produce_approved_run_media(
                 cached = cached_scene_images[scene_number - 1] if scene_number <= len(cached_scene_images) else None
                 cached_id = cached.get("image_id") if isinstance(cached, dict) else None
                 cached_provider = cached.get("provider") if isinstance(cached, dict) else None
+                cached_image_local = cached.get("local") if isinstance(cached, dict) else None
+                cached_image_kind = cached.get("kind") if isinstance(cached, dict) else None
+                cached_image_format = cached.get("format") if isinstance(cached, dict) else None
                 cached_prompt_hash = cached.get("prompt_sha256") if isinstance(cached, dict) else None
                 cached_reference_id = cached.get("reference_image_id") if isinstance(cached, dict) else None
                 cached_image_sha = cached.get("sha256") if isinstance(cached, dict) else None
@@ -6601,6 +6604,9 @@ def _produce_approved_run_media(
                 if (cached_image_path is not None and cached_image_path.is_file() and not cached_image_path.is_symlink()
                         and cached_prompt_hash == image_prompt_hash
                         and cached_reference_id == character_reference_id
+                        and cached_image_local is True
+                        and cached_image_kind == "scene"
+                        and cached_image_format == "JPEG"
                         and isinstance(cached_image_sha, str) and re.fullmatch(r"[a-f0-9]{64}", cached_image_sha)
                         and isinstance(cached_image_size, int) and not isinstance(cached_image_size, bool)
                         and isinstance(cached_provider, str) and cached_provider.strip()):
@@ -6623,6 +6629,18 @@ def _produce_approved_run_media(
                     )
                     image_id = image_result["image_id"]
                     provider = str(image_result.get("provider", "")).strip()
+                    image_metadata = image_result.get("metadata") if isinstance(image_result.get("metadata"), dict) else {}
+                    if (image_result.get("local") is not True
+                            or image_metadata.get("provider") != provider
+                            or image_metadata.get("kind") != "scene"
+                            or image_metadata.get("format") != "JPEG"
+                            or not isinstance(image_metadata.get("width"), int)
+                            or not isinstance(image_metadata.get("height"), int)
+                            or image_metadata.get("width", 0) < 256
+                            or image_metadata.get("height", 0) < 256):
+                        raise RenderFailed(
+                            f"Scene {scene_number} image lacks verified local AI scene metadata."
+                        )
                     cached_image_path = IMAGE_DIR / f"{image_id}.jpg"
                     if cached_image_path.is_symlink() or not cached_image_path.is_file():
                         raise RenderFailed("Image generator did not persist a safe scene image.")
@@ -6640,6 +6658,7 @@ def _produce_approved_run_media(
                 created_image_providers.append(provider)
                 created_image_checkpoints.append({
                     "image_id": image_id, "provider": provider,
+                    "local": True, "kind": "scene", "format": "JPEG",
                     "prompt_sha256": image_prompt_hash,
                     "reference_image_id": character_reference_id,
                     "sha256": cached_image_sha, "size_bytes": cached_image_size,
