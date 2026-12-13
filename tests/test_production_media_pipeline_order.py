@@ -24,3 +24,22 @@ def test_media_pipeline_orders_images_voice_motion_and_final_render():
         < final_clip_render
         < storyboard_render
     )
+
+def test_production_media_input_exposes_explicit_local_speaker_choice():
+    from pydantic import ValidationError
+
+    assert main.ProductionMediaInput(voice="male").voice == "male"
+    assert main.ProductionMediaInput(voice="female").voice == "female"
+    try:
+        main.ProductionMediaInput(voice="child")
+    except ValidationError:
+        pass
+    else:
+        raise AssertionError("Unsupported age-specific voice must not be silently accepted.")
+
+
+def test_production_media_pipeline_uses_selected_speaker_and_binds_cache_to_it():
+    source = inspect.getsource(main._produce_approved_run_media)
+    assert "generate_voiceover(narration, payload.voice)" in source
+    assert 'candidate_audio_checkpoint.get("metadata", {}).get("voice_choice") == payload.voice' in source
+    assert '"metadata": {"voice_choice": payload.voice}' in source
