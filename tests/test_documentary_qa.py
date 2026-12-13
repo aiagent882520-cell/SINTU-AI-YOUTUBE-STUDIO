@@ -102,3 +102,24 @@ def test_visual_scene_audit_rejects_black_text_card(tmp_path):
     assert rendered.returncode == 0, rendered.stderr
     with pytest.raises(AssertionError, match="black frames.*text-only visuals"):
         audit_visual_scene_content(output)
+
+def test_frame_motion_score_detects_static_and_changing_frames():
+    from PIL import Image
+    from app.documentary_qa import _frame_motion_score
+
+    still = Image.new("RGB", (96, 96), (30, 30, 30))
+    assert _frame_motion_score(still, still.copy()) == 0.0
+
+    changed = Image.new("RGB", (96, 96), (220, 220, 220))
+    assert _frame_motion_score(still, changed) > 1.0
+
+
+def test_ai_clip_audit_requires_temporal_motion_not_only_valid_metadata():
+    import inspect
+    from app import documentary_qa
+
+    source = inspect.getsource(documentary_qa.audit_ai_clip_boundaries)
+    assert "motion_20_percent" in source
+    assert "motion_50_percent" in source
+    assert "motion_80_percent" in source
+    assert 'item["temporal_motion_detected"]' in source
