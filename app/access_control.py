@@ -19,6 +19,8 @@ FEATURE_KEYS = frozenset(item["key"] for item in FEATURES)
 
 _ROUTE_FEATURES = (
     ("/phase1", "ai_assistant"),
+    ("/phase2", "video_editor"),
+    ("/api/phase2", "video_editor"),
     ("/api/phase1", "ai_assistant"),
     ("/api/admin/provider-settings", "ai_settings"),
     ("/api/admin/integrations", "integrations"),
