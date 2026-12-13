@@ -244,7 +244,7 @@ def _image_to_video_workflow_error(workflow):
                 break
     if not reachable_targets:
         return (
-            "Image-to-video reference is disconnected: it must feed an image, start_image, "
+            "Image-to-video reference is disconnected from the uploaded reference image: it must feed an image, start_image, "
             "init_image, reference_image or latent_image input of the I2V conditioning node."
         )
 
