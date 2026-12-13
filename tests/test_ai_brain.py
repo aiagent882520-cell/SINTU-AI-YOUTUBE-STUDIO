@@ -31,17 +31,28 @@ def test_auto_provider_never_selects_paid_keys(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test")
     assert ai_brain._selected_provider() == "local"
 
-def test_explicit_provider_is_locked_until_revenue_and_approval(monkeypatch):
+def test_gemini_free_tier_is_allowed_without_paid_approval(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "gemini")
-    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-free-key")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "false")
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "false")
-    with pytest.raises(ai_brain.ProviderNotConfigured, match="Paid upgrade locked"):
+    assert ai_brain._selected_provider() == "gemini"
+
+
+def test_zero_cost_mode_blocks_paid_provider_even_if_paid_flags_are_true(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-paid-key")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
+    monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
+    with pytest.raises(ai_brain.ProviderNotConfigured, match="Zero-cost mode"):
         ai_brain._selected_provider()
 
 def test_explicit_provider_without_key_fails(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "gemini")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
     with pytest.raises(ai_brain.ProviderNotConfigured):
         ai_brain._selected_provider()
 
