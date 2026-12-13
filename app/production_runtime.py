@@ -1212,7 +1212,7 @@ def validate_preproduction_stage_output(stage_id: str, raw_output: str, *, docum
         prompts = payload.get("scene_prompts")
         if not isinstance(prompts, list) or any(not isinstance(item, str) for item in prompts):
             raise ValueError("Storyboard must contain a scene_prompts string array.")
-        lines = "SCENE PROMPTS\\n" + "\\n".join(
+        lines = "SCENE PROMPTS\n" + "\n".join(
             f"{index}. {prompt.strip()}" for index, prompt in enumerate(prompts, 1)
         )
         checked = validate_scene_prompt_section(lines, documentary=documentary)
