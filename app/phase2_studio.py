@@ -325,8 +325,8 @@ def image_provider_status():
         "zero_cost_mode": os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true",
         "default_provider": "chatgpt_app_upload",\n        "automatic_provider": None,
         "providers": [
-            {"id": "comfyui_local", "label": "ComfyUI Local AI", "status": "available" if local.get("available") else "not_ready",
-             "zero_cost": True, "automatic": True, "reason": local.get("reason") or "Local model and workflow required."},
+            {"id": "comfyui_local", "label": "ComfyUI Local AI (Optional)", "status": "available" if local.get("available") else "not_ready",
+             "zero_cost": True, "automatic": False, "optional": True, "reason": local.get("reason") or "Local model and workflow required."},
             {"id": "gemini_image_api", "label": "Gemini API Image", "status": "locked",
              "zero_cost": False, "automatic": False, "reason": "Official API pricing currently lists no free tier for image-generation models."},
             {"id": "huggingface_inference", "label": "Hugging Face Inference", "status": "locked",
@@ -334,7 +334,7 @@ def image_provider_status():
             {"id": "pollinations", "label": "Pollinations API", "status": "locked",
              "zero_cost": False, "automatic": False, "reason": "Current API flow requires a secret key; free quota and zero-billing entitlement are not verified."},
             {"id": "chatgpt_app_upload", "label": "ChatGPT/Gemini App Upload", "status": "manual",
-             "zero_cost": True, "automatic": False, "reason": "Generate in the mobile app yourself, then upload the resulting image to the selected scene."},
+             "zero_cost": True, "automatic": False, "default": True, "reason": "Generate in the mobile app yourself, then upload the resulting image to the selected scene."},
             {"id": "openai_paid_image", "label": "OpenAI Paid Image API", "status": "locked",
              "zero_cost": False, "automatic": False, "reason": "Blocked while SINTU_ZERO_COST_MODE=true; no automatic paid fallback."}
         ],
