@@ -183,15 +183,6 @@ def _image_to_video_workflow_error(workflow):
     if not targets:
         return "Image-to-video workflow must include a supported image-to-video conditioning node (SVD, Wan or equivalent)."
 
-    output_tokens = ("savevideo", "vhs_videocombine", "videocombine")
-    outputs = {
-        str(node_id) for node_id, node in workflow.items()
-        if isinstance(node, dict)
-        and any(token in str(node.get("class_type", "")).lower() for token in output_tokens)
-    }
-    if not outputs:
-        return "Image-to-video workflow must include a video file output node (SaveVideo or VideoCombine)."
-
     downstream = {str(node_id): set() for node_id in workflow}
     for node_id, node in workflow.items():
         inputs = node.get("inputs", {}) if isinstance(node, dict) else {}
@@ -218,6 +209,15 @@ def _image_to_video_workflow_error(workflow):
 
     if not reaches_target(reference_nodes[0], targets):
         return "Image-to-video conditioning node is disconnected from the uploaded reference image."
+
+    output_tokens = ("savevideo", "vhs_videocombine", "videocombine")
+    outputs = {
+        str(node_id) for node_id, node in workflow.items()
+        if isinstance(node, dict)
+        and any(token in str(node.get("class_type", "")).lower() for token in output_tokens)
+    }
+    if not outputs:
+        return "Image-to-video workflow must include a video file output node (SaveVideo or VideoCombine)."
     if not any(reaches_target(target, outputs) for target in targets):
         return "Video file output node is not connected downstream of the image-to-video conditioning node."
     return None
