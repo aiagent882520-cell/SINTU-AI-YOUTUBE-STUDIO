@@ -32,6 +32,12 @@
       <textarea id="factoryTopic" rows="4" maxlength="5000" placeholder="Hindi mein video ka topic aur brief likhein"></textarea>
       <label for="factoryFormat">Production format</label>
       <select id="factoryFormat"><option value="">Formats loading…</option></select>
+      <label for="factoryVoice">Hindi narration speaker</label>
+      <select id="factoryVoice">
+        <option value="male">पुरुष — Pratham (Piper)</option>
+        <option value="female">महिला — Priyamvada (Piper)</option>
+      </select>
+      <p class="factory-meta">Selected speaker is used for the final production narration. If that local voice model is unavailable, production stops rather than silently switching speakers.</p>
       <div class="factory-actions"><button id="factoryPlan" type="button">Build 21-stage plan</button><button id="factoryStart" type="button" disabled>Start internal production run</button></div>
       <p id="factoryNotice" role="status" aria-live="polite" class="factory-meta">Server se formats load ho rahe hain…</p>
       <div id="factoryPlanOutput"></div>
