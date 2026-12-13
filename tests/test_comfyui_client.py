@@ -1106,3 +1106,23 @@ def test_comfyui_rejects_local_urls_with_credentials_paths_or_query(monkeypatch)
 def test_comfyui_accepts_plain_local_url_with_optional_port(monkeypatch):
     monkeypatch.setenv("COMFYUI_BASE_URL", "http://localhost:8188/")
     assert comfyui_client._base_url() == "http://localhost:8188"
+
+
+def test_i2v_workflow_requires_output_from_the_same_reference_conditioned_branch():
+    valid = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_IMAGE__"}},
+        "2": {"class_type": "WanImageToVideo", "inputs": {"image": ["1", 0]}},
+        "3": {"class_type": "SaveVideo", "inputs": {"video": ["2", 0]}},
+    }
+    assert comfyui_client._image_to_video_workflow_error(valid) is None
+
+    disconnected_output = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_IMAGE__"}},
+        "2": {"class_type": "WanImageToVideo", "inputs": {"image": ["1", 0]}},
+        "3": {"class_type": "WanImageToVideo", "inputs": {"image": ["9", 0]}},
+        "4": {"class_type": "SaveVideo", "inputs": {"video": ["3", 0]}},
+        "9": {"class_type": "EmptyImage", "inputs": {}},
+    }
+    error = comfyui_client._image_to_video_workflow_error(disconnected_output)
+    assert error is not None
+    assert "same" in error or "reference-conditioned" in error
