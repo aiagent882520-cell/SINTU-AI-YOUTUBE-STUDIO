@@ -973,6 +973,8 @@ def update_admin_provider_settings(payload: ProviderSettingsInput):
     status = provider_status(payload.selected_provider)
     if payload.selected_provider in {"openai", "deepseek", "claude"} and not paid_upgrades_allowed():
         raise HTTPException(status_code=403, detail="Zero-cost mode is enabled; paid AI providers are blocked.")
+    if payload.selected_provider in {"openai", "deepseek", "claude"} and not status[payload.selected_provider]["configured"]:
+        raise HTTPException(status_code=400, detail=f"{payload.selected_provider} API key server par configured nahi hai.")
     if payload.selected_provider in {"gemini", "groq"} and not status[payload.selected_provider]["configured"]:
         raise HTTPException(status_code=400, detail=f"{payload.selected_provider} Free Tier API key server par configured nahi hai.")
     _set_app_setting("selected_provider", payload.selected_provider)
