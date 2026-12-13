@@ -1026,6 +1026,7 @@ def test_image_to_video_workflow_requires_reference_to_reach_conditioning_node()
             "fps": "__SINTU_FPS__", "prompt": "__SINTU_PROMPT__",
         }},
         "3": {"class_type": "KSampler", "inputs": {"latent_image": ["2", 0]}},
+        "4": {"class_type": "SaveVideo", "inputs": {"images": ["3", 0]}},
     }
     assert comfyui_client._image_to_video_workflow_error(workflow) is None
 
