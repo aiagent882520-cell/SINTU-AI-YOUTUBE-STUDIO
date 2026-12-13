@@ -1214,7 +1214,7 @@ def validate_preproduction_stage_output(stage_id: str, raw_output: str, *, docum
         if not isinstance(title, str) or not title.strip() or not isinstance(narration, str) or len(narration.strip()) < 250:
             raise ValueError("Script requires a title and at least 250 characters of narration.")
         letters = [char for char in narration if char.isalpha()]
-        devanagari = sum(1 for char in letters if "\\u0900" <= char <= "\\u097f")
+        devanagari = sum(1 for char in letters if "\u0900" <= char <= "\u097f")
         ratio = devanagari / len(letters) if letters else 0.0
         if ratio < 0.90:
             raise ValueError("Hindi-first script requires at least 90 percent Devanagari letters.")
