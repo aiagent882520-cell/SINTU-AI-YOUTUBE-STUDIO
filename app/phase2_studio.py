@@ -283,7 +283,7 @@ def get_asset(asset_id: str, request: Request, download: int = 0):
     if not row:
         raise HTTPException(status_code=404, detail="Media asset not found.")
     kind = row["asset_type"]
-    base = AUDIO_DIR if kind in {"audio", "subtitle"} else IMAGE_DIR
+    base = AUDIO_DIR if kind in {"audio", "subtitle"} else image_generator.IMAGE_DIR
     path = _safe_store(Path(row["path"]), base)
     mime = "audio/mpeg" if kind == "audio" else "application/x-subrip; charset=utf-8" if kind == "subtitle" else "image/jpeg"
     suffix = path.suffix.lower()
