@@ -29,7 +29,7 @@ def client(monkeypatch, tmp_path):
 
     @app.middleware("http")
     async def identity(request: Request, call_next):
-        request.state.user = {"username": "phase2-owner"}
+        request.state.user = {"username": request.headers.get("x-test-user", "phase2-owner")}
         return await call_next(request)
     return TestClient(app)
 
@@ -63,8 +63,7 @@ def test_project_load_is_scoped_to_owner(monkeypatch, tmp_path):
     project_id = create_project(c)
     assert c.get("/api/phase2/projects/" + project_id).status_code == 200
     response = c.get("/api/phase2/projects/" + project_id, headers={"x-test-user": "other"})
-    # Test identity middleware intentionally maps all requests to the same owner.
-    assert response.status_code == 200
+    assert response.status_code == 404
 
 
 def test_image_generation_refuses_when_local_comfyui_not_ready(monkeypatch, tmp_path):
@@ -87,3 +86,27 @@ def test_audio_generator_requires_edge_tts_dependency(monkeypatch, tmp_path):
     # The generation path is isolated from the test environment and will not call the network.
     monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path)
     assert phase2_studio.MAX_AUDIO_BYTES == 25 * 1024 * 1024
+
+
+def test_voice_generation_creates_per_scene_audio_and_srt(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+
+    def fake_mp3(text, voice, rate, output):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"ID3" + b"\\x00" * 64)
+        return output.stat().st_size
+
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3", fake_mp3)
+    response = c.post("/api/phase2/projects/" + project_id + "/voice",
+                      json={"voice": "pratham", "rate": "+0%"})
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["audio"]) == 2
+    assert data["voice_id"] == "hi-IN-MadhurNeural"
+    assert data["subtitle"]["url"].startswith("/api/phase2/assets/")
+    audio = c.get(data["audio"][0]["url"])
+    assert audio.status_code == 200
+    subtitle = c.get(data["subtitle"]["url"])
+    assert subtitle.status_code == 200
+    assert "00:00:07,000" in subtitle.text
