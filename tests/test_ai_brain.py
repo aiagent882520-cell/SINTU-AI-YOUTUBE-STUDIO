@@ -6,6 +6,7 @@ from app import ai_brain
 
 def test_provider_status_never_exposes_keys(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "secret-test-value")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-secret-test-value")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setattr(ai_brain, "_ollama_status", lambda: {
         "service_running": False, "model_available": False,
@@ -17,12 +18,15 @@ def test_provider_status_never_exposes_keys(monkeypatch):
     })
     status = ai_brain.provider_status()
     assert status["openai"]["configured"] is True
+    assert status["groq"]["configured"] is True
     assert "secret-test-value" not in repr(status)
+    assert "groq-secret-test-value" not in repr(status)
 
 def test_auto_provider_is_always_free_local(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "auto")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     assert ai_brain._selected_provider() == "local"
 
 def test_auto_provider_never_selects_paid_keys(monkeypatch):
