@@ -1440,10 +1440,10 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
         )
         for stage in role_routing["stages"]:
             stage_id = stage["stage_id"]
-            # Unassigned pre-approval stages are marked skipped; the authenticated
-            # post-Owner media executor may explicitly reopen its media checkpoints.
+            # Selected preproduction stages remain pending for bounded local-AI fallback executors;
+            # other unassigned stages are explicitly skipped rather than falsely completed.
             if (stage_id in {"intake", "planning", "research", "strategy",
-                              "storyboard", "character_bible", "visual_development"}
+                              "script", "storyboard", "character_bible", "visual_development"}
                     or stage_order.get(stage_id, 99) > stage_order.get("quality", 15)
                     or stage["roles"] or (stage_id == "quality" and REVIEWERS)
                     or (stage_id == "research" and research_record)):
