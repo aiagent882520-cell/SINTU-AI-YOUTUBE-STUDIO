@@ -38,7 +38,7 @@ The repository is an established FastAPI/Python application with static HTML/CSS
 4. Structured deliverables: research outline, script, scene-by-scene breakdown, character bible, storyboard prompts, camera direction, and YouTube SEO (title, description, tags, chapters, thumbnail prompt).
 5. Save and reopen projects using SQLite.
 6. Export project output as JSON and Markdown.
-7. Support local inference and Google Gemini Free Tier. Show provider/model and execution outcome; never expose secrets to the browser. Paid providers remain blocked in zero-cost mode.
+7. Support Gemini Free Tier -> Groq Free Tier -> local inference. Show actual provider/model and execution outcome; never expose secrets to the browser. Paid providers remain blocked in zero-cost mode.
 8. Unit/API tests for validation, SQLite persistence, export, free-provider routing, zero-cost enforcement, and failure handling.
 
 ### Phase 1 completion gates
