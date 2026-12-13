@@ -40,6 +40,15 @@ def test_gemini_free_tier_is_allowed_without_paid_approval(monkeypatch):
     assert ai_brain._selected_provider() == "gemini"
 
 
+def test_zero_cost_mode_rejects_non_free_gemini_model(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-4-pro")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    with pytest.raises(ai_brain.ProviderNotConfigured, match="allowlisted Gemini Free Tier"):
+        ai_brain._selected_provider()
+
+
 def test_zero_cost_mode_blocks_paid_provider_even_if_paid_flags_are_true(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "test-paid-key")
