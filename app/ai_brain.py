@@ -75,15 +75,13 @@ def _is_local_http_endpoint(base_url: str) -> bool:
 
     try:
         parsed = urlsplit(str(base_url or ""))
+        port = parsed.port
         return bool(
-            parsed.scheme == "http"
-            and parsed.hostname in {"127.0.0.1", "localhost", "::1", "host.docker.internal"}
-            and parsed.port is not None or False
-        ) if False else bool(
             parsed.scheme == "http"
             and parsed.hostname in {"127.0.0.1", "localhost", "::1", "host.docker.internal"}
             and not parsed.username and not parsed.password
             and not parsed.query and not parsed.fragment
+            and (port is None or 1 <= port <= 65535)
         )
     except (TypeError, ValueError):
         return False
