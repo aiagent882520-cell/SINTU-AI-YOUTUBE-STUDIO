@@ -97,8 +97,11 @@ def _parse_output(raw: str) -> dict:
         raise HTTPException(status_code=502, detail="AI ने valid structured JSON नहीं दिया। कोई नकली output save नहीं किया गया; फिर से प्रयास करें।") from None
     if not isinstance(result, dict) or not REQUIRED_OUTPUT_KEYS.issubset(result):
         raise HTTPException(status_code=502, detail="AI output में जरूरी sections अधूरे हैं। Output save नहीं किया गया।")
-    if not isinstance(result["research_outline"], list) or not isinstance(result["scenes"], list):
-        raise HTTPException(status_code=502, detail="AI output का research_outline या scenes format गलत है।")
+    for key in ("research_outline", "scenes", "character_bible", "storyboard_prompts", "camera_direction"):
+        if not isinstance(result[key], list) or not result[key]:
+            raise HTTPException(status_code=502, detail="AI output में " + key + " खाली है या list format में नहीं है।")
+    if not all(isinstance(item, dict) for item in result["scenes"]):
+        raise HTTPException(status_code=502, detail="AI output के scene records सही object format में नहीं हैं।")
     if not isinstance(result["script"], str) or not result["script"].strip():
         raise HTTPException(status_code=502, detail="AI output में script खाली है।")
     if not isinstance(result["seo"], dict):
@@ -106,6 +109,8 @@ def _parse_output(raw: str) -> dict:
     for key in ("title", "description", "tags", "chapters", "thumbnail_prompt"):
         if key not in result["seo"]:
             raise HTTPException(status_code=502, detail="AI output में SEO का " + key + " section नहीं है।")
+    if not isinstance(result["seo"]["tags"], list) or not isinstance(result["seo"]["chapters"], list):
+        raise HTTPException(status_code=502, detail="AI output में SEO tags और chapters list होनी चाहिए।")
     return result
 
 
@@ -183,6 +188,10 @@ def get_project(project_id: str, request: Request):
 @router.post("/generate")
 def generate(payload: GenerateInput, request: Request):
     ensure_schema()
+    if payload.mode == "REFINE" and not payload.previous_output:
+        raise HTTPException(status_code=400, detail="REFINE के लिए previous_output जरूरी है। पहले saved project खोलें।")
+    if payload.mode == "REFINE" and not payload.refinement.strip():
+        raise HTTPException(status_code=400, detail="REFINE mode में बताएं कि क्या सुधारना है।")
     project_id = secrets.token_hex(16)
     now = _now()
     try:
