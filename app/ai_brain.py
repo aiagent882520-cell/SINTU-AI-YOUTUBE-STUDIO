@@ -15,7 +15,7 @@ from .policy import paid_upgrades_allowed
 load_dotenv()
 
 # Strict allowlist: Phase 1 may call only models currently priced as Free by Google.
-GEMINI_FREE_MODELS = {"gemini-2.5-flash-lite"}
+GEMINI_FREE_MODELS = {"gemini-3.5-flash-lite"}
 GROQ_FREE_MODELS = {"openai/gpt-oss-20b"}
 
 SYSTEM_INSTRUCTIONS = (
@@ -218,7 +218,7 @@ def provider_status(selected_override=None):
         },
         "gemini": {
             "configured": bool(os.getenv("GEMINI_API_KEY")),
-            "model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite"),
+            "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         },
         "groq": {
             "configured": bool(os.getenv("GROQ_API_KEY")),
@@ -240,14 +240,14 @@ def _provider_candidates(selected_override=None):
     if selected == "auto":
         # Free-only failover order: Gemini -> Groq -> local.
         candidates = []
-        if status["gemini"]["configured"] and os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip() in GEMINI_FREE_MODELS:
+        if status["gemini"]["configured"] and os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() in GEMINI_FREE_MODELS:
             candidates.append("gemini")
         if status["groq"]["configured"] and os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip() in GROQ_FREE_MODELS:
             candidates.append("groq")
         candidates.append("local")
         return candidates
     if selected in {"local", "gemini", "groq"}:
-        if selected == "gemini" and os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip() not in GEMINI_FREE_MODELS:
+        if selected == "gemini" and os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() not in GEMINI_FREE_MODELS:
             raise ProviderNotConfigured("Gemini model is not allowlisted for zero-cost mode.")
         if selected == "groq" and os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip() not in GROQ_FREE_MODELS:
             raise ProviderNotConfigured("Groq model is not allowlisted for zero-cost mode.")
@@ -367,7 +367,7 @@ def _generate_deepseek(user_input: str) -> str:
 
 
 def _generate_gemini(user_input: str) -> str:
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
         "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTIONS}]},
