@@ -267,7 +267,7 @@ def _selected_provider(selected_override=None):
     return _provider_candidates(selected_override)[0]
 
 def generate_text(prompt: str, workflow: str, provider_override=None) -> dict:
-    provider = _selected_provider(provider_override)
+    candidates = _provider_candidates(provider_override)
     workflow_key = (workflow or "content").strip().lower()
     guide = WORKFLOW_GUIDES.get(workflow_key, WORKFLOW_GUIDES["content"])
     user_input = (
@@ -286,28 +286,47 @@ def generate_text(prompt: str, workflow: str, provider_override=None) -> dict:
         f"User topic / prompt / script:\n{prompt.strip()}\n\n"
         "Follow the workflow requirements while honoring the user topic, language, audience, duration and constraints. If a detail is missing, make a sensible clearly stated assumption instead of blocking."
     )
-    try:
-        if provider == "local":
-            output = _generate_local(user_input)
-        elif provider == "openai":
-            from openai import OpenAI
-            client = OpenAI(api_key=os.environ["OPENAI_API_KEY"], timeout=60.0, max_retries=1)
-            response = client.responses.create(
-                model=os.getenv("OPENAI_MODEL", "gpt-5.5"),
-                instructions=SYSTEM_INSTRUCTIONS,
-                input=user_input,
-            )
-            output = response.output_text
-        elif provider == "gemini":
-            output = _generate_gemini(user_input)
-        elif provider == "deepseek":
-            output = _generate_deepseek(user_input)
-        else:
-            output = _generate_claude(user_input)
-    except (ProviderNotConfigured, ProviderRequestError):
-        raise
-    except Exception as exc:
-        raise ProviderRequestError(f"AI provider request failed ({type(exc).__name__}). Check model, key, quota, and network.") from None
+    last_error = None
+    output = ""
+    provider = candidates[0]
+    for provider in candidates:
+        try:
+            if provider == "local":
+                output = _generate_local(user_input)
+            elif provider == "gemini":
+                output = _generate_gemini(user_input)
+            elif provider == "groq":
+                output = _generate_groq(user_input)
+            elif provider == "openai":
+                if not paid_upgrades_allowed():
+                    raise ProviderNotConfigured("Zero-cost mode blocks all OpenAI API calls.")
+                from openai import OpenAI
+                client = OpenAI(api_key=os.environ["OPENAI_API_KEY"], timeout=60.0, max_retries=1)
+                response = client.responses.create(
+                    model=os.getenv("OPENAI_MODEL", "gpt-5.5"),
+                    instructions=SYSTEM_INSTRUCTIONS,
+                    input=user_input,
+                )
+                output = response.output_text
+            elif provider == "deepseek":
+                output = _generate_deepseek(user_input)
+            else:
+                output = _generate_claude(user_input)
+            if output and output.strip():
+                break
+            raise ProviderRequestError(f"{provider} returned an empty response.")
+        except (ProviderNotConfigured, ProviderRequestError) as exc:
+            last_error = exc
+            if len(candidates) == 1:
+                raise
+        except Exception as exc:
+            last_error = ProviderRequestError(f"{provider} request failed ({type(exc).__name__}).")
+            if len(candidates) == 1:
+                raise last_error from None
+    else:
+        if last_error:
+            raise last_error
+        raise ProviderRequestError("No free AI provider is available.")
     if not output or not output.strip():
         raise ProviderRequestError("AI provider returned an empty response.")
     return {"provider": provider, "model": provider_status()[provider]["model"], "output": output.strip()}
@@ -348,7 +367,7 @@ def _generate_deepseek(user_input: str) -> str:
 
 
 def _generate_gemini(user_input: str) -> str:
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
         "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTIONS}]},
