@@ -82,7 +82,7 @@ def test_image_to_video_acceptance_requires_local_task_model_and_reference_prove
     assert 'clip_result.get("local") is not True' in source
     assert 'clip_result.get("task") != "image_to_video"' in source
     assert 'clip_result.get("reference_image_used") is not True' in source
-    assert 'and not video_model' in source
+    assert 'or not video_model' in source
     assert 'cached_video_task == "image_to_video"' in source
     assert 'cached_video_local is True' in source
     assert 'cached_video_reference_used is True' in source
