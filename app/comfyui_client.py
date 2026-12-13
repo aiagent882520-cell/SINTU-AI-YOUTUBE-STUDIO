@@ -14,10 +14,27 @@ class ComfyUIUnavailable(Exception):
     pass
 
 def _base_url():
-    url = os.getenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188").rstrip("/")
-    parsed = urlparse(url)
-    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1", "host.docker.internal"}:
-        raise ComfyUIUnavailable("ComfyUI must use localhost or the Docker host bridge.")
+    url = os.getenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188").strip().rstrip("/")
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+        valid_port = port is None or 1 <= port <= 65535
+        valid_path = parsed.path in {"", "/"}
+        if (
+            parsed.scheme != "http"
+            or parsed.hostname not in {"127.0.0.1", "localhost", "::1", "host.docker.internal"}
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+            or not valid_path
+            or not valid_port
+        ):
+            raise ValueError("invalid local endpoint")
+    except (TypeError, ValueError):
+        raise ComfyUIUnavailable(
+            "ComfyUI URL must be plain local HTTP without credentials, path, query or fragment."
+        ) from None
     return url
 
 def _has_excessive_json_nesting(payload, max_depth=64):
