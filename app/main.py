@@ -5943,6 +5943,7 @@ class ProductionMediaInput(BaseModel):
     # Optional outgoing transition for each scene: cut or fade.
     scene_transitions: list[str] = Field(default_factory=list, max_length=25)
     narration: str | None = Field(default=None, max_length=4000)
+    voice: str = Field(default="male", pattern=r"^(male|female)$")
     subtitles: list[str] = Field(default_factory=list, max_length=25)
     burn_subtitles: bool = True
     sound_effects_enabled: bool = True
@@ -6661,15 +6662,18 @@ def _produce_approved_run_media(
             allowed_extensions={".wav", ".mp3"},
         )
         if verified_audio is not None:
-            audio_checkpoint, _audio_path = verified_audio
-            voice_result = {
-                "audio_id": audio_checkpoint["audio_id"],
-                "filename": audio_checkpoint["filename"],
-                "provider": audio_checkpoint["provider"],
-            }
-            audio_checkpointed = True
+            candidate_audio_checkpoint, candidate_audio_path = verified_audio
+            if (candidate_audio_checkpoint.get("metadata", {}).get("voice_choice") == payload.voice):
+                audio_checkpoint, _audio_path = candidate_audio_checkpoint, candidate_audio_path
+                voice_result = {
+                    "audio_id": audio_checkpoint["audio_id"],
+                    "filename": audio_checkpoint["filename"],
+                    "provider": audio_checkpoint["provider"],
+                }
+                audio_checkpointed = True
+        if voice_result is not None:
             report_progress(
-                "audio", "Hindi narration checkpoint hash and size verified; reusing existing voice asset.",
+                "audio", "Hindi narration checkpoint hash, size and selected speaker verified; reusing existing voice asset.",
                 asset_type="voice", asset_completed=1, asset_total=1, asset_reused=True,
                 audio_asset=audio_checkpoint,
             )
@@ -6678,7 +6682,7 @@ def _produce_approved_run_media(
                 "audio", "Generating Hindi narration with the configured local voice engine.",
                 asset_type="voice", asset_completed=0, asset_total=1, asset_reused=False,
             )
-            voice_result = generate_voiceover(narration)
+            voice_result = generate_voiceover(narration, payload.voice)
             try:
                 audio_checkpoint, _audio_path = create_media_asset_checkpoint(
                     AUDIO_DIR,
@@ -6688,6 +6692,7 @@ def _produce_approved_run_media(
                             voice_result.get("provider")
                             or ("Local TTS" if voice_result.get("local") else "configured voice provider")
                         ),
+                        "metadata": {"voice_choice": payload.voice},
                     },
                     id_field="audio_id",
                     allowed_extensions={".wav", ".mp3"},
@@ -6797,7 +6802,7 @@ def _produce_approved_run_media(
             raise RenderFailed("A generated media asset is missing; final render was stopped.")
         transition_owner_media_stage(
             run_id, "audio", "completed", owner_username=owner,
-            evidence=f"Verified local narration file and original music file; voice={voice_result.get('provider', 'local')}; music={music_result.get('provider', 'local')}.",
+            evidence=f"Verified narration file and original music file; voice={voice_result.get('provider', 'local')}; speaker={payload.voice}; music={music_result.get('provider', 'local')}.",
         )
         report_progress("editing", "Preparing image-conditioned motion and ordered scene edit timeline.", scene_total=len(scene_prompts), scene_completed=len(scene_prompts))
         transition_owner_media_stage(run_id, "editing", "running", owner_username=owner)
