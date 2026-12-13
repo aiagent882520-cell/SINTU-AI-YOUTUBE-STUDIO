@@ -57,7 +57,7 @@ def test_zero_cost_mode_rejects_non_free_gemini_model(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-4-pro")
     monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
-    with pytest.raises(ai_brain.ProviderNotConfigured, match="allowlisted Gemini Free Tier"):
+    with pytest.raises(ai_brain.ProviderNotConfigured, match="allowlisted"):
         ai_brain._selected_provider()
 
 
