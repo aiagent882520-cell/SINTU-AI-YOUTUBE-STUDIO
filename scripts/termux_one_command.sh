@@ -117,7 +117,7 @@ text = text.replace("SINTU_ADMIN_PASSWORD=CHANGE-THIS-TO-A-LONG-UNIQUE-PASSWORD"
 text = text.replace("SINTU_SESSION_SECRET=CHANGE-THIS-TO-A-RANDOM-64-CHARACTER-SECRET",
                     "SINTU_SESSION_SECRET=" + secrets.token_hex(32))
 text = text.replace("SINTU_BIND_ADDRESS=127.0.0.1", "SINTU_BIND_ADDRESS=127.0.0.1")
-text = text.replace("AI_PROVIDER=local", "AI_PROVIDER=local")
+text = text.replace("AI_PROVIDER=local", "AI_PROVIDER=auto")
 speech = shutil.which("espeak-ng") or shutil.which("espeak")
 if speech:
     text = text.replace("ESPEAK_EXECUTABLE=espeak", "ESPEAK_EXECUTABLE=" + speech)
