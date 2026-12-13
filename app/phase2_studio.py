@@ -323,7 +323,7 @@ def image_provider_status():
     local = comfyui_client.image_workflow_status()
     return {
         "zero_cost_mode": os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true",
-        "automatic_provider": "ComfyUI local AI" if local.get("available") else None,
+        "default_provider": "chatgpt_app_upload",\n        "automatic_provider": None,
         "providers": [
             {"id": "comfyui_local", "label": "ComfyUI Local AI", "status": "available" if local.get("available") else "not_ready",
              "zero_cost": True, "automatic": True, "reason": local.get("reason") or "Local model and workflow required."},
