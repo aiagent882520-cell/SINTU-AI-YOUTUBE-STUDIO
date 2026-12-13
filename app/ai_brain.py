@@ -15,7 +15,7 @@ from .policy import paid_upgrades_allowed, zero_cost_mode_enabled
 load_dotenv()
 
 # Strict allowlist: Phase 1 may call only models currently priced as Free by Google.
-GEMINI_FREE_MODELS = {"gemini-3.5-flash-lite"}
+GEMINI_FREE_MODELS = {"gemini-2.5-flash", "gemini-2.5-flash-lite"}
 GROQ_FREE_MODELS = {"openai/gpt-oss-20b"}
 
 SYSTEM_INSTRUCTIONS = (
@@ -218,7 +218,7 @@ def provider_status(selected_override=None):
         },
         "gemini": {
             "configured": bool(os.getenv("GEMINI_API_KEY")),
-            "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+            "model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
         },
         "groq": {
             "configured": bool(os.getenv("GROQ_API_KEY")),
@@ -238,16 +238,36 @@ def _provider_candidates(selected_override=None):
     selected = (selected_override or os.getenv("AI_PROVIDER", "auto")).strip().lower()
     status = provider_status(selected)
     if selected == "auto":
-        # Free-only failover order: Gemini -> Groq -> local.
+        # Free-only failover order: Gemini -> Groq -> a READY local backend.
+        # Do not append local merely because it is the final fallback: that
+        # hid hosted-provider errors when Ollama was not running.
         candidates = []
-        if status["gemini"]["configured"] and os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() in GEMINI_FREE_MODELS:
-            candidates.append("gemini")
-        if status["groq"]["configured"] and os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip() in GROQ_FREE_MODELS:
-            candidates.append("groq")
-        candidates.append("local")
+        unavailable = []
+        gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+        groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip()
+        if status["gemini"]["configured"]:
+            if gemini_model in GEMINI_FREE_MODELS:
+                candidates.append("gemini")
+            else:
+                unavailable.append("Gemini model is not on the zero-cost allowlist: " + gemini_model)
+        if status["groq"]["configured"]:
+            if groq_model in GROQ_FREE_MODELS:
+                candidates.append("groq")
+            else:
+                unavailable.append("Groq model is not on the zero-cost allowlist: " + groq_model)
+        if status["local"]["model_available"]:
+            candidates.append("local")
+        if not candidates:
+            detail = " ".join(unavailable)
+            raise ProviderNotConfigured(
+                "No configured free AI provider is ready. Add a valid Gemini Free Tier key "
+                "or Groq Free Tier key, or start a supported local model."
+                + ((" " + detail) if detail else "")
+                + " Paid APIs remain blocked."
+            )
         return candidates
     if selected in {"local", "gemini", "groq"}:
-        if selected == "gemini" and os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() not in GEMINI_FREE_MODELS:
+        if selected == "gemini" and os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() not in GEMINI_FREE_MODELS:
             raise ProviderNotConfigured("Gemini model is not allowlisted for zero-cost mode.")
         if selected == "groq" and os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip() not in GROQ_FREE_MODELS:
             raise ProviderNotConfigured("Groq model is not allowlisted for zero-cost mode.")
@@ -369,7 +389,7 @@ def _generate_deepseek(user_input: str) -> str:
 
 
 def _generate_gemini(user_input: str) -> str:
-    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
         "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTIONS}]},
