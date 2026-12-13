@@ -87,3 +87,13 @@ def test_image_to_video_acceptance_requires_local_task_model_and_reference_prove
     assert 'cached_video_local is True' in source
     assert 'cached_video_reference_used is True' in source
     assert '"model": (cached_video_model if cached_video_valid else video_model)' in source
+
+def test_ai_scene_image_acceptance_requires_local_scene_metadata_and_cache_provenance():
+    source = inspect.getsource(main._produce_approved_run_media)
+    assert 'image_result.get("local") is not True' in source
+    assert 'image_metadata.get("kind") != "scene"' in source
+    assert 'image_metadata.get("format") != "JPEG"' in source
+    assert 'cached_image_local is True' in source
+    assert 'cached_image_kind == "scene"' in source
+    assert 'cached_image_format == "JPEG"' in source
+    assert '"local": True, "kind": "scene", "format": "JPEG"' in source
