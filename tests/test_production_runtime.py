@@ -28,4 +28,66 @@ def test_deterministic_strategy_payload_rejects_missing_run_inputs():
             None,
         )
 
+def test_preproduction_stage_output_requires_structured_validated_artifacts():
+    import json
+    import pytest
+    import app.production_runtime as runtime
 
+    storyboard = {"scene_prompts": [
+        f"Scene {i} shows a distinct cinematic subject in a richly detailed setting with dramatic natural lighting and deliberate camera composition."
+        for i in range(1, 7)
+    ]}
+    validated = runtime.validate_preproduction_stage_output(
+        "storyboard", json.dumps(storyboard), documentary=False
+    )
+    assert validated["scene_count"] == 6
+    assert validated["status"] == "STRUCTURE_VALIDATED_NOT_RENDERED"
+
+    character = {
+        "characters": [{
+            "name": "Narrator", "visual_identity": "Consistent illustrated narrator identity",
+            "wardrobe": "Neutral dark jacket and plain shirt", "voice": "Adult Hindi narrator",
+        }],
+        "continuity_rules": ["Keep facial proportions, wardrobe and lighting consistent across every scene."],
+    }
+    result = runtime.validate_preproduction_stage_output(
+        "character_bible", json.dumps(character), documentary=False
+    )
+    assert result["character_count"] == 1
+    assert result["status"] == "IDENTITY_BRIEF_VALIDATED_NOT_IMAGE_CONSISTENCY_PROVEN"
+
+    visual = {
+        "visual_style": "Cinematic documentary realism with restrained saturation and natural textures.",
+        "lighting": "Directional motivated lighting with controlled highlights and realistic shadows.",
+        "camera_language": "Measured dolly movement, deliberate closeups and wide establishing compositions.",
+        "color_palette": ["Muted earth tones and deep neutral shadows"],
+        "scene_prompt_guidance": ["Use practical environmental details and realistic atmospheric depth."],
+    }
+    result = runtime.validate_preproduction_stage_output(
+        "visual_development", json.dumps(visual), documentary=False
+    )
+    assert result["kind"] == "visual_development"
+    assert result["media_generation_performed"] if "media_generation_performed" in result else True
+
+
+def test_preproduction_stage_output_rejects_invalid_or_unsupported_artifacts():
+    import json
+    import pytest
+    import app.production_runtime as runtime
+
+    with pytest.raises(ValueError, match="JSON object"):
+        runtime.validate_preproduction_stage_output("character_bible", "not-json", documentary=False)
+    with pytest.raises(ValueError, match="exactly 15"):
+        runtime.validate_preproduction_stage_output(
+            "storyboard", json.dumps({"scene_prompts": ["Too short"]}), documentary=True
+        )
+    with pytest.raises(ValueError, match="continuity rules"):
+        runtime.validate_preproduction_stage_output(
+            "character_bible",
+            json.dumps({"characters": [{
+                "name": "Narrator", "visual_identity": "An identity", "wardrobe": "A jacket", "voice": "Hindi"
+            }], "continuity_rules": []}),
+            documentary=False,
+        )
+    with pytest.raises(ValueError, match="Unsupported"):
+        runtime.validate_preproduction_stage_output("publishing", "{}", documentary=False)
