@@ -1195,6 +1195,63 @@ def validate_scene_prompt_section(text: str, *, documentary: bool) -> dict[str, 
     }
 
 
+
+def validate_preproduction_stage_output(stage_id: str, raw_output: str, *, documentary: bool) -> dict[str, Any]:
+    """Validate structured preproduction artifacts before a stage can be marked complete."""
+    if stage_id not in {"storyboard", "character_bible", "visual_development"}:
+        raise ValueError("Unsupported unassigned preproduction stage.")
+    if not isinstance(raw_output, str) or not raw_output.strip() or len(raw_output) > 80000:
+        raise ValueError("Preproduction output is empty or exceeds the handoff limit.")
+    try:
+        payload = json.loads(raw_output)
+    except (TypeError, json.JSONDecodeError):
+        raise ValueError("Preproduction executor must return a JSON object.") from None
+    if not isinstance(payload, dict):
+        raise ValueError("Preproduction executor must return a JSON object.")
+    if stage_id == "storyboard":
+        prompts = payload.get("scene_prompts")
+        if not isinstance(prompts, list) or any(not isinstance(item, str) for item in prompts):
+            raise ValueError("Storyboard must contain a scene_prompts string array.")
+        lines = "SCENE PROMPTS\\n" + "\\n".join(
+            f"{index}. {prompt.strip()}" for index, prompt in enumerate(prompts, 1)
+        )
+        checked = validate_scene_prompt_section(lines, documentary=documentary)
+        if not checked["valid"]:
+            raise ValueError("Storyboard scene prompts are invalid: " + "; ".join(checked["issues"]))
+        return {"kind": "storyboard", "scene_count": checked["scene_count"],
+                "scene_prompt_validation": checked, "status": "STRUCTURE_VALIDATED_NOT_RENDERED"}
+    if stage_id == "character_bible":
+        characters = payload.get("characters")
+        continuity = payload.get("continuity_rules")
+        if not isinstance(characters, list) or not characters or any(
+            not isinstance(item, dict) or not all(
+                isinstance(item.get(key), str) and item[key].strip()
+                for key in ("name", "visual_identity", "wardrobe", "voice")
+            ) for item in characters
+        ):
+            raise ValueError("Character bible requires named characters with visual identity, wardrobe and voice.")
+        if not isinstance(continuity, list) or not continuity or any(
+            not isinstance(item, str) or len(item.strip()) < 20 for item in continuity
+        ):
+            raise ValueError("Character bible requires explicit, detailed continuity rules.")
+        return {"kind": "character_bible", "character_count": len(characters),
+                "continuity_rule_count": len(continuity), "status": "IDENTITY_BRIEF_VALIDATED_NOT_IMAGE_CONSISTENCY_PROVEN"}
+    style_fields = ("visual_style", "lighting", "camera_language")
+    if any(not isinstance(payload.get(key), str) or len(payload[key].strip()) < 20 for key in style_fields):
+        raise ValueError("Visual development requires detailed visual style, lighting and camera language.")
+    for key in ("color_palette", "scene_prompt_guidance"):
+        values = payload.get(key)
+        if not isinstance(values, list) or not values or any(
+            not isinstance(item, str) or len(item.strip()) < 8 for item in values
+        ):
+            raise ValueError(f"Visual development requires a non-empty {key} string array.")
+    return {"kind": "visual_development", "style_fields": list(style_fields),
+            "palette_entries": len(payload["color_palette"]),
+            "prompt_guidance_count": len(payload["scene_prompt_guidance"]),
+            "status": "ART_DIRECTION_BRIEF_VALIDATED_NOT_IMAGE_GENERATED"}
+
+
+
 def _review_payload(text: str) -> dict:
     """Parse a final reviewer verdict; malformed or ambiguous output fails closed."""
     verdict = _checker_payload(text)
@@ -1369,7 +1426,8 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             stage_id = stage["stage_id"]
             # Unassigned pre-approval stages are marked skipped; the authenticated
             # post-Owner media executor may explicitly reopen its media checkpoints.
-            if (stage_id in {"intake", "planning", "research", "strategy"}
+            if (stage_id in {"intake", "planning", "research", "strategy",
+                              "storyboard", "character_bible", "visual_development"}
                     or stage_order.get(stage_id, 99) > stage_order.get("quality", 15)
                     or stage["roles"] or (stage_id == "quality" and REVIEWERS)
                     or (stage_id == "research" and research_record)):
@@ -1700,6 +1758,115 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     management_reports[pair["name"]] = saved_output
                 else:
                     deliverables[pair["name"]] = saved_output
+
+        def execute_unassigned_preproduction_stages(before_sequence: int = 99) -> bool:
+            """Run local-AI storyboard/character/art-direction handoffs when no specialist owns them."""
+            nonlocal sequence
+            documentary = run["format_id"] in DOCUMENTARY_FORMAT_IDS
+            stage_specs = {
+                "storyboard": (
+                    "Create the complete storyboard as JSON only: {\"scene_prompts\":[...]} . "
+                    + ("Exactly 15" if documentary else "Between 6 and 12")
+                    + " unique sequential detailed text-free visual shot prompts, each at least 60 characters. "
+                    "Maintain visual continuity and camera language. Do not claim images or video were generated."
+                ),
+                "character_bible": (
+                    "Create a character bible as JSON only: {\"characters\":[{\"name\":...,\"visual_identity\":...,"
+                    "\"wardrobe\":...,\"voice\":...}],\"continuity_rules\":[...]} . "
+                    "If no named fictional characters are needed, provide one clearly labelled narrator/presenter identity. "
+                    "Never invent a real person's likeness or claim reference-conditioned images exist."
+                ),
+                "visual_development": (
+                    "Create an art-direction brief as JSON only with string fields visual_style, lighting, camera_language "
+                    "and non-empty string arrays color_palette and scene_prompt_guidance. "
+                    "Describe a consistent cinematic visual language. This is a brief, not generated imagery."
+                ),
+            }
+            role_map = {item["stage_id"]: item.get("roles", []) for item in role_routing["stages"]}
+            for stage_id in ("storyboard", "character_bible", "visual_development"):
+                if stage_order.get(stage_id, 99) >= before_sequence or role_map.get(stage_id):
+                    continue
+                if stage_status(stage_id) not in {"pending", "paused"}:
+                    continue
+                start_pipeline_stage(stage_id)
+                role_name = "SINTU " + stage_id.replace("_", " ").title() + " Executor"
+                builder_prompt = (
+                    "You are a bounded SINTU preproduction executor. Return one valid JSON object only. "
+                    "Use the topic, selected format and earlier approved handoffs. Preserve uncertainty; do not fabricate research. "
+                    "Hindi-first where narrative text is needed.\n"
+                    f"Topic: {run['topic']}\nFormat: {selected['name']}\n"
+                    f"Prior approved deliverables: {json.dumps({**deliverables, **management_reports}, ensure_ascii=False)[:16000]}\n"
+                    + stage_specs[stage_id]
+                )
+                final_payload = None
+                final_verdict = None
+                for attempt in range(MAX_REVISION_ATTEMPTS + 1):
+                    current_prompt = builder_prompt
+                    if attempt:
+                        current_prompt += (
+                            "\nCorrect the prior JSON using these validation/checker issues: "
+                            + json.dumps(final_verdict.get("issues", []), ensure_ascii=False)
+                            + "\nPrevious output: " + previous_output[:16000]
+                        )
+                    worker = run_generate(current_prompt, "content", "local")
+                    previous_output = worker["output"]
+                    local_error = None
+                    try:
+                        final_payload = validate_preproduction_stage_output(
+                            stage_id, previous_output, documentary=documentary
+                        )
+                    except ValueError as exc:
+                        local_error = str(exc)
+                    sequence += 1
+                    save_step(run_id, sequence, role_name, "builder", "completed",
+                              current_prompt, previous_output, attempts=attempt + 1)
+                    checker_prompt = (
+                        "Independently check this preproduction JSON for completeness, internal consistency, "
+                        "topic fit, continuity and honesty. Return ONLY JSON with decision (PASS or FAIL), "
+                        "evidence (non-empty array), issues (array), revision_instructions (array). "
+                        "Do not claim rendering or image generation.\n"
+                        f"Stage: {stage_id}\nOutput: {previous_output[:20000]}\n"
+                        f"Structural validation: {local_error or 'PASS'}"
+                    )
+                    checked = run_generate(checker_prompt, "content", "local")
+                    verdict = _checker_payload(checked["output"])
+                    if local_error:
+                        verdict["decision"] = "FAIL"
+                        verdict["issues"] = (verdict.get("issues", []) + [local_error])[:20]
+                    final_verdict = verdict
+                    sequence += 1
+                    save_step(run_id, sequence, role_name + " Checker", "checker",
+                              verdict["decision"].lower(), checker_prompt, checked["output"],
+                              verdict["evidence"], verdict["issues"], attempts=attempt + 1)
+                    if verdict["decision"] == "PASS" and final_payload:
+                        break
+                if not final_verdict or final_verdict["decision"] != "PASS" or not final_payload:
+                    transition_pipeline_stage(
+                        run_id, stage_id, "paused", owner_username=owner_username or "local",
+                        worker_token=worker_token,
+                        issues=(final_verdict or {}).get("issues", ["Preproduction checker did not pass."]),
+                    )
+                    set_run(run_id, "paused", current_role=role_name + " Checker",
+                            error=f"Preproduction stage {stage_id} did not pass its structural and independent checks.")
+                    return False
+                evidence_payload = {
+                    **final_payload,
+                    "schema_version": 1,
+                    "stage_id": stage_id,
+                    "executor": role_name,
+                    "builder_output_sha256": hashlib.sha256(previous_output.encode("utf-8")).hexdigest(),
+                    "checker_decision": "PASS",
+                    "checker_evidence": final_verdict.get("evidence", []),
+                    "execution_scope": "LOCAL_TEXT_MODEL_PREPRODUCTION_ONLY",
+                    "media_generation_performed": False,
+                }
+                transition_pipeline_stage(
+                    run_id, stage_id, "completed", owner_username=owner_username or "local",
+                    worker_token=worker_token,
+                    evidence=json.dumps(evidence_payload, ensure_ascii=False, sort_keys=True),
+                )
+            return True
+
         for pair in pairs:
             role = pair["name"]
             next_stage = role_to_stage.get(role)
@@ -1722,6 +1889,10 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     else:
                         execute_candidate_research()
                 if active_pipeline_stage:
+                    if not execute_unassigned_preproduction_stages(
+                        before_sequence=stage_order.get(active_pipeline_stage, 99)
+                    ):
+                        return
                     start_pipeline_stage(active_pipeline_stage)
             if role in approved_roles:
                 continue
@@ -1824,6 +1995,10 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 "All assigned specialist deliverables passed their independent checkers.",
             )
         execute_deterministic_strategy()
+        if not execute_unassigned_preproduction_stages(
+            before_sequence=stage_order.get("quality", 15)
+        ):
+            return
         if research_record and stage_status("research") == "pending":
             start_pipeline_stage("research")
             complete_pipeline_stage(
