@@ -96,3 +96,16 @@ def test_preproduction_stage_output_rejects_invalid_or_unsupported_artifacts():
         )
     with pytest.raises(ValueError, match="Unsupported"):
         runtime.validate_preproduction_stage_output("publishing", "{}", documentary=False)
+
+def test_unassigned_preproduction_stages_have_real_executor_and_evidence_gate():
+    import inspect
+    import app.production_runtime as runtime
+
+    source = inspect.getsource(runtime.execute_run)
+    assert "def execute_unassigned_preproduction_stages" in source
+    assert 'for stage_id in ("storyboard", "character_bible", "visual_development")' in source
+    assert "validate_preproduction_stage_output(" in source
+    assert 'verdict["decision"] == "PASS" and final_payload' in source
+    assert '"media_generation_performed": False' in source
+    assert 'before_sequence=stage_order.get(active_pipeline_stage, 99)' in source
+    assert 'if stage["status"] == "skipped"' in source
