@@ -7,7 +7,7 @@
 ## Owner-approved implementation choices
 
 - **Zero-cost rule (Owner instruction, 2026-12-13):** no paid API, credit card, paid database, paid hosting, paid GPU or paid cloud service while building/running Phases 1–2. Paid providers stay blocked while `SINTU_ZERO_COST_MODE=true`.
-- **AI Brain:** Free local inference (Ollama / loopback llama.cpp) plus Google Gemini API Free Tier only when the selected model is explicitly listed as Free in Google's current pricing page. Gemini quotas and model availability can change. Never silently fall back to paid inference. Groq is not enabled until its free model/tier is verified against official pricing.
+- **AI Brain:** Default `auto` routing tries Google Gemini Free Tier first, Groq Free Tier second, then local inference (Ollama / loopback llama.cpp). The Groq model is pinned to `openai/gpt-oss-20b` and both hosted providers are allowlisted to free-tier model IDs. Free quotas are limited and provider availability can change. Never silently fall back to paid inference.
 - **Database:** SQLite local file only for Phases 1–2; no managed/paid database. Back up the SQLite file locally.
 - **Hindi voice (Phase 2):** `edge-tts` as a no-key online TTS option; it requires internet and Microsoft's online Edge speech service, so it is not offline or guaranteed unlimited. Keep existing local Piper/eSpeak fallbacks where supported.
 - **Hosting/running:** Android Termux/local device is the primary zero-cost target. Free hosting is optional only if current limits fit; ephemeral filesystems are not durable SQLite storage.
@@ -22,7 +22,7 @@
 - Backend: existing Python + FastAPI application.
 - Frontend: plain HTML, CSS and JavaScript served by FastAPI (no Next.js build step).
 - Persistence: SQLite file on local persistent storage; exports: JSON and Markdown.
-- AI providers: `AI_PROVIDER=local` (default) or `AI_PROVIDER=gemini` (Google AI Studio Free Tier key). `SINTU_ZERO_COST_MODE=true` blocks paid providers.
+- AI providers: `AI_PROVIDER=auto` (default: Gemini Free → Groq Free → local), or manually select `gemini`, `groq`, or `local`. `SINTU_ZERO_COST_MODE=true` blocks paid providers.
 - Run locally with the repository's existing Python/Termux launcher. This keeps setup lightweight and avoids introducing a second app or frontend toolchain.
 
 ## Existing repository baseline
@@ -90,3 +90,5 @@ No AI image/video generation, TTS, subtitle/audio production, authentication red
 - Free-tier quotas, service terms, sleep/availability, and model access can change. Never enter a credit card or enable billing for this zero-cost setup.
 
 - 2026-12-13: Owner mandated zero-cost Phases 1–2. Gemini Free Tier is allowed, paid providers are blocked by `SINTU_ZERO_COST_MODE`, SQLite is the only database, and Phase 2 voice is planned around edge-tts.
+
+- 2026-12-13: AI Brain default route updated to Gemini Free Tier -> Groq Free Tier -> local; Groq model pinned to `openai/gpt-oss-20b`; paid providers remain hard-blocked by zero-cost mode.
