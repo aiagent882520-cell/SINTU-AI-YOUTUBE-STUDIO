@@ -123,3 +123,54 @@ def test_ai_clip_audit_requires_temporal_motion_not_only_valid_metadata():
     assert "motion_50_percent" in source
     assert "motion_80_percent" in source
     assert 'item["temporal_motion_detected"]' in source
+
+def _make_test_clip(path, source):
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        import pytest
+        pytest.skip("FFmpeg is unavailable.")
+    result = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error",
+         "-f", "lavfi", "-i", source, "-t", "2",
+         "-an", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", "-y", str(path)],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert path.is_file() and path.stat().st_size > 0
+
+
+def test_ai_clip_boundary_audit_rejects_real_static_video_file(tmp_path):
+    import shutil
+    import pytest
+    from app.documentary_qa import audit_ai_clip_boundaries
+
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("FFmpeg and FFprobe are required.")
+    clip = tmp_path / "static.mp4"
+    _make_test_clip(clip, "color=c=black:s=320x320:r=30:d=2")
+
+    report = audit_ai_clip_boundaries([clip], ["cut"], expected_fps=30)
+
+    assert report["clip_count"] == 1
+    assert report["temporal_motion_verified"] is False
+    assert report["clips"][0]["temporal_motion_detected"] is False
+    assert report["passed"] is False
+
+
+def test_ai_clip_boundary_audit_accepts_real_moving_video_file(tmp_path):
+    import shutil
+    import pytest
+    from app.documentary_qa import audit_ai_clip_boundaries
+
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("FFmpeg and FFprobe are required.")
+    clip = tmp_path / "moving.mp4"
+    _make_test_clip(clip, "testsrc2=size=320x320:rate=30:duration=2")
+
+    report = audit_ai_clip_boundaries([clip], ["cut"], expected_fps=30)
+
+    assert report["clip_count"] == 1
+    assert report["temporal_motion_verified"] is True
+    assert report["clips"][0]["temporal_motion_detected"] is True
+    assert report["passed"] is True
