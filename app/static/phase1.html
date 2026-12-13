@@ -17,13 +17,13 @@
 <div><label for="format">वीडियो फॉर्मेट</label><select id="format"><option value="short">Short</option><option value="long">Long Video</option><option value="documentary">Documentary</option><option value="film">Film</option><option value="series">Series</option></select></div>
 <div><label for="language">Output भाषा</label><select id="language"><option value="hindi">Hindi-first (देवनागरी)</option><option value="english">English</option></select></div>
 <div><label for="tone">Tone</label><select id="tone"><option value="engaging">Engaging</option><option value="cinematic">Cinematic</option><option value="educational">Educational</option><option value="documentary">Serious documentary</option><option value="emotional">Emotional</option><option value="mystery">Mystery / Suspense</option><option value="professional">Professional</option></select></div>
-<div><label for="provider">AI Brain</label><select id="provider"><option value="local">Local AI (पहला विकल्प)</option><option value="openai">OpenAI (API key + Owner-approved paid access जरूरी)</option></select></div>
+<div><label for="provider">AI Brain — Zero-Cost</label><select id="provider"><option value="local">Local AI (₹0, बिना API key)</option><option value="gemini">Google Gemini Free Tier (free quota + API key)</option></select></div>
 </div>
 <div class="fields">
 <div><label for="mode">काम करने का तरीका</label><select id="mode"><option>PLAN</option><option selected>CREATE</option><option>REFINE</option></select></div>
 <div><label for="refinement">REFINE निर्देश (वैकल्पिक)</label><input id="refinement" maxlength="4000" placeholder="कहानी और मजबूत करें, scene 3 बदलें…"></div>
 </div>
-<p class="hint">OpenAI चुनने पर भी कोई API key इस पेज में नहीं माँगी जाती। Key केवल server के सुरक्षित environment में रखी जाती है। Paid access policy बंद होने पर request रोक दी जाएगी।</p>
+<p class="hint">Gemini key केवल server के सुरक्षित .env / Secrets में रखें—इस पेज में कभी नहीं। Gemini में केवल Google AI Studio के Free Tier में उपलब्ध model चुनें; quota खत्म होने पर request रुक सकती है।</p>
 <button id="generate" type="submit">AI से प्रोजेक्ट तैयार करें</button><p id="notice" role="status" aria-live="polite"></p>
 </form>
 </section>
