@@ -1084,3 +1084,25 @@ def test_image_to_video_status_fails_closed_for_disconnected_reference_graph(tmp
     assert status["workflow_valid"] is False
     assert status["available"] is False
     assert "disconnected" in status["reason"]
+
+
+def test_comfyui_rejects_local_urls_with_credentials_paths_or_query(monkeypatch):
+    for value in (
+        "http://user@127.0.0.1:8188",
+        "http://127.0.0.1:8188/private",
+        "http://127.0.0.1:8188?token=secret",
+        "http://127.0.0.1:99999",
+        "http://127.0.0.1:8188#fragment",
+    ):
+        monkeypatch.setenv("COMFYUI_BASE_URL", value)
+        try:
+            comfyui_client._base_url()
+        except comfyui_client.ComfyUIUnavailable as exc:
+            assert "plain local HTTP" in str(exc)
+        else:
+            raise AssertionError(f"unsafe ComfyUI URL accepted: {value}")
+
+
+def test_comfyui_accepts_plain_local_url_with_optional_port(monkeypatch):
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://localhost:8188/")
+    assert comfyui_client._base_url() == "http://localhost:8188"
