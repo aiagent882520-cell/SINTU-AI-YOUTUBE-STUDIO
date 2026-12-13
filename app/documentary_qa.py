@@ -380,13 +380,18 @@ def audit_ai_clip_boundaries(
                 _frame_motion_score(left, right)
                 for left, right in zip(decoded_frames, decoded_frames[1:])
             ]
-            motion_detected = any(score >= 1.0 for score in motion_scores)
+            motion_interval_count = sum(score >= 1.0 for score in motion_scores)
+            # One isolated frame glitch can create a false positive. Require measurable
+            # change across at least two of the four consecutive temporal intervals.
+            motion_detected = motion_interval_count >= 2
             clip_records.append({
                 "scene": index, "filename": path.name, "duration_seconds": round(duration, 3),
                 "width": width, "height": height, "fps": round(fps, 3),
                 "fps_matches_target": abs(fps - expected_fps) <= max(1.0, expected_fps * 0.03),
                 "opening_frame": frame_records[0], "closing_frame": frame_records[-1],
                 "temporal_motion_detected": motion_detected,
+                "motion_interval_count": motion_interval_count,
+                "motion_interval_total": len(motion_scores),
                 "sampled_frame_mean_absolute_differences": motion_scores,
             })
 
