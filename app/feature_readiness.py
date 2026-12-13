@@ -59,7 +59,7 @@ FEATURES: tuple[dict, ...] = (
              ("route and scene plan validation", "quality gate rejects incomplete evidence")),
     _feature("image_generation", "Image generation adapters", "image_video",
              ("app/image_generator.py", "app/comfyui_client.py"),
-             ("real local generative-AI inference for every production scene", "image dimensions and file validation", "generation provenance", "15/15 AI-generated scene images for a 15-scene documentary"),
+             ("real local generative-AI inference for every production scene", "image dimensions and file validation", "generation provenance", "local=true and metadata provider/kind/format/dimensions validation", "checkpoint reuse requires matching prompt/reference identity and SHA-256", "15/15 AI-generated scene images for a 15-scene documentary"),
              external_dependencies=("compatible model checkpoint and configured inference backend",)),
     _feature("comfyui_runtime", "ComfyUI workflow and CPU launcher integration", "image_video",
              ("app/comfyui_client.py", "scripts/start_comfyui_cpu.sh", "scripts/setup_comfyui_image.sh"),
