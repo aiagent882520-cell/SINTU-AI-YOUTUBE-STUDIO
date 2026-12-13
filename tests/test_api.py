@@ -785,6 +785,7 @@ def test_ai_music_generation_requires_media_token(tmp_path, monkeypatch):
 
 def test_ai_music_generation_endpoint_contract(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "false")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
@@ -900,6 +901,7 @@ def test_ai_video_generation_requires_media_token(tmp_path, monkeypatch):
 
 def test_ai_video_generation_endpoint_contract(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "false")
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
@@ -947,6 +949,7 @@ def test_video_generator_validates_config_and_prompt(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(video_generator.VideoUnavailable):
         video_generator.generate_video("A cinematic city")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "false")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
@@ -997,6 +1000,7 @@ def test_video_generator_calls_gemini_and_saves_mp4(tmp_path, monkeypatch):
     output_dir = tmp_path / "ai-videos"
     monkeypatch.setattr(video_generator, "AI_VIDEO_DIR", output_dir)
     monkeypatch.setattr(video_generator.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "false")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
@@ -1444,8 +1448,8 @@ def test_admin_provider_settings_persist_and_never_expose_secrets(tmp_path, monk
     assert changed.json()["selected_provider"] == "gemini"
     assert client.get("/api/providers").json()["selected"] == "gemini"
     changed_claude = client.patch("/api/admin/provider-settings", json={"selected_provider":"claude"})
-    assert changed_claude.status_code == 200
-    assert changed_claude.json()["selected_provider"] == "claude"
+    assert changed_claude.status_code == 403
+    assert client.get("/api/providers").json()["selected"] == "gemini"
     integrations = client.get("/api/admin/integrations")
     assert integrations.status_code == 200
     assert integrations.json()["analytics"]["status"] == "needs_youtube_connection"
@@ -1500,6 +1504,7 @@ def test_admin_cannot_select_unconfigured_provider(tmp_path, monkeypatch):
     monkeypatch.setenv("SINTU_COOKIE_SECURE", "false")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "false")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
     client = client_for_test(tmp_path, monkeypatch)
