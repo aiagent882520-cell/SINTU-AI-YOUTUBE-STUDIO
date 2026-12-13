@@ -2,6 +2,8 @@ import json
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 import pytest
+from io import BytesIO
+from PIL import Image
 
 from app import phase1_studio, phase2_studio
 
@@ -110,3 +112,57 @@ def test_voice_generation_creates_per_scene_audio_and_srt(monkeypatch, tmp_path)
     subtitle = c.get(data["subtitle"]["url"])
     assert subtitle.status_code == 200
     assert "00:00:07,000" in subtitle.text
+
+
+def test_scene_prompt_includes_shared_character_and_style_lock(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    response = c.get(f"/api/phase2/projects/{project_id}/scenes/1/prompt")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["character_consistency"] is True
+    assert data["style_consistency"] is True
+    assert "नीला वस्त्र" in data["prompt"]
+    assert "same character identity" in data["prompt"]
+
+
+def test_image_provider_router_never_activates_metered_or_paid_providers(monkeypatch):
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.setattr(phase2_studio.comfyui_client, "image_workflow_status",
+                        lambda: {"available": False, "reason": "ComfyUI offline"})
+    response = phase2_studio.image_provider_status()
+    states = {item["id"]: item for item in response["providers"]}
+    for provider in ("gemini_image_api", "huggingface_inference", "pollinations", "openai_paid_image"):
+        assert states[provider]["status"] == "locked"
+        assert states[provider]["automatic"] is False
+    assert states["chatgpt_app_upload"]["status"] == "manual"
+
+
+def test_manual_app_image_upload_is_saved_and_owner_scoped(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "generated_images")
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), "navy").save(buffer, format="PNG")
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/scenes/1/upload-image",
+        content=buffer.getvalue(),
+        headers={"content-type": "image/png"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["ai_generated_by_sintu"] is False
+    assert data["provider"].startswith("User-uploaded image")
+    assert c.get(data["url"]).status_code == 200
+    assert c.get(data["url"], headers={"x-test-user": "other"}).status_code == 404
+
+
+def test_manual_app_image_upload_rejects_non_image(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/scenes/1/upload-image",
+        content=b"not an image",
+        headers={"content-type": "application/pdf"},
+    )
+    assert response.status_code == 415
