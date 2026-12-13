@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id);let current=null;let providerState=null;
+const $=id=>document.getElementById(id);let current=null;let providerState=null;let providerState=null;
 async function api(url,options={}){const r=await fetch(url,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});const d=await r.json().catch(()=>({detail:"Server response पढ़ा नहीं जा सका"}));if(!r.ok)throw new Error(d.detail||"Request failed ("+r.status+")");return d;}
 function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 async function copyText(text){try{await navigator.clipboard.writeText(text);return true;}catch(e){const box=document.createElement("textarea");box.value=text;document.body.appendChild(box);box.select();const ok=document.execCommand("copy");box.remove();return ok;}}
