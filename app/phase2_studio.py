@@ -9,7 +9,6 @@ import asyncio
 import json
 import os
 import re
-import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,6 +26,7 @@ DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
 AUDIO_DIR = DATA_DIR / "generated_audio" / "phase2"
 IMAGE_DIR = DATA_DIR / "generated_images" / "phase2"
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
+MAX_UPLOAD_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_SCENES = 80
 VOICE_MAP = {
     "pratham": "hi-IN-MadhurNeural",
@@ -229,6 +229,119 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
         "notice": "Edge TTS online है; internet और service availability जरूरी है। SRT समय scene की planned duration पर आधारित है, शब्द-स्तर पर synchronized नहीं।"}
 
 
+def _scene_prompt_package(project: dict, index: int) -> dict:
+    scenes = project["output"]["scenes"]
+    if index < 1 or index > len(scenes):
+        raise HTTPException(status_code=404, detail="Scene नहीं मिला।")
+    scene = scenes[index - 1]
+    prompts = project["output"].get("storyboard_prompts", [])
+    scene_number = scene.get("scene", index)
+    prompt_record = next((p for p in prompts if isinstance(p, dict) and str(p.get("scene")) == str(scene_number)), {})
+    base_prompt = str(prompt_record.get("prompt") or scene.get("visual_description") or "").strip()
+    if not base_prompt:
+        raise HTTPException(status_code=409, detail="इस scene का visual prompt उपलब्ध नहीं है।")
+    characters = project["output"].get("character_bible", [])
+    character_lock = " ".join(
+        str(c.get("appearance", "")) + " " + str(c.get("continuity_rules", ""))
+        for c in characters if isinstance(c, dict)
+    ).strip()
+    style_lock = (
+        "Consistent cinematic documentary visual language, realistic lighting, "
+        "coherent color grade, same character identity, face, age, hairstyle and costume "
+        "across every scene. "
+    )
+    full_prompt = (
+        style_lock + "Character continuity: " + character_lock +
+        " Scene: " + base_prompt +
+        " No text, letters, subtitles, logos or watermarks."
+    ).strip()
+    return {"scene": index, "scene_number": scene_number, "prompt": full_prompt[:3000],
+            "character_consistency": bool(character_lock), "style_consistency": True}
+
+
+@router.get("/projects/{project_id}/scenes/{scene_index}/prompt")
+def get_scene_image_prompt(project_id: str, scene_index: int, request: Request):
+    project = _project(project_id, request)
+    return _scene_prompt_package(project, scene_index)
+
+
+@router.post("/projects/{project_id}/scenes/{scene_index}/upload-image")
+async def upload_scene_image(project_id: str, scene_index: int, request: Request):
+    """Import an image created in ChatGPT/Gemini mobile apps; never calls an image API."""
+    ensure_schema()
+    project = _project(project_id, request)
+    if scene_index < 1 or scene_index > len(project["output"]["scenes"]):
+        raise HTTPException(status_code=404, detail="Scene नहीं मिला।")
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise HTTPException(status_code=415, detail="केवल JPG, PNG या WEBP image upload करें।")
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_UPLOAD_IMAGE_BYTES:
+                raise HTTPException(status_code=413, detail="Image 15 MB से छोटी होनी चाहिए।")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length.") from None
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > MAX_UPLOAD_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Image 15 MB से छोटी होनी चाहिए।")
+        chunks.append(chunk)
+    raw = b"".join(chunks)
+    if not raw:
+        raise HTTPException(status_code=400, detail="Upload खाली है।")
+    try:
+        image_id, image, path = image_generator._save_generated_image(raw)
+    except image_generator.ImageGenerationFailed as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from None
+    metadata = {
+        "image_id": image_id, "provider": "User-uploaded image from ChatGPT/Gemini or device",
+        "source": "manual_app_bridge_upload", "scene": scene_index,
+        "width": image.width, "height": image.height, "format": "JPEG",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "ai_generated_by_sintu": False,
+    }
+    try:
+        image_generator._write_image_sidecar(path, metadata)
+        asset_id = _save_asset(_owner(request), project_id, scene_index, "image", path, metadata)
+    except Exception:
+        path.unlink(missing_ok=True)
+        path.with_suffix(".source.json").unlink(missing_ok=True)
+        raise
+    return {"scene": scene_index, "asset_id": asset_id,
+            "url": f"/api/phase2/assets/{asset_id}",
+            "download_url": f"/api/phase2/assets/{asset_id}?download=1",
+            "provider": metadata["provider"], "ai_generated_by_sintu": False,
+            "width": image.width, "height": image.height}
+
+
+@router.get("/image-providers")
+def image_provider_status():
+    """Report only providers verified as zero-cost; never make a billable probe call."""
+    local = comfyui_client.image_workflow_status()
+    return {
+        "zero_cost_mode": os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true",
+        "automatic_provider": "ComfyUI local AI" if local.get("available") else None,
+        "providers": [
+            {"id": "comfyui_local", "label": "ComfyUI Local AI", "status": "available" if local.get("available") else "not_ready",
+             "zero_cost": True, "automatic": True, "reason": local.get("reason") or "Local model and workflow required."},
+            {"id": "gemini_image_api", "label": "Gemini API Image", "status": "locked",
+             "zero_cost": False, "automatic": False, "reason": "Official API pricing currently lists no free tier for image-generation models."},
+            {"id": "huggingface_inference", "label": "Hugging Face Inference", "status": "locked",
+             "zero_cost": False, "automatic": False, "reason": "Free users currently have no included Inference Providers credits; pay-as-you-go can bill."},
+            {"id": "pollinations", "label": "Pollinations API", "status": "locked",
+             "zero_cost": False, "automatic": False, "reason": "Current API flow requires a secret key; free quota and zero-billing entitlement are not verified."},
+            {"id": "chatgpt_app_upload", "label": "ChatGPT/Gemini App Upload", "status": "manual",
+             "zero_cost": True, "automatic": False, "reason": "Generate in the mobile app yourself, then upload the resulting image to the selected scene."},
+            {"id": "openai_paid_image", "label": "OpenAI Paid Image API", "status": "locked",
+             "zero_cost": False, "automatic": False, "reason": "Blocked while SINTU_ZERO_COST_MODE=true; no automatic paid fallback."}
+        ],
+        "notice": "No external image API was called for this status check. Only verified zero-cost local generation and manual upload are enabled."
+    }
+
+
 @router.post("/projects/{project_id}/images")
 def create_project_images(project_id: str, request: Request):
     ensure_schema()
@@ -244,14 +357,11 @@ def create_project_images(project_id: str, request: Request):
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
     results = []
     for index, scene in enumerate(scenes, 1):
+        prompt_package = _scene_prompt_package(project, index)
+        full_prompt = prompt_package["prompt"]
         prompt_record = next((p for p in prompts if isinstance(p, dict) and str(p.get("scene")) == str(scene.get("scene", index))), {})
-        base_prompt = str(prompt_record.get("prompt") or scene.get("visual_description") or "").strip()
-        if not base_prompt:
+        if not full_prompt:
             continue
-        full_prompt = (style_lock + "Character continuity: " + character_lock + " Scene: " + base_prompt
-            + " No text, letters, subtitles, logos or watermarks.").strip()
-        if len(full_prompt) > 3000:
-            full_prompt = full_prompt[:3000]
         width, height = (768, 1360) if str(prompt_record.get("aspect_ratio", "9:16")) in {"9:16", "portrait"} else (1360, 768)
         try:
             raw = comfyui_client.generate_image_bytes(full_prompt, width, height)
