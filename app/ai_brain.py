@@ -16,7 +16,7 @@ load_dotenv()
 
 # Strict allowlist: Phase 1 may call only models currently priced as Free by Google.
 GEMINI_FREE_MODELS = {"gemini-2.5-flash", "gemini-2.5-flash-lite"}
-GROQ_FREE_MODELS = {"openai/gpt-oss-20b"}
+GROQ_FREE_MODELS = {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"}
 
 SYSTEM_INSTRUCTIONS = (
     "You are SINTU AI STUDIO's production assistant. Create complete, practical "
@@ -222,7 +222,7 @@ def provider_status(selected_override=None):
         },
         "groq": {
             "configured": bool(os.getenv("GROQ_API_KEY")),
-            "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
+            "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
         },
         "deepseek": {
             "configured": bool(os.getenv("DEEPSEEK_API_KEY")),
@@ -244,7 +244,7 @@ def _provider_candidates(selected_override=None):
         candidates = []
         unavailable = []
         gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
-        groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip()
+        groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
         if status["gemini"]["configured"]:
             if gemini_model in GEMINI_FREE_MODELS:
                 candidates.append("gemini")
@@ -269,7 +269,7 @@ def _provider_candidates(selected_override=None):
     if selected in {"local", "gemini", "groq"}:
         if selected == "gemini" and os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() not in GEMINI_FREE_MODELS:
             raise ProviderNotConfigured("Gemini model is not allowlisted for zero-cost mode.")
-        if selected == "groq" and os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip() not in GROQ_FREE_MODELS:
+        if selected == "groq" and os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip() not in GROQ_FREE_MODELS:
             raise ProviderNotConfigured("Groq model is not allowlisted for zero-cost mode.")
         if selected != "local" and not status[selected]["configured"]:
             raise ProviderNotConfigured(f"{selected} Free Tier API key is not configured.")
@@ -419,7 +419,7 @@ def _generate_gemini(user_input: str) -> str:
 
 def _generate_groq(user_input: str) -> str:
     """Call Groq's OpenAI-compatible API using an allowlisted Free-tier model."""
-    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip()
+    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
     if model not in GROQ_FREE_MODELS:
         raise ProviderNotConfigured("Configured Groq model is not allowlisted for zero-cost mode.")
     payload = {
@@ -437,6 +437,7 @@ def _generate_groq(user_input: str) -> str:
         headers={
             "Content-Type": "application/json",
             "Authorization": "Bearer " + os.environ["GROQ_API_KEY"],
+            "User-Agent": "Mozilla/5.0",
         },
         method="POST",
     )
