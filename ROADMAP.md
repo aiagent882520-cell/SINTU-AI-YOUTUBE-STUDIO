@@ -80,7 +80,7 @@ No AI image/video generation, TTS, subtitle/audio production, authentication red
 - Unit, integration, security, Hindi, media sync, Android install/launch, and end-to-end acceptance tests.
 
 ## Change log
-- 2026-12-13: Owner selected both OpenAI and local AI, Hindi-first language, and SQLite plus JSON/Markdown export. Phase 1 designated current; Phases 2–5 remain not started.
+- 2026-12-13: Phase 1 designated current; Phases 2–5 remain not started. Owner subsequently superseded the provider choice with the zero-cost-only rule recorded above.
 
 
 ## Zero-cost hosting and storage constraints
