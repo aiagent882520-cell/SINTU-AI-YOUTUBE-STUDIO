@@ -1198,7 +1198,7 @@ def validate_scene_prompt_section(text: str, *, documentary: bool) -> dict[str, 
 
 def validate_preproduction_stage_output(stage_id: str, raw_output: str, *, documentary: bool) -> dict[str, Any]:
     """Validate structured preproduction artifacts before a stage can be marked complete."""
-    if stage_id not in {"storyboard", "character_bible", "visual_development"}:
+    if stage_id not in {"script", "storyboard", "character_bible", "visual_development"}:
         raise ValueError("Unsupported unassigned preproduction stage.")
     if not isinstance(raw_output, str) or not raw_output.strip() or len(raw_output) > 80000:
         raise ValueError("Preproduction output is empty or exceeds the handoff limit.")
@@ -1208,6 +1208,22 @@ def validate_preproduction_stage_output(stage_id: str, raw_output: str, *, docum
         raise ValueError("Preproduction executor must return a JSON object.") from None
     if not isinstance(payload, dict):
         raise ValueError("Preproduction executor must return a JSON object.")
+    if stage_id == "script":
+        title = payload.get("title")
+        narration = payload.get("narration")
+        if not isinstance(title, str) or not title.strip() or not isinstance(narration, str) or len(narration.strip()) < 250:
+            raise ValueError("Script requires a title and at least 250 characters of narration.")
+        letters = [char for char in narration if char.isalpha()]
+        devanagari = sum(1 for char in letters if "\\u0900" <= char <= "\\u097f")
+        ratio = devanagari / len(letters) if letters else 0.0
+        if ratio < 0.90:
+            raise ValueError("Hindi-first script requires at least 90 percent Devanagari letters.")
+        dialogue = payload.get("dialogue", [])
+        if not isinstance(dialogue, list) or any(not isinstance(item, str) or not item.strip() for item in dialogue):
+            raise ValueError("Script dialogue must be an array of non-empty strings.")
+        return {"kind": "script", "narration_characters": len(narration.strip()),
+                "devanagari_letter_ratio": round(ratio, 4), "dialogue_count": len(dialogue),
+                "status": "SCRIPT_DRAFT_VALIDATED_NOT_FACT_CHECKED"}
     if stage_id == "storyboard":
         prompts = payload.get("scene_prompts")
         if not isinstance(prompts, list) or any(not isinstance(item, str) for item in prompts):
@@ -1764,6 +1780,12 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
             nonlocal sequence
             documentary = run["format_id"] in DOCUMENTARY_FORMAT_IDS
             stage_specs = {
+                "script": (
+                    "Write a complete Hindi-first narration draft as JSON only with fields title, narration and dialogue. "
+                    "Narration must contain at least 250 characters and at least 90 percent of alphabetic letters must be Devanagari. "
+                    "Use only supplied evidence for factual claims; mark unsupported claims as questions or uncertainty. "
+                    "Do not claim fact-checking, external research or media rendering."
+                ),
                 "storyboard": (
                     "Create the complete storyboard as JSON only: {\"scene_prompts\":[...]} . "
                     + ("Exactly 15" if documentary else "Between 6 and 12")
@@ -1783,7 +1805,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 ),
             }
             role_map = {item["stage_id"]: item.get("roles", []) for item in role_routing["stages"]}
-            for stage_id in ("storyboard", "character_bible", "visual_development"):
+            for stage_id in ("script", "storyboard", "character_bible", "visual_development"):
                 if stage_order.get(stage_id, 99) >= before_sequence or role_map.get(stage_id):
                     continue
                 if stage_status(stage_id) not in {"pending", "paused"}:
