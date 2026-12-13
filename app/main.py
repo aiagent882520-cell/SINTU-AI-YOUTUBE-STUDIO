@@ -920,7 +920,7 @@ def _set_app_setting(key: str, value: str):
 
 
 class ProviderSettingsInput(BaseModel):
-    selected_provider: str = Field(pattern=r"^(auto|local|openai|gemini|deepseek|claude)$")
+    selected_provider: str = Field(pattern=r"^(auto|local|openai|gemini|groq|deepseek|claude)$")
 
 
 class PrincipalKnowledgeNodeInput(BaseModel):
@@ -956,13 +956,13 @@ class PrincipalAIOwnerApprovalInput(BaseModel):
 
 @app.get("/api/admin/provider-settings")
 def admin_provider_settings():
-    selected = _get_app_setting("selected_provider", os.getenv("AI_PROVIDER", "local").lower())
+    selected = _get_app_setting("selected_provider", os.getenv("AI_PROVIDER", "auto").lower())
     status = provider_status(selected)
     return {
         "selected_provider": status["selected"],
         "providers": {
             key: {"configured": value["configured"], "model": value["model"]}
-            for key, value in status.items() if key in {"local", "openai", "gemini", "deepseek", "claude"}
+            for key, value in status.items() if key in {"local", "openai", "gemini", "groq", "deepseek", "claude"}
         },
         "secret_policy": "API keys are read only from server environment variables and are never accepted or returned by this dashboard."
     }
@@ -971,10 +971,10 @@ def admin_provider_settings():
 @app.patch("/api/admin/provider-settings")
 def update_admin_provider_settings(payload: ProviderSettingsInput):
     status = provider_status(payload.selected_provider)
-    if payload.selected_provider in {"openai", "gemini", "deepseek", "claude"} and not paid_upgrades_allowed():
-        raise HTTPException(status_code=403, detail="Paid upgrade locked until SINTU earns revenue and the user explicitly approves it.")
-    if payload.selected_provider in {"openai", "gemini", "deepseek", "claude"} and not status[payload.selected_provider]["configured"]:
-        raise HTTPException(status_code=400, detail=f"{payload.selected_provider} API key server par configured nahi hai.")
+    if payload.selected_provider in {"openai", "deepseek", "claude"} and not paid_upgrades_allowed():
+        raise HTTPException(status_code=403, detail="Zero-cost mode is enabled; paid AI providers are blocked.")
+    if payload.selected_provider in {"gemini", "groq"} and not status[payload.selected_provider]["configured"]:
+        raise HTTPException(status_code=400, detail=f"{payload.selected_provider} Free Tier API key server par configured nahi hai.")
     _set_app_setting("selected_provider", payload.selected_provider)
     return admin_provider_settings()
 
