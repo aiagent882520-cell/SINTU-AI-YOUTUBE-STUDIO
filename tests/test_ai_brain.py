@@ -31,6 +31,13 @@ def test_auto_provider_never_selects_paid_keys(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test")
     assert ai_brain._selected_provider() == "local"
 
+def test_paid_upgrade_policy_globally_blocks_in_zero_cost_mode(monkeypatch):
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
+    monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
+    assert ai_brain.paid_upgrades_allowed() is False
+
+
 def test_gemini_free_tier_is_allowed_without_paid_approval(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "test-free-key")
@@ -224,6 +231,7 @@ def test_claude_provider_is_locked_until_revenue_and_approval(monkeypatch):
 def test_claude_provider_without_key_fails(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "claude")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "false")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
     with pytest.raises(ai_brain.ProviderNotConfigured, match="API key server par set nahi hai"):
@@ -258,6 +266,7 @@ def test_claude_messages_api_uses_official_endpoint_and_parses_text(monkeypatch)
 def test_claude_generation_uses_selected_provider(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "claude")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anthropic-key")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "false")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
     monkeypatch.setattr(ai_brain, "_generate_claude", lambda prompt: "Claude deliverable")
