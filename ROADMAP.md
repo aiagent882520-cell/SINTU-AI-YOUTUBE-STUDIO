@@ -13,6 +13,13 @@
 - **Truth rule:** UI placeholders, prompts, source code, CI, and provider status are not proof of successful real inference. Report source implementation, automated tests, live provider execution, and Android acceptance separately.
 - **Safety:** Never commit API keys, tokens, OTP secrets, private databases, media, or Owner data. Do not merge, deploy, publish, activate paid services, or incur paid costs without explicit Owner approval.
 
+## Simple technology stack
+
+- Backend: existing Python + FastAPI application.
+- Frontend: plain HTML, CSS and JavaScript served by FastAPI (no Next.js build step).
+- Persistence: SQLite; exports: JSON and Markdown.
+- Run locally with the repository's existing Python/Termux launcher. This keeps setup lightweight and avoids introducing a second app or frontend toolchain.
+
 ## Existing repository baseline
 
 The repository is an established FastAPI/Python application with static HTML/CSS/JavaScript UI, SQLite-backed subsystems, provider adapters, Android/PWA assets, scripts, and tests. Reuse and extend the existing architecture; do not create a duplicate application or replace existing configuration blindly.
