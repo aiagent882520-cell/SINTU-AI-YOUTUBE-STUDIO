@@ -224,7 +224,10 @@ def _image_to_video_workflow_error(workflow):
             pending.extend(downstream.get(current, ()))
         return False
 
-    if not reaches_target(reference_nodes[0], targets):
+    reachable_targets = {
+        target for target in targets if reaches_target(reference_nodes[0], {target})
+    }
+    if not reachable_targets:
         return "Image-to-video conditioning node is disconnected from the uploaded reference image."
 
     output_tokens = ("savevideo", "vhs_videocombine", "videocombine")
@@ -235,8 +238,10 @@ def _image_to_video_workflow_error(workflow):
     }
     if not outputs:
         return "Image-to-video workflow must include a video file output node (SaveVideo or VideoCombine)."
-    if not any(reaches_target(target, outputs) for target in targets):
-        return "Video file output node is not connected downstream of the image-to-video conditioning node."
+    # The output must descend from the SAME I2V node that receives the uploaded
+    # reference. Independent, disconnected branches must never satisfy the gate.
+    if not any(reaches_target(target, outputs) for target in reachable_targets):
+        return "Video file output node is not connected downstream of the reference-conditioned image-to-video node."
     return None
 
 
