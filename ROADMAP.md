@@ -44,7 +44,8 @@ The repository is an established FastAPI/Python application with static HTML/CSS
 ### Phase 1 completion gates
 - [ ] All requested inputs and modes are available and validated.
 - [ ] Structured output contract is enforced; invalid/incomplete model output is handled honestly.
-- [ ] Local and Gemini Free Tier provider paths have automated tests.
+- [ ] Local, Gemini Free Tier and Groq Free Tier provider paths have automated tests.
+- [ ] Automatic failover order is Gemini → Groq → local; no paid provider is in the fallback chain.
 - [ ] Zero-cost mode blocks all paid providers even if their API keys/paid flags are set.
 - [ ] A real successful generation is verified against at least one configured free provider; the other provider's real execution is reported separately if unavailable.
 - [ ] SQLite save/reopen and JSON/Markdown export work.
