@@ -101,11 +101,16 @@ def build_scene_srt(scenes: list[dict]) -> str:
             duration = max(2.0, min(600.0, float(duration)))
         except (TypeError, ValueError):
             duration = 8.0
-        entries.append(f"{len(entries) + 1}\n{_srt_timestamp(cursor)} --> {_srt_timestamp(cursor + duration)}\n{text}")
+        entries.append(f"{len(entries) + 1}
+{_srt_timestamp(cursor)} --> {_srt_timestamp(cursor + duration)}
+{text}")
         cursor += duration
     if not entries:
         raise ValueError("किसी भी scene में dialogue_or_narration नहीं मिला।")
-    return "\n\n".join(entries) + "\n"
+    return "
+
+".join(entries) + "
+"
 
 
 def _safe_store(path: Path, base: Path):
@@ -323,7 +328,8 @@ def image_provider_status():
     local = comfyui_client.image_workflow_status()
     return {
         "zero_cost_mode": os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true",
-        "default_provider": "chatgpt_app_upload",\n        "automatic_provider": None,
+        "default_provider": "chatgpt_app_upload",
+        "automatic_provider": None,
         "providers": [
             {"id": "comfyui_local", "label": "ComfyUI Local AI (Optional)", "status": "available" if local.get("available") else "not_ready",
              "zero_cost": True, "automatic": False, "optional": True, "reason": local.get("reason") or "Local model and workflow required."},
