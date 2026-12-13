@@ -67,7 +67,7 @@ def test_preproduction_stage_output_requires_structured_validated_artifacts():
         "visual_development", json.dumps(visual), documentary=False
     )
     assert result["kind"] == "visual_development"
-    assert result["media_generation_performed"] if "media_generation_performed" in result else True
+    assert result["status"] == "ART_DIRECTION_BRIEF_VALIDATED_NOT_IMAGE_GENERATED"
 
 
 def test_preproduction_stage_output_rejects_invalid_or_unsupported_artifacts():
@@ -79,7 +79,12 @@ def test_preproduction_stage_output_rejects_invalid_or_unsupported_artifacts():
         runtime.validate_preproduction_stage_output("character_bible", "not-json", documentary=False)
     with pytest.raises(ValueError, match="exactly 15"):
         runtime.validate_preproduction_stage_output(
-            "storyboard", json.dumps({"scene_prompts": ["Too short"]}), documentary=True
+            "storyboard",
+            json.dumps({"scene_prompts": [
+                f"Documentary shot {i} presents a detailed historical setting, subject, motivated lighting and deliberate cinematic camera composition."
+                for i in range(1, 15)
+            ]}),
+            documentary=True,
         )
     with pytest.raises(ValueError, match="continuity rules"):
         runtime.validate_preproduction_stage_output(
