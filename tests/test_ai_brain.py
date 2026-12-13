@@ -411,3 +411,51 @@ def test_claude_generation_uses_selected_provider(monkeypatch):
     })
     result = ai_brain.generate_text("topic", "content")
     assert result == {"provider": "claude", "model": "claude-sonnet-5-5", "output": "Claude deliverable"}
+
+
+
+@pytest.mark.parametrize("model", [
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+])
+def test_groq_native_request_uses_browser_user_agent_and_configured_model(monkeypatch, model):
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self):
+            return b'{"choices":[{"message":{"content":"Groq response"}}]}'
+
+    captured = {}
+
+    def fake_urlopen(request, timeout=0):
+        captured["url"] = request.full_url
+        captured["user_agent"] = request.get_header("User-agent")
+        captured["authorization"] = request.get_header("Authorization")
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        return FakeResponse()
+
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test-key")
+    monkeypatch.setenv("GROQ_MODEL", model)
+    monkeypatch.setattr(ai_brain.urllib.request, "urlopen", fake_urlopen)
+
+    assert ai_brain._generate_groq("hello") == "Groq response"
+    assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert captured["user_agent"] == "Mozilla/5.0"
+    assert captured["authorization"] == "Bearer groq-test-key"
+    assert captured["body"]["model"] == model
+
+
+def test_groq_model_defaults_to_gpt_oss_120b(monkeypatch):
+    monkeypatch.delenv("GROQ_MODEL", raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test-key")
+    monkeypatch.setattr(ai_brain, "_ollama_status", lambda: {
+        "service_running": False, "model_available": False,
+        "model": "qwen2.5:3b", "base_url": "http://127.0.0.1:11434"
+    })
+    monkeypatch.setattr(ai_brain, "_local_openai_compatible_status", lambda: {
+        "service_running": False, "model_available": False,
+        "model": "auto", "base_url": "http://127.0.0.1:8080/v1"
+    })
+    assert ai_brain.provider_status()["groq"]["model"] == "openai/gpt-oss-120b"
+    assert ai_brain._provider_candidates() == ["groq"]
