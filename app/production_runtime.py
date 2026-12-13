@@ -2175,14 +2175,12 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     stage["stage_id"] for stage in pipeline_stage_rows if stage["status"] == "awaiting_owner"
                 ],
                 "applicable_stage_ids": [
-                    stage["stage_id"] for stage in role_routing["stages"]
-                    if stage["roles"] or (stage["stage_id"] == "quality" and REVIEWERS)
-                    or (stage["stage_id"] == "research" and research_record)
+                    stage["stage_id"] for stage in pipeline_stage_rows
+                    if stage["status"] not in {"pending", "skipped"}
                 ],
                 "not_applicable_stage_ids": [
-                    stage["stage_id"] for stage in role_routing["stages"]
-                    if not stage["roles"] and not (stage["stage_id"] == "quality" and REVIEWERS)
-                    and not (stage["stage_id"] == "research" and research_record)
+                    stage["stage_id"] for stage in pipeline_stage_rows
+                    if stage["status"] == "skipped"
                 ],
                 "unmapped_worker_roles": role_routing["unmapped_roles"],
                 "deferred_worker_roles": role_routing.get("deferred_roles", []),
