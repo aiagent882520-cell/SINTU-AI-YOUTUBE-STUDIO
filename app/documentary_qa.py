@@ -279,6 +279,14 @@ def audit_scene_image_sequence(image_paths: list[Path]) -> dict:
     }
 
 
+def _frame_motion_score(left: Image.Image, right: Image.Image) -> float:
+    """Return mean per-channel pixel change after normalizing two decoded frames."""
+    a = left.convert("RGB").resize((64, 64))
+    b = right.convert("RGB").resize((64, 64))
+    difference = ImageChops.difference(a, b)
+    return round(sum(ImageStat.Stat(difference).mean) / 3.0, 4)
+
+
 def audit_ai_clip_boundaries(
     video_paths: list[Path],
     transitions: list[str],
@@ -348,21 +356,38 @@ def audit_ai_clip_boundaries(
             if not (0 < duration <= 600 and width >= 256 and height >= 256 and fps > 0):
                 raise RuntimeError(f"AI clip {index} duration, dimensions, or FPS is invalid.")
             frame_records = []
-            for label, seek in (("opening", ["-ss", "0.10"]), ("closing", ["-sseof", "-0.10"])):
+            decoded_frames: list[Image.Image] = []
+            sample_positions = (
+                ("opening", 0.10),
+                ("motion_20_percent", duration * 0.20),
+                ("motion_50_percent", duration * 0.50),
+                ("motion_80_percent", duration * 0.80),
+                ("closing", max(0.0, duration - 0.10)),
+            )
+            for label, seconds in sample_positions:
                 frame_path = work / f"clip-{index:02d}-{label}.png"
                 decoded = subprocess.run(
-                    [ffmpeg, "-hide_banner", "-loglevel", "error", *seek, "-i", str(path),
-                     "-frames:v", "1", "-y", str(frame_path)],
+                    [ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", f"{seconds:.3f}",
+                     "-i", str(path), "-frames:v", "1", "-y", str(frame_path)],
                     capture_output=True, timeout=30, check=False,
                 )
                 if decoded.returncode or not frame_path.is_file() or frame_path.stat().st_size == 0:
                     raise RuntimeError(f"AI clip {index} {label} frame could not be decoded.")
                 frame_records.append({"position": label, **describe_frame(frame_path)})
+                with Image.open(frame_path) as opened:
+                    decoded_frames.append(opened.convert("RGB").copy())
+            motion_scores = [
+                _frame_motion_score(left, right)
+                for left, right in zip(decoded_frames, decoded_frames[1:])
+            ]
+            motion_detected = any(score >= 1.0 for score in motion_scores)
             clip_records.append({
                 "scene": index, "filename": path.name, "duration_seconds": round(duration, 3),
                 "width": width, "height": height, "fps": round(fps, 3),
                 "fps_matches_target": abs(fps - expected_fps) <= max(1.0, expected_fps * 0.03),
-                "opening_frame": frame_records[0], "closing_frame": frame_records[1],
+                "opening_frame": frame_records[0], "closing_frame": frame_records[-1],
+                "temporal_motion_detected": motion_detected,
+                "sampled_frame_mean_absolute_differences": motion_scores,
             })
 
     boundaries = []
@@ -379,13 +404,14 @@ def audit_ai_clip_boundaries(
             "visual_smoothness": "not_measured",
         })
     return {
-        "passed": all(item["fps_matches_target"] for item in clip_records)
+        "passed": all(item["fps_matches_target"] and item["temporal_motion_detected"] for item in clip_records)
                   and all(item["resolution_matches"] for item in boundaries),
         "method": "FFprobe metadata plus FFmpeg decode of opening and closing frame for every clip",
         "clip_count": len(clip_records), "clips": clip_records,
         "scene_boundaries": boundaries,
+        "temporal_motion_verified": all(item["temporal_motion_detected"] for item in clip_records),
         "temporal_smoothness_verified": False,
-        "note": "Boundary distance is descriptive only. This report verifies decodability and metadata, not cinematic smoothness or semantic continuity.",
+        "note": "Five decoded samples per clip verify measurable temporal pixel change, decodability and metadata. This is not proof of AI provenance, cinematic smoothness or semantic continuity.",
     }
 
 
