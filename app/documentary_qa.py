@@ -406,7 +406,7 @@ def audit_ai_clip_boundaries(
     return {
         "passed": all(item["fps_matches_target"] and item["temporal_motion_detected"] for item in clip_records)
                   and all(item["resolution_matches"] for item in boundaries),
-        "method": "FFprobe metadata plus FFmpeg decode of opening and closing frame for every clip",
+        "method": "FFprobe metadata plus five FFmpeg-decoded temporal samples and frame-difference motion screening per clip",
         "clip_count": len(clip_records), "clips": clip_records,
         "scene_boundaries": boundaries,
         "temporal_motion_verified": all(item["temporal_motion_detected"] for item in clip_records),
