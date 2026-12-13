@@ -69,6 +69,23 @@ while pending:
     pending.extend(edges.get(current, ()))
 if not connected:
     raise SystemExit("The uploaded image is not connected to the image-to-video conditioning node.")
+output_nodes = {str(node_id) for node_id, node in workflow.items()
+                if isinstance(node, dict) and any(token in str(node.get("class_type", "")).lower()
+                for token in ("savevideo", "vhs_videocombine", "videocombine"))}
+if not output_nodes:
+    raise SystemExit("Workflow must contain a video file output node (SaveVideo or VideoCombine).")
+pending, visited, output_connected = list(targets), set(), False
+while pending:
+    current = pending.pop()
+    if current in visited:
+        continue
+    visited.add(current)
+    if current in output_nodes:
+        output_connected = True
+        break
+    pending.extend(edges.get(current, ()))
+if not output_connected:
+    raise SystemExit("Video file output node is not connected downstream of the image-to-video conditioning node.")
 env = Path(env_name)
 env.parent.mkdir(parents=True, exist_ok=True)
 lines = env.read_text(encoding="utf-8").splitlines() if env.exists() else []
