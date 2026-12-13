@@ -40,7 +40,7 @@ def _feature(
 FEATURES: tuple[dict, ...] = (
     _feature("master_ai_brain", "Master AI Brain and principal AI council", "ai_orchestration",
              ("app/ai_brain.py", "app/principal_ai_council.py"),
-             ("provider selection and local-first fallback", "real model response with provenance", "timeouts and provider errors")),
+             ("provider selection and local-first fallback", "loopback-only local model endpoints", "real model response with provenance", "timeouts and provider errors")),
     _feature("ai_agents", "AI agent catalog and orchestration", "ai_orchestration",
              ("app/agent_orchestrator.py", "app/agents.py"),
              ("agent input/output contracts", "task failure and retry behavior", "end-to-end delegated task")),
@@ -90,7 +90,7 @@ FEATURES: tuple[dict, ...] = (
              ("profile dimensions and frame-rate validation", "per-format acceptance render", "unsupported profile rejection")),
     _feature("voice_generation", "Voice generation and Hindi TTS", "audio",
              ("app/voice_generator.py", "scripts/setup_hindi_voice.sh"),
-             ("real voice output", "audio metadata and duration", "Hindi pronunciation review"),
+             ("real voice output", "male/female speaker selection and cache identity", "audio metadata and duration", "Hindi pronunciation review", "unsupported age/emotion profiles are not misrepresented"),
              device_required=True, external_dependencies=("configured local TTS executable and voice model",)),
     _feature("music_sfx", "Music and sound-effects generation", "audio",
              ("app/music_generator.py", "app/sound_effects.py"),
