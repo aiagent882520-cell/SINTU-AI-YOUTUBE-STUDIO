@@ -1,0 +1,16 @@
+const $=id=>document.getElementById(id);
+let activeProject=null;
+async function api(url,options={}){const r=await fetch(url,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});const d=await r.json().catch(()=>({detail:"Server response पढ़ा नहीं जा सका"}));if(!r.ok)throw new Error(d.detail||"Request failed ("+r.status+")");return d;}
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function section(title,value){return '<article class="output-card"><h3>'+esc(title)+'</h3><pre>'+esc(typeof value==="string"?value:JSON.stringify(value,null,2))+'</pre></article>';}
+function showProject(p){activeProject=p.id;$("outputPanel").hidden=false;$("outputTitle").textContent=p.topic;$("provenance").textContent="Provider: "+(p.provider||"—")+" · Model: "+(p.model||"—")+" · SQLite saved";
+const o=p.output||{};$("output").innerHTML=section("Research outline",o.research_outline)+section("Script",o.script)+section("Scene-by-scene breakdown",o.scenes)+section("Character Bible",o.character_bible)+section("Storyboard prompts",o.storyboard_prompts)+section("Camera direction",o.camera_direction)+section("YouTube SEO",o.seo);
+$("outputPanel").scrollIntoView({behavior:"smooth",block:"start"});}
+async function loadProjects(){try{const d=await api("/api/phase1/projects");$("projects").innerHTML=d.projects.length?d.projects.map(p=>'<button type="button" class="project-item" data-id="'+esc(p.id)+'"><strong>'+esc(p.topic)+'</strong><small>'+esc(p.video_format)+' · '+esc(p.language)+' · '+esc(p.mode)+' · '+esc(p.provider||"Draft")+'</small></button>').join(""):"अभी कोई सेव प्रोजेक्ट नहीं है।";}catch(e){$("projects").textContent=e.message;}}
+$("projects").addEventListener("click",async e=>{const b=e.target.closest("button[data-id]");if(!b)return;try{const p=await api("/api/phase1/projects/"+b.dataset.id);p.output=p.output||{};showProject(p);}catch(err){$("notice").textContent=err.message;}});
+$("refreshProjects").addEventListener("click",loadProjects);
+$("studioForm").addEventListener("submit",async e=>{e.preventDefault();const b=$("generate");b.disabled=true;$("notice").textContent="AI provider से जवाब माँगा जा रहा है…";try{const payload={topic:$("topic").value.trim(),video_format:$("format").value,language:$("language").value,tone:$("tone").value,mode:$("mode").value,provider:$("provider").value,refinement:$("refinement").value.trim()};const p=await api("/api/phase1/generate",{method:"POST",body:JSON.stringify(payload)});showProject(p);$("notice").textContent="सफल: वास्तविक "+p.provider+" model response SQLite में save हुआ।";await loadProjects();}catch(err){$("notice").textContent="Generation नहीं हुई: "+err.message;}finally{b.disabled=false;}});
+$("downloadJson").addEventListener("click",()=>{if(activeProject)location.href="/api/phase1/projects/"+activeProject+"/export.json";});
+$("downloadMd").addEventListener("click",()=>{if(activeProject)location.href="/api/phase1/projects/"+activeProject+"/export.md";});
+api("/api/health").then(()=>$("apiState").textContent="API online").catch(()=>$("apiState").textContent="API unavailable");
+loadProjects();
