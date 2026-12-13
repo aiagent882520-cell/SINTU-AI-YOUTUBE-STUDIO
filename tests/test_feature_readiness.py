@@ -3,7 +3,7 @@ from app.feature_readiness import FEATURES, build_readiness_report
 
 def test_report_never_claims_runtime_or_device_verification(tmp_path):
     report = build_readiness_report(tmp_path, env={})
-    assert report["schema_version"] == 2
+    assert report["schema_version"] == 3
     assert report["feature_count"] == len(FEATURES)
     assert report["runtime_verified_count"] == 0
     assert report["device_verified_count"] == 0
@@ -68,3 +68,35 @@ def test_source_inventory_counts_and_declared_paths_are_complete(tmp_path):
     for feature, row in zip(FEATURES, report["features"]):
         assert row["source_paths"] == list(feature["files"])
         assert set(row["missing_paths"]).issubset(set(row["source_paths"]))
+
+
+
+def test_project_summary_never_claims_release_or_completion_from_source_paths(tmp_path):
+    report = build_readiness_report(tmp_path)
+    overall = report["overall"]
+    assert overall["release_status"] == "NOT_READY"
+    assert overall["readiness_status"] == "SOURCE_INVENTORY_ONLY"
+    assert overall["feature_count"] == report["feature_count"]
+    assert overall["source_missing_count"] == report["feature_count"]
+    assert overall["runtime_verified_count"] == 0
+    assert overall["device_verified_count"] == 0
+    assert overall["completion_percentage"] is None
+    assert overall["completion_claim_allowed"] is False
+    assert len(overall["blocking_gates"]) >= 7
+    assert len(overall["approval_restrictions"]) >= 2
+
+
+def test_project_summary_reports_registered_paths_without_runtime_inference():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    report = build_readiness_report(root)
+    overall = report["overall"]
+    assert overall["source_missing_count"] == 0
+    assert overall["feature_source_status"] == "ALL_REGISTERED_PATHS_PRESENT"
+    assert overall["source_present_count"] == report["feature_count"]
+    assert overall["runtime_verified_count"] == 0
+    assert overall["device_verified_count"] == 0
+    assert overall["release_status"] == "NOT_READY"
+    assert sum(item["feature_count"] for item in report["area_counts"].values()) == report["feature_count"]
+    assert sum(item["source_present_count"] for item in report["area_counts"].values()) == report["feature_count"]
