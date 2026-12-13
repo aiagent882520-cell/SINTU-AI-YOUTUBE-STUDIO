@@ -76,3 +76,14 @@ def test_non_documentary_male_can_use_explicit_espeak_fallback():
         }
     }
     assert main._documentary_voice_requirement_error("story-animation", health, "male") is None
+
+def test_image_to_video_acceptance_requires_local_task_model_and_reference_provenance():
+    source = inspect.getsource(main._produce_approved_run_media)
+    assert 'clip_result.get("local") is not True' in source
+    assert 'clip_result.get("task") != "image_to_video"' in source
+    assert 'clip_result.get("reference_image_used") is not True' in source
+    assert 'and not video_model' in source
+    assert 'cached_video_task == "image_to_video"' in source
+    assert 'cached_video_local is True' in source
+    assert 'cached_video_reference_used is True' in source
+    assert '"model": (cached_video_model if cached_video_valid else video_model)' in source
