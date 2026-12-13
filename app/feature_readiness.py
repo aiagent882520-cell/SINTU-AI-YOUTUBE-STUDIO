@@ -49,7 +49,7 @@ FEATURES: tuple[dict, ...] = (
              ("entity and relation persistence", "retrieval correctness", "owner-scoped data isolation")),
     _feature("production_pipeline", "Production factory orchestration and worker", "automation",
              ("app/production_factory_orchestrator.py", "app/production_factory_worker.py"),
-             ("full job state transitions", "worker restart recovery", "human approval gate", "bounded local-AI storyboard, character-bible and visual-development executors when no specialist is assigned", "independent checker and structured evidence required before preproduction completion", "preproduction briefs never count as generated media")),
+             ("full job state transitions", "worker restart recovery", "human approval gate", "bounded local-AI script, storyboard, character-bible and visual-development executors when no specialist is assigned", "Hindi-first script validation requires at least 90 percent Devanagari letters", "independent checker and structured evidence required before preproduction completion", "preproduction briefs never count as generated media")),
     _feature("research_factcheck", "Documentary research and evidence store", "research",
              ("app/documentary_research.py", "app/research_evidence_store.py"),
              ("source URL and retrieval timestamp", "claim-to-source traceability", "unverified claim handling"),
