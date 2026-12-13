@@ -6228,6 +6228,25 @@ def _media_generation_disclosure(
     }
 
 
+def _required_ai_media_acceptance_error(
+    scene_count: int,
+    scene_image_providers: list[str],
+    video_clip_providers: list[str],
+) -> str | None:
+    """Require one genuine local-AI image and I2V clip for every required scene."""
+    if not isinstance(scene_count, int) or isinstance(scene_count, bool) or scene_count <= 0:
+        return "AI cinematic acceptance requires a positive scene count."
+    if len(scene_image_providers) != scene_count:
+        return f"AI cinematic acceptance requires {scene_count}/{scene_count} scene images."
+    if any(provider != "ComfyUI (local AI)" for provider in scene_image_providers):
+        return "Every cinematic scene image must come from local ComfyUI generative AI."
+    if len(video_clip_providers) != scene_count:
+        return f"AI image-to-video acceptance requires {scene_count}/{scene_count} motion clips."
+    if any(provider != "ComfyUI (local)" for provider in video_clip_providers):
+        return "Every scene motion clip must come from the local ComfyUI image-to-video engine."
+    return None
+
+
 def _required_image_to_video_duration_error(format_id: str, seconds_per_scene: int) -> str | None:
     """Reject scene durations unsupported by mandatory local AI motion engines."""
     requires_ai_motion = format_id in DOCUMENTARY_FORMAT_IDS or not uses_procedural_2d(format_id)
@@ -6899,6 +6918,12 @@ def _produce_approved_run_media(
                 video_scene_total=len(scene_prompts), video_scene_completed=0,
                 video_clip_mode="unavailable; still-image mode only",
             )
+        if is_documentary or not use_procedural_2d:
+            ai_media_error = _required_ai_media_acceptance_error(
+                len(scene_prompts), created_image_providers, created_video_providers,
+            )
+            if ai_media_error:
+                raise RenderFailed(ai_media_error)
         transition_owner_media_stage(
             run_id, "editing", "completed", owner_username=owner,
             evidence=(
