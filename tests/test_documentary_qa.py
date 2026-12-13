@@ -174,3 +174,11 @@ def test_ai_clip_boundary_audit_accepts_real_moving_video_file(tmp_path):
     assert report["temporal_motion_verified"] is True
     assert report["clips"][0]["temporal_motion_detected"] is True
     assert report["passed"] is True
+
+def test_motion_screen_requires_multiple_temporal_intervals():
+    import inspect
+    from app import documentary_qa
+
+    source = inspect.getsource(documentary_qa.audit_ai_clip_boundaries)
+    assert "motion_interval_count >= 2" in source
+    assert '"motion_interval_total": len(motion_scores)' in source
