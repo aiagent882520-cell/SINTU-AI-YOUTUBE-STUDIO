@@ -22,12 +22,22 @@ def test_provider_status_never_exposes_keys(monkeypatch):
     assert "secret-test-value" not in repr(status)
     assert "groq-secret-test-value" not in repr(status)
 
-def test_auto_provider_is_always_free_local(monkeypatch):
+def test_auto_provider_requires_a_ready_free_provider(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "auto")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    assert ai_brain._selected_provider() == "local"
+    monkeypatch.setattr(ai_brain, "_active_local_backend", lambda: {
+        "backend": "none", "service_running": False, "model_available": False,
+        "model": "qwen2.5:3b", "base_url": "http://127.0.0.1:11434"
+    })
+    monkeypatch.setattr(ai_brain, "_local_openai_compatible_status", lambda: {
+        "service_running": False, "model_available": False,
+        "model": "auto", "base_url": "http://127.0.0.1:8080/v1"
+    })
+    with pytest.raises(ai_brain.ProviderNotConfigured, match="No configured free AI provider"):
+        ai_brain._selected_provider()
 
 def test_auto_provider_never_selects_paid_keys(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "auto")
@@ -79,11 +89,66 @@ def test_explicit_provider_without_key_fails(monkeypatch):
 
 
 
-def test_auto_prefers_gemini_then_groq_then_local(monkeypatch):
+def test_auto_prefers_gemini_then_groq_when_local_is_not_ready(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "auto")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test")
+    monkeypatch.setattr(ai_brain, "_active_local_backend", lambda: {
+        "backend": "none", "service_running": False, "model_available": False,
+        "model": "qwen2.5:3b", "base_url": "http://127.0.0.1:11434"
+    })
+    monkeypatch.setattr(ai_brain, "_local_openai_compatible_status", lambda: {
+        "service_running": False, "model_available": False,
+        "model": "auto", "base_url": "http://127.0.0.1:8080/v1"
+    })
+    assert ai_brain._provider_candidates() == ["gemini", "groq"]
+
+
+def test_auto_uses_local_only_when_local_backend_is_ready(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "auto")
     monkeypatch.setenv("GEMINI_API_KEY", "gemini-test")
-    monkeypatch.setenv("GROQ_API_KEY", "groq-test")
-    assert ai_brain._provider_candidates() == ["gemini", "groq", "local"]
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setattr(ai_brain, "_active_local_backend", lambda: {
+        "backend": "ollama", "service_running": True, "model_available": True,
+        "model": "qwen2.5:3b", "base_url": "http://127.0.0.1:11434"
+    })
+    monkeypatch.setattr(ai_brain, "_local_openai_compatible_status", lambda: {
+        "service_running": False, "model_available": False,
+        "model": "auto", "base_url": "http://127.0.0.1:8080/v1"
+    })
+    assert ai_brain._provider_candidates() == ["gemini", "local"]
+
+
+def test_default_gemini_model_is_free_allowlisted(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test")
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    assert ai_brain._selected_provider() == "gemini"
+    assert ai_brain.provider_status()["gemini"]["model"] == "gemini-2.5-flash"
+
+
+def test_auto_preserves_gemini_error_when_local_is_unavailable(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "auto")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setattr(ai_brain, "_active_local_backend", lambda: {
+        "backend": "none", "service_running": False, "model_available": False,
+        "model": "qwen2.5:3b", "base_url": "http://127.0.0.1:11434"
+    })
+    monkeypatch.setattr(ai_brain, "_local_openai_compatible_status", lambda: {
+        "service_running": False, "model_available": False,
+        "model": "auto", "base_url": "http://127.0.0.1:8080/v1"
+    })
+    monkeypatch.setattr(ai_brain, "_generate_gemini", lambda prompt: (_ for _ in ()).throw(
+        ai_brain.ProviderRequestError("Gemini API returned HTTP 404. Check key, model, and quota.")
+    ))
+    with pytest.raises(ai_brain.ProviderRequestError, match="Gemini API returned HTTP 404"):
+        ai_brain.generate_text("topic", "content")
 
 
 def test_auto_falls_back_to_groq_when_gemini_fails(monkeypatch):
