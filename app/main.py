@@ -2241,6 +2241,7 @@ def capabilities():
             "local": providers["local"]["configured"],
             "openai": providers["openai"]["configured"],
             "gemini": providers["gemini"]["configured"],
+            "groq": providers["groq"]["configured"],
             "deepseek": providers["deepseek"]["configured"],
             "claude": providers["claude"]["configured"],
         },
