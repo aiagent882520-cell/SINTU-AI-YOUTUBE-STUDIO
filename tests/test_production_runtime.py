@@ -109,3 +109,25 @@ def test_unassigned_preproduction_stages_have_real_executor_and_evidence_gate():
     assert '"media_generation_performed": False' in source
     assert 'before_sequence=stage_order.get(active_pipeline_stage, 99)' in source
     assert 'if stage["status"] == "skipped"' in source
+
+def test_unassigned_script_stage_requires_hindi_first_narration():
+    import json
+    import pytest
+    import app.production_runtime as runtime
+
+    valid = {
+        "title": "भारत की कहानी",
+        "narration": ("भारत के इतिहास और समाज में अनेक परिवर्तन हुए। " * 12),
+        "dialogue": ["हम इस विषय को प्रमाणों के आधार पर समझेंगे।"],
+    }
+    result = runtime.validate_preproduction_stage_output(
+        "script", json.dumps(valid, ensure_ascii=False), documentary=True
+    )
+    assert result["devanagari_letter_ratio"] >= 0.90
+    assert result["status"] == "SCRIPT_DRAFT_VALIDATED_NOT_FACT_CHECKED"
+
+    invalid = {**valid, "narration": "This is an English narration. " * 20}
+    with pytest.raises(ValueError, match="90 percent Devanagari"):
+        runtime.validate_preproduction_stage_output(
+            "script", json.dumps(invalid), documentary=False
+        )
