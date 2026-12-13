@@ -132,3 +132,16 @@ Credentials are deliberately not treated as required for source inventory. Optio
 - Preserve original media and runtime databases; do not reset or force-push.
 - Do not place credentials, OTP secrets, private media, databases or runtime files in source exports.
 - Report blockers honestly. A CI pass is not a substitute for real provider inference or physical-device verification.
+
+
+## Project-level readiness summary (schema v3)
+
+The Owner-only `GET /api/admin/feature-readiness` response now includes an `overall` project summary and per-area source counts in addition to the 34-feature source inventory. The summary deliberately reports:
+
+- `release_status: NOT_READY` and `readiness_status: SOURCE_INVENTORY_ONLY`.
+- Source-path presence separately from runtime and physical-device verification.
+- No completion percentage and `completion_claim_allowed: false`.
+- Explicit blockers for real local image inference, reference-conditioned image-to-video inference, complete 21-stage execution, Hindi neural voice acceptance, physical Android/Termux acceptance, Owner-approved YouTube acceptance, and production security/deployment.
+- Explicit Owner approval restrictions for paid services, merge, deployment and public publishing.
+
+The source registry currently declares 34 feature areas. All registered paths are checked against the current branch by the readiness tests; this proves only that those paths exist. It does not prove that their runtime behavior is complete. The API remains Owner-only and removes the absolute repository path before returning the report.
