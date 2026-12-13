@@ -1126,3 +1126,17 @@ def test_i2v_workflow_requires_output_from_the_same_reference_conditioned_branch
     error = comfyui_client._image_to_video_workflow_error(disconnected_output)
     assert error is not None
     assert "same" in error or "reference-conditioned" in error
+
+
+def test_i2v_rejects_reference_connected_only_to_unrelated_mask_input():
+    workflow = {
+        "1": {"class_type": "LoadImage", "inputs": {"image": "__SINTU_IMAGE__"}},
+        "2": {"class_type": "EmptyImage", "inputs": {}},
+        "3": {"class_type": "WanImageToVideo", "inputs": {
+            "mask": ["1", 0], "image": ["2", 0],
+        }},
+        "4": {"class_type": "SaveVideo", "inputs": {"video": ["3", 0]}},
+    }
+    error = comfyui_client._image_to_video_workflow_error(workflow)
+    assert error is not None
+    assert "image, start_image" in error
