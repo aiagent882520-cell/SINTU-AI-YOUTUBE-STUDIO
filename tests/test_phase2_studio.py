@@ -135,7 +135,7 @@ def test_image_provider_router_never_activates_metered_or_paid_providers(monkeyp
     for provider in ("gemini_image_api", "huggingface_inference", "pollinations", "openai_paid_image"):
         assert states[provider]["status"] == "locked"
         assert states[provider]["automatic"] is False
-    assert states["chatgpt_app_upload"]["status"] == "manual"
+    assert states["chatgpt_app_upload"]["status"] == "manual"\n    assert response["default_provider"] == "chatgpt_app_upload"\n    assert states["comfyui_local"]["automatic"] is False\n    assert states["comfyui_local"]["optional"] is True
 
 
 def test_manual_app_image_upload_is_saved_and_owner_scoped(monkeypatch, tmp_path):
