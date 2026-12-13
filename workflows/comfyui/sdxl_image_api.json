@@ -1,0 +1,100 @@
+{
+  "1": {
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": {
+      "ckpt_name": "__SINTU_CHECKPOINT__"
+    }
+  },
+  "2": {
+    "class_type": "CLIPTextEncodeSDXL",
+    "inputs": {
+      "width": "__SINTU_WIDTH__",
+      "height": "__SINTU_HEIGHT__",
+      "crop_w": 0,
+      "crop_h": 0,
+      "target_width": "__SINTU_WIDTH__",
+      "target_height": "__SINTU_HEIGHT__",
+      "text_g": "__SINTU_PROMPT__",
+      "text_l": "__SINTU_PROMPT__",
+      "clip": [
+        "1",
+        1
+      ]
+    }
+  },
+  "3": {
+    "class_type": "CLIPTextEncodeSDXL",
+    "inputs": {
+      "width": "__SINTU_WIDTH__",
+      "height": "__SINTU_HEIGHT__",
+      "crop_w": 0,
+      "crop_h": 0,
+      "target_width": "__SINTU_WIDTH__",
+      "target_height": "__SINTU_HEIGHT__",
+      "text_g": "__SINTU_NEGATIVE__",
+      "text_l": "__SINTU_NEGATIVE__",
+      "clip": [
+        "1",
+        1
+      ]
+    }
+  },
+  "4": {
+    "class_type": "EmptyLatentImage",
+    "inputs": {
+      "width": "__SINTU_WIDTH__",
+      "height": "__SINTU_HEIGHT__",
+      "batch_size": 1
+    }
+  },
+  "5": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": "__SINTU_SEED__",
+      "steps": 28,
+      "cfg": 6.5,
+      "sampler_name": "dpmpp_2m",
+      "scheduler": "karras",
+      "denoise": 1,
+      "model": [
+        "1",
+        0
+      ],
+      "positive": [
+        "2",
+        0
+      ],
+      "negative": [
+        "3",
+        0
+      ],
+      "latent_image": [
+        "4",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "5",
+        0
+      ],
+      "vae": [
+        "1",
+        2
+      ]
+    }
+  },
+  "7": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "6",
+        0
+      ],
+      "filename_prefix": "SINTU/SDXL"
+    }
+  }
+}

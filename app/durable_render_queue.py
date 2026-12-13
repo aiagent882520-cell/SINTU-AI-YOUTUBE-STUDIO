@@ -37,7 +37,11 @@ def _connect() -> sqlite3.Connection:
 
 
 def ensure_schema() -> None:
+    # Serialize schema creation and migrations across API requests and workers.
+    # Without the write lock, two processes can both observe a missing column
+    # and race to ALTER TABLE, causing "duplicate column name" during first use.
     with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS studio_render_queue (
                 id TEXT PRIMARY KEY, owner TEXT NOT NULL, project_id TEXT NOT NULL,
@@ -57,6 +61,7 @@ def ensure_schema() -> None:
             "last_error": "TEXT",
             "idempotency_key": "TEXT",
             "cancel_requested": "INTEGER NOT NULL DEFAULT 0",
+            "progress_json": "TEXT NOT NULL DEFAULT '{}'",
         }
         for name, declaration in migrations.items():
             if name not in columns:
@@ -71,6 +76,7 @@ def _decode(row: sqlite3.Row | None) -> dict | None:
         return None
     item = dict(row)
     item["payload"] = json.loads(item.pop("payload_json"))
+    item["progress"] = json.loads(item.pop("progress_json", "{}") or "{}")
     encoded = item.pop("result_json", None)
     item["result"] = json.loads(encoded) if encoded else None
     return item
@@ -145,7 +151,7 @@ def recover_expired_leases(*, now: datetime | None = None) -> dict:
     return {"requeued": queued, "dead_lettered": dead}
 
 
-def claim_next(worker_id: str, *, lease_seconds: int = 900, owner: str | None = None, now: datetime | None = None) -> dict | None:
+def claim_next(worker_id: str, *, lease_seconds: int = 900, owner: str | None = None, project_id_prefix: str | None = None, now: datetime | None = None) -> dict | None:
     ensure_schema()
     if not worker_id or len(worker_id) > 200 or not 15 <= int(lease_seconds) <= 86400:
         raise ValueError("worker_id or lease_seconds is invalid")
@@ -166,6 +172,11 @@ def claim_next(worker_id: str, *, lease_seconds: int = 900, owner: str | None = 
         if owner is not None:
             sql += " AND owner=?"
             args.append(owner)
+        if project_id_prefix is not None:
+            if not project_id_prefix or len(project_id_prefix) > 200:
+                raise ValueError("project_id_prefix is invalid")
+            sql += " AND project_id LIKE ?"
+            args.append(project_id_prefix.replace("%", "\\%").replace("_", "\\_") + "%")
         sql += " ORDER BY created_at,id LIMIT 1"
         selected = conn.execute(sql, args).fetchone()
         if selected is None:
@@ -269,6 +280,75 @@ def fail(item_id: str, lease_token: str, error: str, *, retry_base_seconds: int 
     return status
 
 
+def update_progress(item_id: str, lease_token: str, progress: dict) -> bool:
+    """Merge a bounded progress checkpoint while the caller still owns the live lease."""
+    ensure_schema()
+    if not isinstance(progress, dict):
+        raise ValueError("progress must be an object")
+    now = _stamp()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT progress_json FROM studio_render_queue WHERE id=? AND status='running' AND lease_token=? AND lease_expires_at>?",
+            (item_id, lease_token, now),
+        ).fetchone()
+        if row is None:
+            return False
+        current = json.loads(row["progress_json"] or "{}")
+        # Preserve a bounded, append-only execution trace as well as the latest
+        # checkpoint fields. This lets the Owner dashboard show what actually
+        # happened across retries without growing the SQLite row indefinitely.
+        previous_history = current.get("history")
+        history = list(previous_history) if isinstance(previous_history, list) else []
+        event = {
+            key: progress[key]
+            for key in ("phase", "detail", "updated_at", "render_percent",
+                        "scene_completed", "scene_total", "render_reused",
+                        "asset_type", "asset_completed", "asset_total", "asset_reused",
+                        "video_scene_completed", "video_scene_total", "video_clip_mode",
+                        "video_clips_reused", "video_clip_id", "video_provider",
+                        "character_consistency_mode", "camera_direction_mode",
+                        "video_clip_attempt", "video_clip_retries", "video_clip_retrying",
+                        "scene_continuity_mode", "scene_continuity_warnings",
+                        "scene_transition_mode", "clip_boundary_count",
+                        "clip_boundary_passed", "clip_boundary_smoothness",
+                        "av_sync_passed", "av_start_offset_seconds",
+                        "av_duration_delta_seconds", "subtitle_cue_count",
+                        "subtitle_hindi_ratio")
+            if key in progress
+        }
+        scene_video_clips = progress.get("scene_video_clips")
+        if isinstance(scene_video_clips, list) and scene_video_clips:
+            latest_clip = scene_video_clips[-1]
+            if isinstance(latest_clip, dict):
+                event["scene_video_clip"] = {
+                    key: latest_clip[key]
+                    for key in ("video_id", "provider", "prompt_sha256", "reference_image_id", "sha256", "size_bytes")
+                    if key in latest_clip
+                }
+        scene_images = progress.get("scene_images")
+        if isinstance(scene_images, list) and scene_images:
+            latest_scene = scene_images[-1]
+            if isinstance(latest_scene, dict):
+                event["scene_image"] = {
+                    key: latest_scene[key]
+                    for key in ("image_id", "provider", "reference_image_id", "prompt_sha256")
+                    if key in latest_scene
+                }
+        if event:
+            history.append(event)
+            history = history[-100:]
+        current.update(progress)
+        if history:
+            current["history"] = history
+        encoded = json.dumps(current, ensure_ascii=False, sort_keys=True)
+        changed = conn.execute(
+            "UPDATE studio_render_queue SET progress_json=?,updated_at=? WHERE id=? AND status='running' AND lease_token=? AND lease_expires_at>?",
+            (encoded, now, item_id, lease_token, now),
+        )
+        return changed.rowcount == 1
+
+
 def get_item(owner: str, item_id: str) -> dict | None:
     ensure_schema()
     with _connect() as conn:
@@ -332,3 +412,27 @@ def finalize_cancelled(item_id: str, lease_token: str) -> bool:
             (now, item_id, lease_token, now),
         )
     return changed.rowcount == 1
+
+
+def list_items(owner: str, *, project_id_prefix: str | None = None, limit: int = 50) -> list[dict]:
+    """List a bounded, owner-scoped queue view without exposing lease tokens."""
+    ensure_schema()
+    if not owner or not 1 <= int(limit) <= 200:
+        raise ValueError("owner and limit between 1 and 200 are required")
+    sql = "SELECT * FROM studio_render_queue WHERE owner=?"
+    args: list = [owner]
+    if project_id_prefix is not None:
+        if not project_id_prefix or len(project_id_prefix) > 200:
+            raise ValueError("project_id_prefix is invalid")
+        sql += " AND project_id LIKE ? ESCAPE '\\'"
+        args.append(project_id_prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+    sql += " ORDER BY created_at DESC,id DESC LIMIT ?"
+    args.append(int(limit))
+    with _connect() as conn:
+        rows = conn.execute(sql, args).fetchall()
+    items = []
+    for row in rows:
+        item = _decode(row)
+        item.pop("lease_token", None)
+        items.append(item)
+    return items

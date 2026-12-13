@@ -69,10 +69,30 @@ class ProviderNotConfigured(Exception):
 class ProviderRequestError(Exception):
     pass
 
+def _is_local_http_endpoint(base_url: str) -> bool:
+    """Accept only loopback or the documented local Docker bridge; never remote Ollama."""
+    from urllib.parse import urlsplit
+
+    try:
+        parsed = urlsplit(str(base_url or ""))
+        port = parsed.port
+        return bool(
+            parsed.scheme == "http"
+            and parsed.hostname in {"127.0.0.1", "localhost", "::1", "host.docker.internal"}
+            and not parsed.username and not parsed.password
+            and not parsed.query and not parsed.fragment
+            and (port is None or 1 <= port <= 65535)
+        )
+    except (TypeError, ValueError):
+        return False
+
+
 def _ollama_status():
     base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
     model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
     try:
+        if not _is_local_http_endpoint(base_url):
+            raise ValueError("Ollama endpoint must be local HTTP loopback.")
         with urllib.request.urlopen(base_url + "/api/tags", timeout=0.5) as response:
             payload = json.loads(response.read().decode("utf-8"))
         names = [str(item.get("name", "")) for item in payload.get("models", [])]
@@ -87,10 +107,7 @@ def _local_openai_compatible_status():
     base_url = os.getenv("LOCAL_OPENAI_BASE_URL", "http://127.0.0.1:8080/v1").rstrip("/")
     configured_model = os.getenv("LOCAL_OPENAI_MODEL", "auto").strip()
     try:
-        from urllib.parse import urlsplit
-        parsed = urlsplit(base_url)
-        if (parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1", "host.docker.internal"}
-                or parsed.username or parsed.password or parsed.query or parsed.fragment):
+        if not _is_local_http_endpoint(base_url):
             raise ValueError("Local model endpoint must use HTTP loopback or the Docker host bridge.")
         request = urllib.request.Request(base_url + "/models")
         api_key = os.getenv("LOCAL_OPENAI_API_KEY", "").strip()
@@ -390,6 +407,8 @@ def _generate_claude(user_input: str) -> str:
 def _generate_ollama(user_input: str) -> str:
     """Generate text through a local Ollama server; no API key or paid service."""
     base_url = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+    if not _is_local_http_endpoint(base_url):
+        raise ProviderNotConfigured("Ollama endpoint must be local HTTP loopback; remote endpoints are disabled.")
     model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
     payload = {
         "model": model,

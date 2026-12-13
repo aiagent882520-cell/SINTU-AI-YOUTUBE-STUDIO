@@ -281,3 +281,34 @@ def test_concurrent_cancel_and_completion_have_one_durable_winner(tmp_path, monk
     else:
         assert persisted["result"] is None
         assert persisted["lease_token"] is None
+
+def test_concurrent_schema_migrations_are_serialized(tmp_path, monkeypatch):
+    import sqlite3
+
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    path = tmp_path / "sintu_studio.db"
+    with sqlite3.connect(path) as conn:
+        conn.execute("""CREATE TABLE studio_render_queue (
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL, project_id TEXT NOT NULL,
+            status TEXT NOT NULL, payload_json TEXT NOT NULL, result_json TEXT,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )""")
+
+    barrier = Barrier(8)
+
+    def migrate(_worker):
+        barrier.wait(timeout=5)
+        queue.ensure_schema()
+        return True
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert list(pool.map(migrate, range(8))) == [True] * 8
+
+    with queue._connect() as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(studio_render_queue)")}
+    assert {
+        "lease_owner", "lease_token", "lease_expires_at", "heartbeat_at",
+        "available_at", "attempts", "max_attempts", "last_error",
+        "idempotency_key", "cancel_requested", "progress_json",
+    } <= columns
+

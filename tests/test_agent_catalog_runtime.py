@@ -22,6 +22,20 @@ def test_catalog_contains_every_unique_core_and_specialist_role_with_distinct_ch
     assert all(item["execution_mode"] == "invoked_on_demand_through_local_model_gateway" for item in list_agents())
 
 
+def _fake_scene_prompt_output(prompt: str) -> str | None:
+    lower = prompt.lower()
+    if "include a section headed exactly scene prompts" not in lower:
+        return None
+    count = 15 if "exactly 15 unique numbered lines" in lower else 6
+    lines = [
+        f"{index}. A distinct cinematic shot of subject {index} in a grounded location, "
+        f"with motivated natural lighting, layered foreground and background depth, "
+        f"and deliberate camera framing that advances the visual story of scene {index}."
+        for index in range(1, count + 1)
+    ]
+    return "SCENE PROMPTS\n" + "\n".join(lines)
+
+
 def test_full_catalog_run_executes_each_worker_checker_and_final_review(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime, "DB_PATH", tmp_path / "catalog.sqlite3")
     calls = []
@@ -29,13 +43,14 @@ def test_full_catalog_run_executes_each_worker_checker_and_final_review(tmp_path
     def fake_generate(prompt, workflow, provider):
         calls.append(prompt)
         is_gate = "independent quality checker" in prompt.lower() or "final video production reviewer" in prompt.lower()
+        scene_output = _fake_scene_prompt_output(prompt)
         if "you are the sintu owner agent" in prompt.lower():
             output = "READY — all specialist, senior management and final review gates passed."
         elif is_gate:
             output = json.dumps({"decision": "PASS", "evidence": ["role output checked against its mission"],
                                  "issues": [], "revision_instructions": []})
         else:
-            output = "Role-specific test deliverable."
+            output = scene_output or "Role-specific test deliverable."
         return {"output": output, "provider": "test", "model": "fixture"}
 
     monkeypatch.setattr(runtime, "generate_text", fake_generate)

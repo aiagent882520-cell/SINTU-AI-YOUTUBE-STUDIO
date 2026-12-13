@@ -531,7 +531,7 @@ def test_image_generation_endpoint_contract(tmp_path, monkeypatch):
     monkeypatch.setenv("ENABLE_PAID_MEDIA_GENERATION", "true")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.setenv("MEDIA_GENERATION_TOKEN", "expected-token")
-    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect: {
+    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect, reference_image_id=None: {
         "image_id": "b" * 32, "url": "/api/images/" + "b" * 32,
         "kind": kind, "aspect": aspect, "width": 1536, "height": 1024,
         "format": "JPEG", "size_bytes": 1234, "model": "test-image-model"
@@ -651,7 +651,7 @@ def test_music_upload_accepts_validated_audio(tmp_path, monkeypatch):
     monkeypatch.setenv("MEDIA_GENERATION_TOKEN", "secure-token")
     monkeypatch.setattr(main.shutil, "which", lambda name: "/usr/bin/" + name)
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
-        returncode=0, stdout="3.5\\n", stderr=""
+        returncode=0, stdout="3.5\n", stderr=""
     ))
     response = client.post("/api/music/upload", json={
         "filename": "background.mp3",
@@ -879,7 +879,7 @@ def test_unconfigured_local_image_and_voice_return_503_without_media_token(tmp_p
     monkeypatch.setattr(main, "voice_status", lambda: {
         "local_available": False, "enabled_by_admin": False, "provider_configured": False
     })
-    monkeypatch.setattr(main, "generate_image", lambda *args: (_ for _ in ()).throw(main.ImageUnavailable("ComfyUI image workflow is not ready.")))
+    monkeypatch.setattr(main, "generate_image", lambda *args, **kwargs: (_ for _ in ()).throw(main.ImageUnavailable("ComfyUI image workflow is not ready.")))
     monkeypatch.setattr(main, "generate_voiceover", lambda *args: (_ for _ in ()).throw(main.VoiceUnavailable("Piper Hindi voice model is not ready.")))
     image = client.post("/api/images", json={"prompt": "A cinematic fort"})
     voice = client.post("/api/voice", json={"text": "यह एक हिंदी कहानी है"})
@@ -2852,8 +2852,8 @@ def test_docker_compose_forwards_optional_integration_secrets():
 def test_production_studio_prompt_uses_real_line_break_escapes(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
     script = client.get("/static/production_studio.js").text
-    assert '\\\\nLanguage:' not in script
-    assert '"\\\\nLanguage:' not in script
+    assert '\\\nLanguage:' not in script
+    assert '"\\\nLanguage:' not in script
 
 
 def test_saved_production_project_generates_and_links_ai_task(tmp_path, monkeypatch):
@@ -3468,195 +3468,74 @@ def test_production_run_creation_assigns_request_owner(tmp_path, monkeypatch):
 
 
 
-def test_production_media_pipeline_uses_local_engines_and_attaches_verified_render(tmp_path, monkeypatch):
+def test_production_media_pipeline_queues_owner_scoped_media_job(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
     run_id = "a" * 32
-    state = {"id": run_id, "status": "completed", "format_id": "youtube-shorts",
-             "topic": "भारत की रहस्यमयी जगहें",
-             "pipeline_stages": [{"stage_id": "owner_review", "status": "completed"}, {"stage_id": "render", "status": "pending"}],
-             "result": {"deliverables": {"Script Writer": "भारत की रहस्यमयी जगहों की कहानी"}}}
+    state = {"id": run_id, "status": "completed", "result": {"deliverables": {"Script Writer": "हिंदी कहानी"}},
+             "pipeline_stages": [{"stage_id": "owner_review", "status": "awaiting_owner"}]}
     monkeypatch.setattr(main, "get_production_run", lambda value, owner=None: state if value == run_id and owner == "local" else None)
-    monkeypatch.setattr(main, "image_status", lambda: {"local_available": True})
-    monkeypatch.setattr(main, "voice_status", lambda: {"local_available": True})
-    monkeypatch.setattr(main, "generate_image", lambda prompt, kind, aspect: {
-        "image_id": str(len(generated) + 1).zfill(32), "url": "/api/images/" + str(len(generated) + 1).zfill(32)
-    })
-    generated, aspects = [], []
-    def fake_image(prompt, kind, aspect):
-        generated.append(prompt)
-        aspects.append(aspect)
-        return {"image_id": str(len(generated)).zfill(32), "url": "/api/images/" + str(len(generated)).zfill(32)}
-    monkeypatch.setattr(main, "generate_image", fake_image)
-    monkeypatch.setattr(main, "generate_voiceover", lambda text: {
-        "audio_id": "b" * 32, "filename": "b" * 32 + ".wav", "url": "/api/audio/" + "b" * 32
-    })
-    monkeypatch.setattr(main, "generate_music", lambda prompt, duration: {
-        "music_id": "c" * 32, "url": "/api/music/" + "c" * 32
-    })
-    rendered_options = {}
-    def fake_render(title, scenes, seconds, **kwargs):
-        rendered_options.update(kwargs)
-        return {
-            "video_id": "d" * 32, "filename": "d" * 32 + ".mp4",
-            "url": "/api/videos/" + "d" * 32, "resolution": kwargs["resolution"],
-            "brand_watermark": "SINTU AI YOUTUBE STUDIO",
-            "quality_report": {"verified": True},
-            "subtitles_burned_in": bool(kwargs.get("subtitles")),
-            "sound_effects": bool(kwargs.get("sound_effects_enabled")),
-            "sound_effect_cue_count": max(0, len(scenes) - 1)
-        }
-    monkeypatch.setattr(main, "render_storyboard", fake_render)
-    attached = {}
-    def fake_attach(value, rendered, owner):
-        attached.update(run_id=value, render=rendered, owner=owner)
-        return {"status": "completed"}
-    monkeypatch.setattr(main, "attach_render_result", fake_attach)
-    image_dir, audio_dir, music_dir = tmp_path / "generated_images", tmp_path / "generated_audio", tmp_path / "generated_music"
-    image_dir.mkdir(); audio_dir.mkdir(); music_dir.mkdir()
-    for i in (1, 2): (image_dir / (str(i).zfill(32) + ".jpg")).write_bytes(b"image")
-    (audio_dir / ("b" * 32 + ".wav")).write_bytes(b"audio")
-    (music_dir / ("c" * 32 + ".wav")).write_bytes(b"music")
-    monkeypatch.setattr(main, "IMAGE_DIR", image_dir)
-    monkeypatch.setattr(main, "AUDIO_DIR", audio_dir)
-    monkeypatch.setattr(main, "MUSIC_DIR", music_dir)
-    monkeypatch.setattr(main, "create_video_frame_thumbnail", lambda path, run_id: {
-        "path": tmp_path / "thumbnail.jpg", "relative_path": "production_thumbnails/test.jpg",
-        "width": 1280, "height": 720, "source": "test fixture",
-    })
-    monkeypatch.setattr(main, "create_delivery_package", lambda **kwargs: {
-        "verified": True, "path": "production_packages/test.zip", "filename": "test.zip",
-        "size_bytes": 1024, "sha256": "a" * 64, "file_count": 5,
-        "captions_included": True, "thumbnail_included": True, "translations_included": False,
-        "editable_project_included": False, "rights_certificates_included": False,
-        "translation_languages": [], "platform_metadata_status": "partial",
-        "platform_metadata_missing_fields": ["tags", "hashtags", "category"],
-    })
-    monkeypatch.setattr(main, "write_render_manifest", lambda **kwargs: {"manifest_path": "production_manifests/test.json"})
-
+    captured = {}
+    def enqueue(owner, project_id, payload, **kwargs):
+        captured.update(owner=owner, project_id=project_id, payload=payload, kwargs=kwargs)
+        return {"id": "queue-123", "status": "queued"}
+    monkeypatch.setattr(main.durable_render_queue, "enqueue", enqueue)
     response = client.post(f"/api/production/runs/{run_id}/produce-media", json={
-        "scene_prompts": ["पुराने किले का सिनेमाई दृश्य", "रहस्यमयी जंगल का दृश्य"],
+        "scene_prompts": ["पुराने किले का सिनेमाई दृश्य"],
         "seconds_per_scene": 5, "resolution": "720x1280"
     })
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["render"]["provenance_manifest"] == "production_manifests/test.json"
-    assert body["video_rendered"] is True and body["published"] is False
-    assert len(body["generated_images"]) == 2
-    assert body["render"]["brand_watermark"] == "SINTU AI YOUTUBE STUDIO"
-    assert body["render"]["subtitles_burned_in"] is True
-    assert len(body["subtitles"]) == 2
-    assert body["render"]["sound_effects"] is True
-    assert body["render"]["sound_effect_cue_count"] >= 1
-    assert rendered_options["subtitles"] == body["subtitles"]
-    assert rendered_options["sound_effects_enabled"] is True
-    assert rendered_options["sound_effects_volume"] == 0.18
-    assert attached["owner"] == "local"
-    assert generated == ["पुराने किले का सिनेमाई दृश्य", "रहस्यमयी जंगल का दृश्य"]
-    assert aspects == ["portrait", "portrait"]
-
-
-def test_production_media_pipeline_uses_approved_storyboard_when_scene_prompts_omitted(tmp_path, monkeypatch):
+    assert body["queue_id"] == "queue-123"
+    assert body["queue_status"] == "queued"
+    assert body["published"] is False
+    assert body["status_url"] == "/api/production/media-jobs/queue-123"
+    assert captured["owner"] == "local"
+    assert captured["payload"]["run_id"] == run_id
+    assert captured["payload"]["media_input"]["scene_prompts"] == ["पुराने किले का सिनेमाई दृश्य"]
+    assert captured["kwargs"]["idempotency_key"] == "production-media:" + run_id
+def test_production_media_pipeline_queues_empty_prompt_list_for_worker_storyboard_extraction(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
     run_id = "9" * 32
     state = {
-        "id": run_id, "status": "completed", "format_id": "youtube-shorts",
-        "topic": "भारत की रहस्यमयी जगहें",
-        "pipeline_stages": [{"stage_id": "owner_review", "status": "completed"}, {"stage_id": "render", "status": "pending"}],
-        "result": {
-            "deliverables": {
-                "Script Writer": "भारत की रहस्यमयी जगहों की कहानी",
-                "AI Video Generator": (
-                    "SCENE PROMPTS:\n"
-                    "1. प्राचीन किले का वाइड सिनेमाई दृश्य, सुबह की धुंध, धीमा कैमरा पुश-इन\n"
-                    "2. घने जंगल में रहस्यमयी रास्ता, पेड़ों से छनती रोशनी, लो-एंगल कैमरा"
-                ),
-            }
-        },
+        "id": run_id, "status": "completed",
+        "result": {"deliverables": {
+            "Script Writer": "भारत की रहस्यमयी जगहों की कहानी",
+            "AI Video Generator": "SCENE PROMPTS:\n1. प्राचीन किले का वाइड सिनेमाई दृश्य, सुबह की धुंध, धीमा कैमरा पुश-इन\n2. घने जंगल में रहस्यमयी रास्ता, पेड़ों से छनती रोशनी, लो-एंगल कैमरा",
+        }},
+        "pipeline_stages": [{"stage_id": "owner_review", "status": "awaiting_owner"}],
     }
     monkeypatch.setattr(main, "get_production_run", lambda value, owner=None: state if value == run_id and owner == "local" else None)
-    monkeypatch.setattr(main, "image_status", lambda: {"local_available": True})
-    monkeypatch.setattr(main, "voice_status", lambda: {"local_available": True})
-    generated = []
-    def fake_image(prompt, kind, aspect):
-        generated.append(prompt)
-        return {"image_id": str(len(generated)).zfill(32), "url": "/api/images/" + str(len(generated)).zfill(32)}
-    monkeypatch.setattr(main, "generate_image", fake_image)
-    monkeypatch.setattr(main, "generate_voiceover", lambda text: {
-        "audio_id": "b" * 32, "filename": "b" * 32 + ".wav", "url": "/api/audio/" + "b" * 32
-    })
-    monkeypatch.setattr(main, "generate_music", lambda prompt, duration: {
-        "music_id": "c" * 32, "url": "/api/music/" + "c" * 32
-    })
-    rendered_options = {}
-    def fake_render(title, scenes, seconds, **kwargs):
-        rendered_options.update(kwargs)
-        return {
-            "video_id": "d" * 32, "filename": "d" * 32 + ".mp4",
-            "url": "/api/videos/" + "d" * 32, "resolution": kwargs["resolution"],
-            "brand_watermark": "SINTU AI YOUTUBE STUDIO",
-            "quality_report": {"verified": True},
-            "subtitles_burned_in": bool(kwargs.get("subtitles"))
-        }
-    monkeypatch.setattr(main, "render_storyboard", fake_render)
-    monkeypatch.setattr(main, "attach_render_result", lambda *args: {"status": "completed"})
-    image_dir, audio_dir, music_dir = tmp_path / "images", tmp_path / "audio", tmp_path / "music"
-    image_dir.mkdir(); audio_dir.mkdir(); music_dir.mkdir()
-    monkeypatch.setattr(main, "IMAGE_DIR", image_dir)
-    monkeypatch.setattr(main, "AUDIO_DIR", audio_dir)
-    monkeypatch.setattr(main, "MUSIC_DIR", music_dir)
-    for i in (1, 2):
-        (image_dir / (str(i).zfill(32) + ".jpg")).write_bytes(b"image")
-    (audio_dir / ("b" * 32 + ".wav")).write_bytes(b"audio")
-    (music_dir / ("c" * 32 + ".wav")).write_bytes(b"music")
-    monkeypatch.setattr(main, "create_video_frame_thumbnail", lambda path, run_id: {
-        "path": tmp_path / "thumbnail.jpg", "relative_path": "production_thumbnails/test.jpg",
-        "width": 1280, "height": 720, "source": "test fixture",
-    })
-    monkeypatch.setattr(main, "create_delivery_package", lambda **kwargs: {
-        "verified": True, "path": "production_packages/test.zip", "filename": "test.zip",
-        "size_bytes": 1024, "sha256": "a" * 64, "file_count": 5,
-        "captions_included": True, "thumbnail_included": True, "translations_included": False,
-        "editable_project_included": False, "rights_certificates_included": False,
-        "translation_languages": [], "platform_metadata_status": "partial",
-        "platform_metadata_missing_fields": ["tags", "hashtags", "category"],
-    })
-    monkeypatch.setattr(main, "write_render_manifest", lambda **kwargs: {"manifest_path": "production_manifests/test.json"})
-
+    captured = {}
+    monkeypatch.setattr(main.durable_render_queue, "enqueue", lambda owner, project_id, payload, **kwargs: (
+        captured.update(payload=payload) or {"id": "queue-storyboard", "status": "queued"}
+    ))
     response = client.post(f"/api/production/runs/{run_id}/produce-media", json={})
     assert response.status_code == 200, response.text
-    assert generated == [
+    assert captured["payload"]["media_input"]["scene_prompts"] == []
+    assert main._scene_prompts_from_deliverables(state["result"]["deliverables"]) == [
         "प्राचीन किले का वाइड सिनेमाई दृश्य, सुबह की धुंध, धीमा कैमरा पुश-इन",
         "घने जंगल में रहस्यमयी रास्ता, पेड़ों से छनती रोशनी, लो-एंगल कैमरा",
     ]
-    assert response.json()["video_rendered"] is True
-    assert response.json()["render"]["provenance_manifest"] == "production_manifests/test.json"
-    assert response.json()["published"] is False
-    assert response.json()["render"]["subtitles_burned_in"] is True
-    assert len(response.json()["subtitles"]) == 2
-
-
 def test_scene_prompt_extraction_from_numbered_deliverable():
     assert main._scene_prompts_from_deliverables({
         "AI Video Generator": "SCENE PROMPTS:\n1. छोटा दृश्य prompt"
     }) == ["छोटा दृश्य prompt"]
 
 
-def test_production_media_pipeline_fails_closed_when_local_media_engines_missing(tmp_path, monkeypatch):
-    client = client_for_test(tmp_path, monkeypatch)
+def test_production_media_worker_fails_closed_when_local_media_engines_missing(monkeypatch):
+    from fastapi import HTTPException
     run_id = "e" * 32
     state = {"id": run_id, "status": "completed", "format_id": "youtube-shorts",
              "pipeline_stages": [{"stage_id": "owner_review", "status": "completed"}, {"stage_id": "render", "status": "pending"}],
              "result": {"deliverables": {"Script Writer": "हिंदी कहानी"}}}
-    monkeypatch.setattr(main, "get_production_run", lambda value, owner=None: state if value == run_id else None)
+    monkeypatch.setattr(main, "get_production_run", lambda value, owner=None: state if value == run_id and owner == "local" else None)
     monkeypatch.setattr(main, "image_status", lambda: {"local_available": False})
-    monkeypatch.setattr(main, "generate_image", lambda *args: pytest.fail("must not generate without local engine"))
-    response = client.post(f"/api/production/runs/{run_id}/produce-media", json={
-        "scene_prompts": ["एक दृश्य"]
-    })
-    assert response.status_code == 503
-    assert "ComfyUI" in response.json()["detail"]
-
-
+    with pytest.raises(HTTPException) as exc:
+        main._produce_approved_run_media(
+            run_id, "local", main.ProductionMediaInput(scene_prompts=["एक विस्तृत सिनेमाई दृश्य"], narration="यह हिंदी कहानी है")
+        )
+    assert exc.value.status_code == 503
+    assert "ComfyUI" in exc.value.detail
 def test_production_media_pipeline_rejects_runs_owned_by_other_users(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
     monkeypatch.setattr(main, "get_production_run", lambda value, owner=None: None)
@@ -4382,6 +4261,15 @@ def test_documentary_run_rejects_unverified_factual_claims_before_workers_start(
 
 def test_documentary_run_persists_evidence_before_scheduling_workers(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
+    # Explicit principal-Owner attestation is now required before any documentary run.
+    monkeypatch.setattr(main, "_require_principal_ai_owner", lambda request: "local")
+    review = client.post("/api/production/research/review", json={
+        "package": _documentary_research_package(),
+        "reviewer_attestation": True,
+        "reviewer_notes": "Opened both source records and reviewed their support for the documentary claim.",
+    })
+    assert review.status_code == 200, review.text
+    assert review.json()["attestation_persisted"] is True
     run_id = "a" * 32
     scheduled = []
     monkeypatch.setattr(main, "create_production_run", lambda fmt, topic, owner: {
@@ -4739,3 +4627,37 @@ def test_production_run_youtube_analytics_sync_enforces_lifecycle_and_date_range
     )
     assert oversized_range.status_code == 422
     assert "365 days" in oversized_range.json()["detail"]
+
+
+def test_owner_feature_readiness_api_is_honest_and_does_not_leak_server_paths(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "PROJECT_ROOT", tmp_path)
+    response = client.get("/api/admin/feature-readiness")
+    assert response.status_code == 200
+    report = response.json()
+    assert report["feature_count"] >= 30
+    assert report["source_present_count"] == 0
+    assert report["source_missing_count"] == report["feature_count"]
+    assert report["features"][0]["source_paths"]
+    assert report["runtime_verified_count"] == 0
+    assert report["device_verified_count"] == 0
+    assert report["completion_percentage"] is None
+    assert "repository_root" not in report
+    assert report["generated_at"]
+    assert all(row["completion_claim_allowed"] is False for row in report["features"])
+
+
+def test_feature_readiness_api_rejects_non_owner_without_building_report():
+    from starlette.requests import Request
+
+    request = Request({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+        "method": "GET", "scheme": "http", "path": "/api/admin/feature-readiness",
+        "raw_path": b"/api/admin/feature-readiness", "query_string": b"",
+        "headers": [], "client": ("test", 1234), "server": ("test", 80),
+    })
+    request.state.user = {"is_owner": False}
+    with pytest.raises(main.HTTPException) as error:
+        main.admin_feature_readiness(request)
+    assert error.value.status_code == 403
+    assert error.value.detail == "Owner access required."

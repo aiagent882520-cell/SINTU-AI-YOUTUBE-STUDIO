@@ -51,6 +51,8 @@ jobs:
             -e 's|http://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
             -e 's|https://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
           timeout 600 sudo apt-get \
+            -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" \
+            -o Dir::Etc::sourceparts="-" \
             -o Acquire::Retries=5 \
             -o Acquire::http::Timeout=30 \
             -o Acquire::https::Timeout=30 \
@@ -111,7 +113,7 @@ jobs:
             -e 's|https://us-east-2.ec2.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
             -e 's|http://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
             -e 's|https://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
-          timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Languages=none update -qq
+          timeout 600 sudo apt-get -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-" -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Languages=none update -qq
           timeout 900 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg
       - name: Run real browser Video Editor acceptance tests
         run: node --test tests/browser/*.test.cjs
@@ -138,7 +140,7 @@ jobs:
             -e 's|https://us-east-2.ec2.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
             -e 's|http://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
             -e 's|https://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
-          timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Languages=none update -qq
+          timeout 600 sudo apt-get -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-" -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Languages=none update -qq
           timeout 900 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg
       - name: Install free local voice and font tools
         run: |
@@ -204,7 +206,7 @@ jobs:
           python scripts/live_e2e.py --offline-video --topic "भारत के 10 रहस्यमयी किलों पर 60 सेकंड का हिंदी वीडियो" | tee offline-video-report.json
       - name: Enforce 60-second Hindi subtitle acceptance
         run: |
-          python -c 'import json; r=json.load(open("offline-video-report.json", encoding="utf-8")); v=r["live_tests"]["offline_storyboard_video"]; assert abs(v["duration_seconds"]-60) <= 0.1, v; assert v["subtitle_count"] == 15 and v["subtitles_burned_in"] is True, v; assert all(track in v["audio"] for track in ("voiceover","music","sound-effects")), v; assert v["sound_effects"] is True and v["sound_effect_cue_count"] >= 1, v; assert v["final_qa_report"]["audio_quality"]["passed"] is True, v; assert v["final_qa_report"]["audio_quality"]["true_peak_dbfs"] <= -1.0, v; assert v["voice_engine"] == "Piper TTS" and v["voice_format"] == "WAV", v; assert v["scene_images_used_as_full_frame_backplates"] is True and v["scene_image_count"] == 15, v; assert "SINTU Procedural Art (offline)" in v["image_providers"], v; assert v["animation_report"]["all_scenes_animated"] is True and v["animation_report"]["scene_count"] == 15, v; assert set(v["animation_visual_types"]) == {"map","timeline","diagram","character","environment"}, v; assert v["final_qa_report"]["passed"] is True and v["final_qa_report"]["subtitle_pixel_audit"]["cue_count"] == 15, v; assert v["final_qa_report"]["visual_scene_audit"]["passed"] is True, v; print("60-second Hindi documentary: 15 animated scenes, five visual grammars, narration/music/SFX, loudness/true-peak, 15 subtitle pixel audits and MP4 QA: PASS")'
+          python -c 'import json; r=json.load(open("offline-video-report.json", encoding="utf-8")); v=r["live_tests"]["offline_storyboard_video"]; assert abs(v["duration_seconds"]-60) <= 0.1, v; assert v["subtitle_count"] == 15 and v["subtitles_burned_in"] is True, v; assert all(track in v["audio"] for track in ("voiceover","music","sound-effects")), v; assert v["sound_effects"] is True and v["sound_effect_cue_count"] >= 1, v; assert v["final_qa_report"]["audio_quality"]["passed"] is True, v; assert v["final_qa_report"]["audio_quality"]["true_peak_dbfs"] <= -1.0, v; assert v["voice_engine"] == "Piper TTS" and v["voice_format"] == "WAV", v; assert v["scene_images_used_as_full_frame_backplates"] is True and v["scene_image_count"] == 15, v; assert "SINTU Procedural Art (offline)" in v["image_providers"], v; assert v["animation_report"]["all_scenes_animated"] is True and v["animation_report"]["scene_count"] == 15, v; assert set(v["animation_visual_types"]) == {"map","timeline","diagram","character","environment"}, v; assert v["final_qa_report"]["passed"] is True and v["final_qa_report"]["subtitle_pixel_audit"]["cue_count"] == 15, v; assert v["final_qa_report"]["visual_scene_audit"]["passed"] is True, v; print("60-second offline storyboard animation: 15 procedural scene backplates, five visual grammars, Piper narration/music/SFX, loudness/true-peak, 15 subtitle pixel audits and MP4 QA: PASS (not ComfyUI AI image/video generation)")'
 
       - name: Audit final MP4 metadata, black frames and sampled motion
         env:

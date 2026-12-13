@@ -77,3 +77,18 @@ def test_comfyui_setup_gate_treats_unknown_storage_as_unsafe():
     )
     assert gate["status"] == "blocked"
     assert gate["eligible_for_manual_review"] is False
+
+
+def test_engine_probe_recommends_existing_tiny_qwen25_tier_at_setup_threshold(monkeypatch):
+    monkeypatch.setattr(probe, "_read_meminfo", lambda: {
+        "MemTotal": 4 * 1024**3, "MemAvailable": 1000 * 1024**2
+    })
+    monkeypatch.setattr(probe, "_disk_free", lambda path: 2 * 1024**3)
+    monkeypatch.setattr(probe, "_binary", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(probe, "_http_probe", lambda url: {
+        "reachable": False, "detail": "ConnectionRefusedError"
+    })
+    monkeypatch.setattr(probe, "_model_inventory", lambda: [])
+    report = probe.build_report()
+    assert report["recommendation"]["llama_model_tier"] == "tiny_0.5b_candidate"
+    assert report["recommendation"]["image_model_tier"] == "no_safe_automatic_diffusion_model_download"
