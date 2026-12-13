@@ -22,6 +22,36 @@ def test_provider_status_never_exposes_keys(monkeypatch):
     assert "secret-test-value" not in repr(status)
     assert "groq-secret-test-value" not in repr(status)
 
+def test_gemini_uses_native_rest_and_accepts_aq_key(monkeypatch):
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self):
+            return b'{"candidates":[{"content":{"parts":[{"text":"Namaste from Gemini"}]}}]}'
+
+    captured = {}
+    def fake_urlopen(request, timeout=0):
+        captured["url"] = request.full_url
+        captured["api_key_header"] = request.get_header("X-goog-api-key")
+        captured["authorization"] = request.get_header("Authorization")
+        captured["body"] = request.data.decode("utf-8")
+        return FakeResponse()
+
+    # AQ. is an opaque Google API key prefix; do not impose an AIza-only check.
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.Ab8RN-test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setattr(ai_brain.urllib.request, "urlopen", fake_urlopen)
+
+    assert ai_brain._generate_gemini("hello") == "Namaste from Gemini"
+    assert captured["url"] == (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-2.5-flash:generateContent"
+    )
+    assert captured["api_key_header"] == "AQ.Ab8RN-test-key"
+    assert captured["authorization"] is None
+    assert '"role": "user"' in captured["body"]
+
+
 def test_auto_provider_requires_a_ready_free_provider(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "auto")
     monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
