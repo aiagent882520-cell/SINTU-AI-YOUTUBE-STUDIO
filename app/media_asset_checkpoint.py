@@ -9,6 +9,21 @@ from typing import Any, Iterable
 
 _ID_RE = re.compile(r"^[a-f0-9]{32}$")
 _SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
+_METADATA_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+
+
+def _checkpoint_metadata(value: Any) -> dict[str, str] | None:
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or len(value) > 12:
+        return None
+    normalized = {}
+    for key, item in value.items():
+        if (not isinstance(key, str) or not _METADATA_KEY_RE.fullmatch(key)
+                or not isinstance(item, str) or not item or len(item) > 256):
+            return None
+        normalized[key] = item
+    return normalized
 
 
 def verify_media_asset_checkpoint(
@@ -27,7 +42,9 @@ def verify_media_asset_checkpoint(
     digest = checkpoint.get("sha256")
     size = checkpoint.get("size_bytes")
     extensions = {str(item).lower() for item in allowed_extensions}
-    if (not isinstance(asset_id, str) or not _ID_RE.fullmatch(asset_id)
+    metadata = _checkpoint_metadata(checkpoint.get("metadata"))
+    if (metadata is None
+            or not isinstance(asset_id, str) or not _ID_RE.fullmatch(asset_id)
             or not isinstance(filename, str) or Path(filename).name != filename
             or Path(filename).suffix.lower() not in extensions
             or filename != asset_id + Path(filename).suffix
@@ -64,6 +81,8 @@ def verify_media_asset_checkpoint(
         "sha256": digest,
         "size_bytes": size,
     }
+    if metadata:
+        normalized["metadata"] = metadata
     return normalized, candidate
 
 
@@ -81,7 +100,9 @@ def create_media_asset_checkpoint(
     filename = asset.get("filename")
     provider = asset.get("provider")
     extensions = {str(item).lower() for item in allowed_extensions}
-    if (not isinstance(asset_id, str) or not _ID_RE.fullmatch(asset_id)
+    metadata = _checkpoint_metadata(asset.get("metadata"))
+    if (metadata is None
+            or not isinstance(asset_id, str) or not _ID_RE.fullmatch(asset_id)
             or not isinstance(filename, str) or Path(filename).name != filename
             or Path(filename).suffix.lower() not in extensions
             or filename != asset_id + Path(filename).suffix
@@ -113,6 +134,8 @@ def create_media_asset_checkpoint(
         "sha256": hasher.hexdigest(),
         "size_bytes": stat.st_size,
     }
+    if metadata:
+        checkpoint["metadata"] = metadata
     verified = verify_media_asset_checkpoint(
         base, checkpoint, id_field=id_field, allowed_extensions=extensions,
     )
