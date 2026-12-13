@@ -131,6 +131,7 @@
         method:"POST",
         body:JSON.stringify({
           burn_subtitles:true,sound_effects_enabled:true,quality:"high",fps:30,
+          voice:$("factoryVoice").value==="female"?"female":"male",
           ...(cameraDirection?{camera_direction:cameraDirection}:{}),
           ...(transitionText?{scene_transitions:transitionText.split(",").map(value=>value.trim().toLowerCase()).filter(Boolean)}:{})
         })
