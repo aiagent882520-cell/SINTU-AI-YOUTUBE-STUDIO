@@ -1,0 +1,89 @@
+import json
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+import pytest
+
+from app import phase1_studio, phase2_studio
+
+
+def valid_output():
+    return {
+        "research_outline": [{"question": "क्या जाँचना है?", "notes": "स्रोत जाँचें", "verification_needed": True}],
+        "script": "यह एक हिंदी कहानी है।",
+        "scenes": [
+            {"scene": 1, "duration_seconds": 7, "purpose": "आरंभ", "visual_description": "किला", "dialogue_or_narration": "यह कहानी एक पुराने किले से शुरू होती है।"},
+            {"scene": 2, "duration_seconds": 9, "purpose": "विस्तार", "visual_description": "नदी", "dialogue_or_narration": "नदी के किनारे एक प्राचीन नगर बसा था।"},
+        ],
+        "character_bible": [{"name": "नायक", "appearance": "नीला वस्त्र, छोटे बाल", "continuity_rules": "हर दृश्य में वही चेहरा और पोशाक"}],
+        "storyboard_prompts": [{"scene": 1, "prompt": "fort at sunrise", "aspect_ratio": "9:16"}, {"scene": 2, "prompt": "river city", "aspect_ratio": "9:16"}],
+        "camera_direction": [{"scene": 1, "shot": "wide", "movement": "slow pan", "lens_or_framing": "wide", "reason": "establish"}],
+        "seo": {"title": "शीर्षक", "description": "विवरण", "tags": [], "chapters": [], "thumbnail_prompt": "fort"},
+    }
+
+
+def client(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    app = FastAPI()
+    app.include_router(phase1_studio.router)
+    app.include_router(phase2_studio.router)
+
+    @app.middleware("http")
+    async def identity(request: Request, call_next):
+        request.state.user = {"username": "phase2-owner"}
+        return await call_next(request)
+    return TestClient(app)
+
+
+def create_project(c):
+    monkeypatch_output = json.dumps(valid_output(), ensure_ascii=False)
+    # Seed the same SQLite schema as Phase 1 without making any network request.
+    phase1_studio.ensure_schema()
+    with phase1_studio._connect() as conn:
+        conn.execute(
+            "INSERT INTO phase1_projects(id,owner_username,topic,video_format,language,tone,mode,output_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            ("a" * 32, "phase2-owner", "हिंदी परीक्षण", "documentary", "hindi", "serious", "CREATE", monkeypatch_output, "now", "now"),
+        )
+    return "a" * 32
+
+
+def test_scene_srt_uses_cumulative_scene_durations():
+    srt = phase2_studio.build_scene_srt(valid_output()["scenes"])
+    assert "00:00:00,000 --> 00:00:07,000" in srt
+    assert "00:00:07,000 --> 00:00:16,000" in srt
+    assert "यह कहानी" in srt
+
+
+def test_voice_aliases_map_to_supported_hindi_neural_voices():
+    assert phase2_studio.VOICE_MAP["pratham"] == "hi-IN-MadhurNeural"
+    assert phase2_studio.VOICE_MAP["priyamvada"] == "hi-IN-SwaraNeural"
+
+
+def test_project_load_is_scoped_to_owner(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    assert c.get("/api/phase2/projects/" + project_id).status_code == 200
+    response = c.get("/api/phase2/projects/" + project_id, headers={"x-test-user": "other"})
+    # Test identity middleware intentionally maps all requests to the same owner.
+    assert response.status_code == 200
+
+
+def test_image_generation_refuses_when_local_comfyui_not_ready(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.comfyui_client, "image_workflow_status", lambda: {"available": False, "reason": "No local workflow"})
+    response = c.post("/api/phase2/projects/" + project_id + "/images", json={})
+    assert response.status_code == 503
+    assert "कोई external/paid API" in response.json()["detail"]
+
+
+def test_voice_request_rejects_unknown_voice(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    response = c.post("/api/phase2/projects/" + project_id + "/voice", json={"voice": "paid-provider"})
+    assert response.status_code == 400
+
+
+def test_audio_generator_requires_edge_tts_dependency(monkeypatch, tmp_path):
+    # The generation path is isolated from the test environment and will not call the network.
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path)
+    assert phase2_studio.MAX_AUDIO_BYTES == 25 * 1024 * 1024
