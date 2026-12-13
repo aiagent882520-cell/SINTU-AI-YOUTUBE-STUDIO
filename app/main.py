@@ -51,6 +51,7 @@ from .provider_registry import list_providers, provider_summary
 from .production_factory_orchestrator import build_pipeline_plan
 from . import principal_ai_council, principal_knowledge_graph
 from . import access_control
+from .phase1_studio import router as phase1_studio_router
 from .video_renderer import render_storyboard, render_ai_clips, render_mixed_timeline, verify_publishable_mp4, create_video_frame_thumbnail, RendererUnavailable, RenderFailed, OUTPUT_DIR
 from .format_rendering import all_format_render_profiles, format_render_profile
 from .voice_generator import generate_voiceover, voice_status, VoiceUnavailable, VoiceGenerationFailed, AUDIO_DIR
@@ -109,6 +110,7 @@ app = FastAPI(
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(earning_router)
 app.include_router(termux_bridge_router)
+app.include_router(phase1_studio_router)
 
 
 # Application firewall: IP allowlist, API request throttling and browser CSRF checks.
@@ -1402,6 +1404,10 @@ def download_admin_backup(backup_id: str):
 @app.get("/")
 def home():
     return FileResponse(STATIC / "index.html")
+
+@app.get("/phase1")
+def phase1_home():
+    return FileResponse(STATIC / "phase1.html")
 
 @app.get("/sw.js", include_in_schema=False)
 def service_worker():
