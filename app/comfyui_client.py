@@ -224,11 +224,29 @@ def _image_to_video_workflow_error(workflow):
             pending.extend(downstream.get(current, ()))
         return False
 
-    reachable_targets = {
-        target for target in targets if reaches_target(reference_nodes[0], {target})
+    reference_input_names = {
+        "image", "images", "start_image", "init_image", "reference_image",
+        "reference", "latent_image", "pixels",
     }
+    reachable_targets = set()
+    for target in targets:
+        node = workflow.get(target, {})
+        inputs = node.get("inputs", {}) if isinstance(node, dict) else {}
+        if not isinstance(inputs, dict):
+            continue
+        for input_name, value in inputs.items():
+            if input_name.lower() not in reference_input_names:
+                continue
+            if (isinstance(value, list) and len(value) >= 2
+                    and isinstance(value[0], (str, int))
+                    and reaches_target(reference_nodes[0], {str(value[0])})):
+                reachable_targets.add(target)
+                break
     if not reachable_targets:
-        return "Image-to-video conditioning node is disconnected from the uploaded reference image."
+        return (
+            "Uploaded reference image must feed an image, start_image, init_image, "
+            "reference_image or latent_image input of the I2V conditioning node."
+        )
 
     output_tokens = ("savevideo", "vhs_videocombine", "videocombine")
     outputs = {
