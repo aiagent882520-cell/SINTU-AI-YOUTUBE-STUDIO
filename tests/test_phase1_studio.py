@@ -43,6 +43,28 @@ def test_parse_output_rejects_invalid_or_incomplete_payload(raw):
         phase1_studio._parse_output(raw)
 
 
+def test_parse_output_rejects_empty_scene_sections():
+    output = valid_output()
+    output["scenes"] = []
+    with pytest.raises(Exception):
+        phase1_studio._parse_output(json.dumps(output, ensure_ascii=False))
+
+
+def test_refine_requires_previous_output_and_instruction(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    client = make_client()
+    base = {
+        "topic": "भारत का इतिहास", "video_format": "documentary",
+        "language": "hindi", "tone": "serious", "mode": "REFINE", "provider": "local"
+    }
+    response = client.post("/api/phase1/generate", json=base)
+    assert response.status_code == 400
+    base["previous_output"] = valid_output()
+    response = client.post("/api/phase1/generate", json=base)
+    assert response.status_code == 400
+    assert "सुधार" in response.json()["detail"]
+
+
 def test_prompt_contains_hindi_mode_and_no_fake_media_claims():
     payload = phase1_studio.GenerateInput(
         topic="भारत का इतिहास", video_format="documentary",
