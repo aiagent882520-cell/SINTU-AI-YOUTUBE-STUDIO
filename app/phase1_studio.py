@@ -75,7 +75,7 @@ class ProjectInput(BaseModel):
 
 class GenerateInput(ProjectInput):
     mode: Literal["PLAN", "CREATE", "REFINE"] = "CREATE"
-    provider: Literal["local", "gemini"] = "local"
+    provider: Literal["auto", "local", "gemini", "groq"] = "auto"
     refinement: str = Field(default="", max_length=4000)
     previous_output: dict = Field(default_factory=dict)
 
