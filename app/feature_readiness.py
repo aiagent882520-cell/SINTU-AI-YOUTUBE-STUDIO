@@ -70,7 +70,7 @@ FEATURES: tuple[dict, ...] = (
              ("source attribution", "generated-versus-retrieved labeling", "metadata persistence")),
     _feature("video_generation", "AI video generation adapter", "image_video",
              ("app/video_generator.py", "app/comfyui_client.py"),
-             ("real local image-to-video inference conditioned on each generated scene image", "connected LoadImage-to-SVD/Wan conditioning graph validation", "five decoded temporal samples per clip", "reject clips with no measurable frame-to-frame motion", "15/15 AI motion clips for a 15-scene documentary", "job polling and cancellation", "output provenance"),
+             ("real local image-to-video inference conditioned on each generated scene image", "connected LoadImage-to-SVD/Wan conditioning graph validation", "five decoded temporal samples per clip", "require measurable motion in at least two of four consecutive sample intervals", "reject static or single-frame-glitch clips", "15/15 AI motion clips for a 15-scene documentary", "job polling and cancellation", "output provenance"),
              external_dependencies=("compatible video model/backend; may be hardware intensive",)),
     _feature("video_rendering", "FFmpeg video rendering and process control", "image_video",
              ("app/video_renderer.py", "app/render_process.py"),
