@@ -246,3 +246,18 @@ def test_claude_generation_uses_selected_provider(monkeypatch):
     })
     result = ai_brain.generate_text("topic", "content")
     assert result == {"provider": "claude", "model": "claude-sonnet-5-5", "output": "Claude deliverable"}
+
+def test_ollama_status_rejects_remote_endpoint(monkeypatch):
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://example.com:11434")
+    status = ai_brain._ollama_status()
+    assert status["service_running"] is False
+    assert status["model_available"] is False
+
+
+def test_ollama_generation_rejects_remote_endpoint_before_network(monkeypatch):
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://example.com:11434")
+    called = []
+    monkeypatch.setattr(ai_brain.urllib.request, "urlopen", lambda *args, **kwargs: called.append(args))
+    with pytest.raises(ai_brain.ProviderNotConfigured, match="remote endpoints are disabled"):
+        ai_brain._generate_ollama("hello")
+    assert called == []
