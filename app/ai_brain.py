@@ -16,6 +16,7 @@ load_dotenv()
 
 # Strict allowlist: Phase 1 may call only models currently priced as Free by Google.
 GEMINI_FREE_MODELS = {"gemini-2.5-flash-lite"}
+GROQ_FREE_MODELS = {"openai/gpt-oss-20b"}
 
 SYSTEM_INSTRUCTIONS = (
     "You are SINTU AI STUDIO's production assistant. Create complete, practical "
@@ -188,8 +189,8 @@ def _generate_openai_compatible(user_input: str, backend: dict) -> str:
     return content.strip()
 
 def provider_status(selected_override=None):
-    selected = (selected_override or os.getenv("AI_PROVIDER", "local")).strip().lower()
-    if selected not in {"auto", "local", "openai", "gemini", "deepseek", "claude"}:
+    selected = (selected_override or os.getenv("AI_PROVIDER", "auto")).strip().lower()
+    if selected not in {"auto", "local", "openai", "gemini", "groq", "deepseek", "claude"}:
         selected = "auto"
     local_status = _active_local_backend()
     compatible_status = _local_openai_compatible_status()
@@ -219,6 +220,10 @@ def provider_status(selected_override=None):
             "configured": bool(os.getenv("GEMINI_API_KEY")),
             "model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite"),
         },
+        "groq": {
+            "configured": bool(os.getenv("GROQ_API_KEY")),
+            "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
+        },
         "deepseek": {
             "configured": bool(os.getenv("DEEPSEEK_API_KEY")),
             "model": os.getenv("DEEPSEEK_MODEL", "deepseek-flash"),
@@ -229,29 +234,37 @@ def provider_status(selected_override=None):
         },
     }
 
-def _selected_provider(selected_override=None):
-    selected = (selected_override or os.getenv("AI_PROVIDER", "local")).strip().lower()
+def _provider_candidates(selected_override=None):
+    selected = (selected_override or os.getenv("AI_PROVIDER", "auto")).strip().lower()
     status = provider_status(selected)
-    if selected in {"auto", "local"}:
-        # Free-first: auto always selects the local model. Paid providers are never auto-enabled.
-        return "local"
-    if selected == "gemini":
-        # Never allow a configurable paid Gemini model while the zero-cost rule is active.
-        model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip()
-        if model not in GEMINI_FREE_MODELS:
-            raise ProviderNotConfigured("Zero-cost mode में केवल allowlisted Gemini Free Tier model gemini-2.5-flash-lite अनुमत है।")
-        if not status["gemini"]["configured"]:
-            raise ProviderNotConfigured("Gemini Free Tier चुना गया है, लेकिन GEMINI_API_KEY server पर set नहीं है।")
-        return "gemini"
+    if selected == "auto":
+        # Free-only failover order: Gemini -> Groq -> local.
+        candidates = []
+        if status["gemini"]["configured"] and os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip() in GEMINI_FREE_MODELS:
+            candidates.append("gemini")
+        if status["groq"]["configured"] and os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip() in GROQ_FREE_MODELS:
+            candidates.append("groq")
+        candidates.append("local")
+        return candidates
+    if selected in {"local", "gemini", "groq"}:
+        if selected == "gemini" and os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip() not in GEMINI_FREE_MODELS:
+            raise ProviderNotConfigured("Gemini model is not allowlisted for zero-cost mode.")
+        if selected == "groq" and os.getenv("GROQ_MODEL", "openai/gpt-oss-20b").strip() not in GROQ_FREE_MODELS:
+            raise ProviderNotConfigured("Groq model is not allowlisted for zero-cost mode.")
+        if selected != "local" and not status[selected]["configured"]:
+            raise ProviderNotConfigured(f"{selected} Free Tier API key is not configured.")
+        return [selected]
     if selected not in ("openai", "deepseek", "claude"):
-        raise ProviderRequestError("AI_PROVIDER must be auto, local, gemini, openai, deepseek, or claude.")
-    if os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true":
-        raise ProviderNotConfigured("Zero-cost mode चालू है। Paid AI providers बंद हैं; इसे बदलने के लिए Owner की अलग अनुमति जरूरी है।")
+        raise ProviderRequestError("AI_PROVIDER must be auto, local, gemini, groq, openai, deepseek, or claude.")
     if not paid_upgrades_allowed():
-        raise ProviderNotConfigured("Paid upgrade locked: SINTU must earn revenue first and the user must explicitly approve paid upgrades.")
+        raise ProviderNotConfigured("Zero-cost mode is enabled. Paid AI providers are blocked.")
     if not status[selected]["configured"]:
-        raise ProviderNotConfigured(f"{selected} selected hai, lekin uski API key server par set nahi hai.")
-    return selected
+        raise ProviderNotConfigured(f"{selected} API key is not configured.")
+    return [selected]
+
+
+def _selected_provider(selected_override=None):
+    return _provider_candidates(selected_override)[0]
 
 def generate_text(prompt: str, workflow: str, provider_override=None) -> dict:
     provider = _selected_provider(provider_override)
