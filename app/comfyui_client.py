@@ -163,7 +163,7 @@ def _missing_model_files(workflow, object_info):
 
 
 def _image_to_video_workflow_error(workflow):
-    """Require the uploaded LoadImage reference to reach a real I2V conditioning node."""
+    """Require a connected reference -> I2V -> video-file output workflow."""
     reference_nodes = []
     for node_id, node in workflow.items():
         if not isinstance(node, dict) or node.get("class_type") != "LoadImage":
@@ -183,6 +183,15 @@ def _image_to_video_workflow_error(workflow):
     if not targets:
         return "Image-to-video workflow must include a supported image-to-video conditioning node (SVD, Wan or equivalent)."
 
+    output_tokens = ("savevideo", "vhs_videocombine", "videocombine")
+    outputs = {
+        str(node_id) for node_id, node in workflow.items()
+        if isinstance(node, dict)
+        and any(token in str(node.get("class_type", "")).lower() for token in output_tokens)
+    }
+    if not outputs:
+        return "Image-to-video workflow must include a video file output node (SaveVideo or VideoCombine)."
+
     downstream = {str(node_id): set() for node_id in workflow}
     for node_id, node in workflow.items():
         inputs = node.get("inputs", {}) if isinstance(node, dict) else {}
@@ -195,17 +204,23 @@ def _image_to_video_workflow_error(workflow):
                 if source_id in downstream:
                     downstream[source_id].add(str(node_id))
 
-    pending = [reference_nodes[0]]
-    visited = set()
-    while pending:
-        current = pending.pop()
-        if current in visited:
-            continue
-        visited.add(current)
-        if current in targets:
-            return None
-        pending.extend(downstream.get(current, ()))
-    return "Image-to-video conditioning node is disconnected from the uploaded reference image."
+    def reaches_target(start, target_set):
+        pending, visited = [start], set()
+        while pending:
+            current = pending.pop()
+            if current in visited:
+                continue
+            visited.add(current)
+            if current in target_set:
+                return True
+            pending.extend(downstream.get(current, ()))
+        return False
+
+    if not reaches_target(reference_nodes[0], targets):
+        return "Image-to-video conditioning node is disconnected from the uploaded reference image."
+    if not any(reaches_target(target, outputs) for target in targets):
+        return "Video file output node is not connected downstream of the image-to-video conditioning node."
+    return None
 
 
 def _engine_status(env_name):
