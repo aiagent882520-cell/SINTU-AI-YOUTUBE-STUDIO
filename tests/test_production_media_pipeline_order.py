@@ -43,3 +43,36 @@ def test_production_media_pipeline_uses_selected_speaker_and_binds_cache_to_it()
     assert "generate_voiceover(narration, payload.voice)" in source
     assert 'candidate_audio_checkpoint.get("metadata", {}).get("voice_choice") == payload.voice' in source
     assert '"metadata": {"voice_choice": payload.voice}' in source
+
+def test_selected_female_voice_must_be_available_before_production():
+    health = {
+        "local_voices": {
+            "male": {"available": True, "engine": "Piper TTS"},
+            "female": {"available": False, "engine": "Not installed"},
+        }
+    }
+    error = main._documentary_voice_requirement_error("documentary", health, "female")
+    assert error and "Priyamvada" in error
+    assert "silently switch" in error
+
+
+def test_documentary_requires_selected_speaker_to_be_piper():
+    health = {
+        "local_voices": {
+            "male": {"available": True, "engine": "eSpeak NG Hindi"},
+            "female": {"available": True, "engine": "Piper TTS"},
+        }
+    }
+    error = main._documentary_voice_requirement_error("documentary", health, "male")
+    assert error and "selected natural Hindi Piper" in error
+    assert main._documentary_voice_requirement_error("documentary", health, "female") is None
+
+
+def test_non_documentary_male_can_use_explicit_espeak_fallback():
+    health = {
+        "local_voices": {
+            "male": {"available": True, "engine": "eSpeak NG Hindi"},
+            "female": {"available": False, "engine": "Not installed"},
+        }
+    }
+    assert main._documentary_voice_requirement_error("story-animation", health, "male") is None
