@@ -103,7 +103,7 @@ def test_unassigned_preproduction_stages_have_real_executor_and_evidence_gate():
 
     source = inspect.getsource(runtime.execute_run)
     assert "def execute_unassigned_preproduction_stages" in source
-    assert 'for stage_id in ("storyboard", "character_bible", "visual_development")' in source
+    assert 'for stage_id in ("script", "storyboard", "character_bible", "visual_development")' in source
     assert "validate_preproduction_stage_output(" in source
     assert 'verdict["decision"] == "PASS" and final_payload' in source
     assert '"media_generation_performed": False' in source
