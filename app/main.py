@@ -6263,13 +6263,23 @@ def _required_image_to_video_duration_error(format_id: str, seconds_per_scene: i
     return None
 
 
-def _documentary_voice_requirement_error(format_id: str, voice_health: dict) -> str | None:
-    """Prevent synthetic eSpeak fallback from silently degrading documentary narration."""
-    if not voice_health.get("local_available"):
-        return "Install local Piper TTS with a Hindi voice model. Paid voice providers are not enabled by this route."
-    if format_id in DOCUMENTARY_FORMAT_IDS and voice_health.get("local_engine") != "Piper TTS":
+def _documentary_voice_requirement_error(
+    format_id: str, voice_health: dict, speaker: str = "male",
+) -> str | None:
+    """Require the exact selected local speaker; documentary narration must use Piper."""
+    if speaker not in {"male", "female"}:
+        return "Choose a supported Hindi narration speaker: male (Pratham) or female (Priyamvada)."
+    voices = voice_health.get("local_voices") if isinstance(voice_health, dict) else None
+    selected = voices.get(speaker) if isinstance(voices, dict) else None
+    if not isinstance(selected, dict) or selected.get("available") is not True:
+        name = "Priyamvada" if speaker == "female" else "Pratham"
         return (
-            "Documentary narration requires the natural Hindi Piper neural voice. "
+            f"The selected Hindi speaker {name} is not installed or ready. "
+            "Install that exact local Piper voice model; SINTU will not silently switch speakers."
+        )
+    if format_id in DOCUMENTARY_FORMAT_IDS and selected.get("engine") != "Piper TTS":
+        return (
+            "Documentary narration requires the selected natural Hindi Piper neural voice. "
             "eSpeak NG is only a synthetic fallback and is blocked for documentary production. "
             "Run scripts/setup_hindi_voice.sh, then restart SINTU."
         )
@@ -6523,7 +6533,9 @@ def _produce_approved_run_media(
     )
     if video_error:
         raise HTTPException(status_code=503, detail=video_error)
-    voice_error = _documentary_voice_requirement_error(run.get("format_id", ""), voice_status())
+    voice_error = _documentary_voice_requirement_error(
+        run.get("format_id", ""), voice_status(), payload.voice,
+    )
     if voice_error:
         raise HTTPException(status_code=503, detail=voice_error)
     try:
