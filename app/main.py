@@ -6836,6 +6836,10 @@ def _produce_approved_run_media(
                 cached_clip = cached_scene_video_clips[scene_number - 1] if scene_number <= len(cached_scene_video_clips) else None
                 cached_video_id = cached_clip.get("video_id") if isinstance(cached_clip, dict) else None
                 cached_video_provider = cached_clip.get("provider") if isinstance(cached_clip, dict) else None
+                cached_video_model = cached_clip.get("model") if isinstance(cached_clip, dict) else None
+                cached_video_task = cached_clip.get("task") if isinstance(cached_clip, dict) else None
+                cached_video_local = cached_clip.get("local") if isinstance(cached_clip, dict) else None
+                cached_video_reference_used = cached_clip.get("reference_image_used") if isinstance(cached_clip, dict) else None
                 cached_video_sha = cached_clip.get("sha256") if isinstance(cached_clip, dict) else None
                 cached_video_size = cached_clip.get("size_bytes") if isinstance(cached_clip, dict) else None
                 clip_prompt_hash = hashlib.sha256(
@@ -6848,6 +6852,10 @@ def _produce_approved_run_media(
                 if (clip_path is not None and clip_path.is_file() and not clip_path.is_symlink()
                         and clip_path.resolve().is_relative_to(AI_VIDEO_DIR.resolve())
                         and cached_video_provider == "ComfyUI (local)"
+                        and isinstance(cached_video_model, str) and bool(cached_video_model.strip())
+                        and cached_video_task == "image_to_video"
+                        and cached_video_local is True
+                        and cached_video_reference_used is True
                         and cached_video_prompt_hash == clip_prompt_hash
                         and cached_video_reference_id == image_id
                         and isinstance(cached_video_sha, str) and re.fullmatch(r"[a-f0-9]{64}", cached_video_sha)
@@ -6902,9 +6910,17 @@ def _produce_approved_run_media(
                         )
                     video_id = clip_result.get("video_id")
                     video_provider = str(clip_result.get("provider") or "").strip()
+                    video_model = str(clip_result.get("model") or "").strip()
                     if (not isinstance(video_id, str) or not re.fullmatch(r"[a-f0-9]{32}", video_id)
-                            or video_provider != "ComfyUI (local)"):
-                        raise RenderFailed("Image-to-video engine returned an invalid or non-local clip.")
+                            or video_provider != "ComfyUI (local)"
+                            or clip_result.get("local") is not True
+                            or clip_result.get("task") != "image_to_video"
+                            or clip_result.get("reference_image_used") is not True
+                            or not video_model):
+                        raise RenderFailed(
+                            "Image-to-video engine must return a verified local I2V task, model identity, "
+                            "and reference-image usage."
+                        )
                     clip_path = AI_VIDEO_DIR / f"{video_id}.mp4"
                     if (clip_path.is_symlink() or not clip_path.is_file()
                             or not clip_path.resolve().is_relative_to(AI_VIDEO_DIR.resolve())):
@@ -6915,6 +6931,9 @@ def _produce_approved_run_media(
                 created_video_providers.append(video_provider)
                 created_video_checkpoints.append({
                     "video_id": video_id, "provider": video_provider,
+                    "model": (cached_video_model if cached_video_valid else video_model),
+                    "task": "image_to_video", "local": True,
+                    "reference_image_used": True,
                     "prompt_sha256": clip_prompt_hash,
                     "reference_image_id": image_id,
                     "sha256": cached_video_sha, "size_bytes": cached_video_size,
