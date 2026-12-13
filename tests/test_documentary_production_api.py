@@ -90,6 +90,7 @@ def test_documentary_factory_api_durably_queues_owner_approved_media(
         "camera_direction": None,
         "scene_transitions": [],
         "sound_effects_volume": 0.18,
+        "voice": "male",
     }
     assert captured["max_attempts"] == 2
     assert captured["idempotency_key"] == "production-media:" + run_id
@@ -122,15 +123,13 @@ def test_documentary_image_gate_rejects_procedural_and_stock_fallbacks():
 
 
 def test_documentary_voice_gate_rejects_espeak_and_accepts_piper():
-    assert main._documentary_voice_requirement_error(
-        "documentary", {"local_available": True, "local_engine": "eSpeak NG Hindi"}
-    )
-    assert main._documentary_voice_requirement_error(
-        "documentary", {"local_available": True, "local_engine": "Piper TTS"}
-    ) is None
-    assert main._documentary_voice_requirement_error(
-        "2d-cartoon", {"local_available": True, "local_engine": "eSpeak NG Hindi"}
-    ) is None
+    health = {"local_voices": {
+        "male": {"available": True, "engine": "eSpeak NG Hindi"},
+        "female": {"available": True, "engine": "Piper TTS"},
+    }}
+    assert main._documentary_voice_requirement_error("documentary", health, "male")
+    assert main._documentary_voice_requirement_error("documentary", health, "female") is None
+    assert main._documentary_voice_requirement_error("2d-cartoon", health, "male") is None
 
 
 
