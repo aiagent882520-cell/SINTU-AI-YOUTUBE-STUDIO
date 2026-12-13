@@ -214,7 +214,7 @@ def provider_status(selected_override=None):
         },
         "gemini": {
             "configured": bool(os.getenv("GEMINI_API_KEY")),
-            "model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+            "model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite"),
         },
         "deepseek": {
             "configured": bool(os.getenv("DEEPSEEK_API_KEY")),
@@ -232,8 +232,15 @@ def _selected_provider(selected_override=None):
     if selected in {"auto", "local"}:
         # Free-first: auto always selects the local model. Paid providers are never auto-enabled.
         return "local"
-    if selected not in ("openai", "gemini", "deepseek", "claude"):
-        raise ProviderRequestError("AI_PROVIDER must be auto, local, openai, gemini, deepseek, or claude.")
+    if selected == "gemini":
+        # Explicitly selected Google Gemini Free Tier model only; quota is provider-controlled.
+        if not status["gemini"]["configured"]:
+            raise ProviderNotConfigured("Gemini Free Tier चुना गया है, लेकिन GEMINI_API_KEY server पर set नहीं है।")
+        return "gemini"
+    if selected not in ("openai", "deepseek", "claude"):
+        raise ProviderRequestError("AI_PROVIDER must be auto, local, gemini, openai, deepseek, or claude.")
+    if os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true":
+        raise ProviderNotConfigured("Zero-cost mode चालू है। Paid AI providers बंद हैं; इसे बदलने के लिए Owner की अलग अनुमति जरूरी है।")
     if not paid_upgrades_allowed():
         raise ProviderNotConfigured("Paid upgrade locked: SINTU must earn revenue first and the user must explicitly approve paid upgrades.")
     if not status[selected]["configured"]:
