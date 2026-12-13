@@ -1048,6 +1048,7 @@ def test_video_generator_extracts_and_downloads_uri_delivery(monkeypatch):
 def test_video_generator_uses_uri_delivery_for_large_clips(tmp_path, monkeypatch):
     import json
     from app import video_generator
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "false")
     monkeypatch.setattr(video_generator, "_validate_video", lambda raw: raw)
     mp4 = b"1234ftypmp42large-uri-mp4-content"
     uri = "https://generativelanguage.googleapis.com/v1beta/files/large-123:download?alt=media"
@@ -1430,6 +1431,7 @@ def test_admin_provider_settings_persist_and_never_expose_secrets(tmp_path, monk
     monkeypatch.setenv("SINTU_COOKIE_SECURE", "false")
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-secret")
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-secret")
+    monkeypatch.setenv("GROQ_API_KEY", "test-groq-secret")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anthropic-secret")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
@@ -1441,15 +1443,20 @@ def test_admin_provider_settings_persist_and_never_expose_secrets(tmp_path, monk
     assert settings.json()["providers"]["openai"]["configured"] is True
     assert "test-openai-secret" not in settings.text
     assert "test-gemini-secret" not in settings.text
+    assert settings.json()["providers"]["groq"]["configured"] is True
+    assert "test-groq-secret" not in settings.text
     assert settings.json()["providers"]["claude"]["configured"] is True
     assert "test-anthropic-secret" not in settings.text
     changed = client.patch("/api/admin/provider-settings", json={"selected_provider":"gemini"})
     assert changed.status_code == 200
     assert changed.json()["selected_provider"] == "gemini"
     assert client.get("/api/providers").json()["selected"] == "gemini"
+    changed_groq = client.patch("/api/admin/provider-settings", json={"selected_provider":"groq"})
+    assert changed_groq.status_code == 200
+    assert changed_groq.json()["selected_provider"] == "groq"
     changed_claude = client.patch("/api/admin/provider-settings", json={"selected_provider":"claude"})
     assert changed_claude.status_code == 403
-    assert client.get("/api/providers").json()["selected"] == "gemini"
+    assert client.get("/api/providers").json()["selected"] == "groq"
     integrations = client.get("/api/admin/integrations")
     assert integrations.status_code == 200
     assert integrations.json()["analytics"]["status"] == "needs_youtube_connection"
