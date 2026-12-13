@@ -4832,7 +4832,10 @@ def ai_music_capabilities():
 def create_ai_music(payload: MusicGenerateInput, media_token: str = Header(default="", alias="X-Media-Token")):
     import hmac, os
     expected = os.getenv("MEDIA_GENERATION_TOKEN", "")
-    paid_selected = os.getenv("MUSIC_PROVIDER", "local").strip().lower() == "stability" and music_status().get("paid_available", False)
+    stability_selected = os.getenv("MUSIC_PROVIDER", "local").strip().lower() == "stability"
+    if stability_selected and os.getenv("ENABLE_PAID_MEDIA_GENERATION", "").strip().lower() == "true" and not paid_upgrades_allowed():
+        raise HTTPException(status_code=403, detail="Zero-cost mode blocks paid music generation.")
+    paid_selected = stability_selected and music_status().get("paid_available", False)
     if paid_selected and (not expected or not hmac.compare_digest(media_token, expected)):
         raise HTTPException(status_code=403, detail="Valid media access token required for the optional paid music provider.")
     try:
@@ -5140,6 +5143,9 @@ def create_ai_video(payload: AIVideoInput, media_token: str = Header(default="",
     import hmac, os
     # Local ComfyUI is the preferred free path; only an actually enabled paid provider needs this token.
     media_status = video_status()
+    if (os.getenv("ENABLE_PAID_MEDIA_GENERATION", "").strip().lower() == "true"
+            and os.getenv("GEMINI_API_KEY") and not paid_upgrades_allowed()):
+        raise HTTPException(status_code=403, detail="Zero-cost mode blocks paid video generation.")
     if not media_status.get("local_available") and media_status.get("paid_available"):
         expected = os.getenv("MEDIA_GENERATION_TOKEN", "")
         if not expected or not hmac.compare_digest(media_token, expected):
