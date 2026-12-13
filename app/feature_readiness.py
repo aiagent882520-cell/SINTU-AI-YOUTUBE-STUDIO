@@ -188,12 +188,60 @@ def build_readiness_report(root: str | Path, env: Mapping[str, str] | None = Non
                 "physical Android/Termux verification where device_required is true",
             ],
         })
-    return {
-        "schema_version": 2,
-        "repository_root": str(base),
+    source_present_count = sum(1 for row in rows if row["source_present"])
+    source_missing_count = len(rows) - source_present_count
+    areas = sorted({row["area"] for row in rows})
+    area_counts = {
+        area: {
+            "feature_count": sum(1 for row in rows if row["area"] == area),
+            "source_present_count": sum(
+                1 for row in rows if row["area"] == area and row["source_present"]
+            ),
+            "source_missing_count": sum(
+                1 for row in rows if row["area"] == area and not row["source_present"]
+            ),
+        }
+        for area in areas
+    }
+    overall = {
+        "project": "SINTU AI YOUTUBE STUDIO",
+        "release_status": "NOT_READY",
+        "readiness_status": "SOURCE_INVENTORY_ONLY",
+        "feature_source_status": (
+            "ALL_REGISTERED_PATHS_PRESENT"
+            if source_missing_count == 0
+            else "REGISTERED_PATHS_MISSING"
+        ),
         "feature_count": len(rows),
-        "source_present_count": sum(1 for row in rows if row["source_present"]),
-        "source_missing_count": sum(1 for row in rows if not row["source_present"]),
+        "source_present_count": source_present_count,
+        "source_missing_count": source_missing_count,
+        "runtime_verified_count": 0,
+        "device_verified_count": 0,
+        "completion_percentage": None,
+        "completion_claim_allowed": False,
+        "blocking_gates": [
+            "real local AI image inference and output provenance",
+            "real reference-conditioned AI image-to-video inference and motion acceptance",
+            "complete 21-stage production execution with persisted evidence",
+            "Hindi neural voice generation and listening acceptance on target device",
+            "physical Android install, launch, login, playback and transfer recovery",
+            "Termux service restart and device reboot recovery",
+            "Owner-approved live YouTube OAuth and private/unlisted upload acceptance",
+            "production security, deployment and operational acceptance",
+        ],
+        "approval_restrictions": [
+            "no paid API, GPU, hosting or model download without explicit Owner approval",
+            "no merge, deployment or public YouTube publishing without explicit Owner approval",
+        ],
+    }
+    return {
+        "schema_version": 3,
+        "repository_root": str(base),
+        "overall": overall,
+        "area_counts": area_counts,
+        "feature_count": len(rows),
+        "source_present_count": source_present_count,
+        "source_missing_count": source_missing_count,
         "runtime_verified_count": 0,
         "device_verified_count": 0,
         "completion_percentage": None,
