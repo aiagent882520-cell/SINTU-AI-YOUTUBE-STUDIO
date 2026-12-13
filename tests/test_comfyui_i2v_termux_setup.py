@@ -75,3 +75,18 @@ def test_setup_rejects_non_local_comfyui_endpoint(tmp_path):
                             capture_output=True, text=True, check=False)
     assert result.returncode != 0
     assert "Only local" in result.stderr
+
+def test_setup_rejects_workflow_without_video_file_output_node(tmp_path):
+    workflow = _workflow()
+    workflow.pop("3")
+    result, _ = _run_setup(tmp_path, workflow)
+    assert result.returncode != 0
+    assert "video file output node" in result.stderr
+
+
+def test_setup_rejects_video_output_disconnected_from_i2v_node(tmp_path):
+    workflow = _workflow()
+    workflow["3"]["inputs"]["video"] = ["1", 0]
+    result, _ = _run_setup(tmp_path, workflow)
+    assert result.returncode != 0
+    assert "not connected downstream" in result.stderr
