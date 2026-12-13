@@ -29,7 +29,8 @@ def test_auto_provider_never_selects_paid_keys(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "auto")
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setenv("GEMINI_API_KEY", "test")
-    assert ai_brain._selected_provider() == "local"
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    assert ai_brain._selected_provider() == "gemini"
 
 def test_paid_upgrade_policy_globally_blocks_in_zero_cost_mode(monkeypatch):
     monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
@@ -72,6 +73,40 @@ def test_explicit_provider_without_key_fails(monkeypatch):
     with pytest.raises(ai_brain.ProviderNotConfigured):
         ai_brain._selected_provider()
 
+
+
+def test_auto_prefers_gemini_then_groq_then_local(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "auto")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test")
+    assert ai_brain._provider_candidates() == ["gemini", "groq", "local"]
+
+
+def test_auto_falls_back_to_groq_when_gemini_fails(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "auto")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test")
+    monkeypatch.setattr(ai_brain, "_generate_gemini", lambda prompt: (_ for _ in ()).throw(ai_brain.ProviderRequestError("quota")))
+    monkeypatch.setattr(ai_brain, "_generate_groq", lambda prompt: "Groq Free response")
+    result = ai_brain.generate_text("भारत का इतिहास", "content")
+    assert result["provider"] == "groq"
+    assert result["output"] == "Groq Free response"
+
+
+def test_zero_cost_mode_never_enters_openai_client(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-paid-key")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    with pytest.raises(ai_brain.ProviderNotConfigured, match="Zero-cost mode"):
+        ai_brain._selected_provider()
+
+
+def test_groq_free_model_allowlist_rejects_paid_or_unknown_models(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test")
+    monkeypatch.setenv("GROQ_MODEL", "some-paid-model")
+    with pytest.raises(ai_brain.ProviderNotConfigured, match="allowlisted"):
+        ai_brain._selected_provider()
 
 def test_video_generation_prompt_enforces_hindi_and_no_text_overlay(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "local")
@@ -175,6 +210,7 @@ def test_deepseek_provider_status_never_exposes_key(monkeypatch):
 
 def test_deepseek_provider_is_locked_until_revenue_and_approval(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "deepseek")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "false")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "false")
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "false")
@@ -221,6 +257,7 @@ def test_claude_provider_status_never_exposes_key(monkeypatch):
 
 def test_claude_provider_is_locked_until_revenue_and_approval(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "claude")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "false")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "false")
     monkeypatch.setenv("ALLOW_PAID_UPGRADES", "false")
