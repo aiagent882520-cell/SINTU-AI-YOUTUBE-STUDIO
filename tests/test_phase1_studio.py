@@ -43,6 +43,27 @@ def test_parse_output_rejects_invalid_or_incomplete_payload(raw):
         phase1_studio._parse_output(raw)
 
 
+@pytest.mark.parametrize("character_bible", [None, [], {}, {"Host": {"role": "host", "appearance": "Neutral presenter"}}, {"name": "Guide", "role": "narrator"}])
+def test_parse_output_normalizes_empty_or_dict_character_bible(character_bible):
+    output = valid_output()
+    output["character_bible"] = character_bible
+    parsed = phase1_studio._parse_output(json.dumps(output, ensure_ascii=False))
+    assert isinstance(parsed["character_bible"], list)
+    assert parsed["character_bible"]
+    assert all(isinstance(item, dict) for item in parsed["character_bible"])
+    assert parsed["character_bible"][0]["name"]
+
+
+def test_documentary_prompt_requires_non_empty_character_list():
+    payload = phase1_studio.GenerateInput(
+        topic="जलवायु परिवर्तन", video_format="documentary",
+        language="hindi", tone="educational", mode="CREATE", provider="local"
+    )
+    prompt = phase1_studio._prompt(payload)
+    assert "non-empty JSON list/array" in prompt
+    assert "Narrator or Host" in prompt
+
+
 def test_parse_output_rejects_empty_scene_sections():
     output = valid_output()
     output["scenes"] = []
