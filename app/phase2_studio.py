@@ -101,16 +101,11 @@ def build_scene_srt(scenes: list[dict]) -> str:
             duration = max(2.0, min(600.0, float(duration)))
         except (TypeError, ValueError):
             duration = 8.0
-        entries.append(f"{len(entries) + 1}
-{_srt_timestamp(cursor)} --> {_srt_timestamp(cursor + duration)}
-{text}")
+        entries.append(f"{len(entries) + 1}\\n{_srt_timestamp(cursor)} --> {_srt_timestamp(cursor + duration)}\\n{text}")
         cursor += duration
     if not entries:
         raise ValueError("किसी भी scene में dialogue_or_narration नहीं मिला।")
-    return "
-
-".join(entries) + "
-"
+    return "\\n\\n".join(entries) + "\\n"
 
 
 def _safe_store(path: Path, base: Path):
