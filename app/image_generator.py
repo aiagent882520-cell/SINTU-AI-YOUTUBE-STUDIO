@@ -108,7 +108,7 @@ def image_status():
         "provider": "ComfyUI local AI / SINTU Procedural Art offline / optional OpenAI",
         "model": os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1"),
         "formats": ["jpeg"],
-        "notice": "Procedural art is not generative AI; it is an illustration fallback only. Auto mode uses the safe offline fallback when optional ComfyUI is unavailable. Wikimedia is used only when SINTU_IMAGE_GENERATION_MODE=wikimedia is explicitly selected. Paid image generation remains locked until revenue and explicit approval.",
+        "notice": "Procedural art is not generative AI; it is an illustration fallback only. Auto mode uses the safe offline fallback when optional ComfyUI is unavailable. Wikimedia is used when SINTU_DOCUMENTARY_IMAGE_SOURCE=wikimedia is selected or SINTU_IMAGE_GENERATION_MODE=wikimedia is explicitly selected. Paid image generation remains locked until revenue and explicit approval.",
     }
 
 
