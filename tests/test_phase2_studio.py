@@ -177,6 +177,26 @@ def test_manual_app_image_upload_is_saved_and_owner_scoped(monkeypatch, tmp_path
     assert c.get(data["url"], headers={"x-test-user": "other"}).status_code == 404
 
 
+def test_saved_scene_images_are_listed_after_upload(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "generated_images")
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), "teal").save(buffer, format="PNG")
+    uploaded = c.post(
+        f"/api/phase2/projects/{project_id}/scenes/2/upload-image",
+        content=buffer.getvalue(),
+        headers={"content-type": "image/png"},
+    )
+    assert uploaded.status_code == 200
+    listed = c.get(f"/api/phase2/projects/{project_id}/assets")
+    assert listed.status_code == 200
+    assert len(listed.json()["images"]) == 1
+    assert listed.json()["images"][0]["scene"] == 2
+    assert c.get(listed.json()["images"][0]["url"]).status_code == 200
+    assert listed.json()["images"][0]["asset_id"] == uploaded.json()["asset_id"]
+
+
 def test_manual_app_image_upload_rejects_non_image(monkeypatch, tmp_path):
     c = client(monkeypatch, tmp_path)
     project_id = create_project(c)
