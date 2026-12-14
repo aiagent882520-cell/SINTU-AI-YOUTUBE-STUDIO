@@ -72,6 +72,10 @@ def _project(project_id: str, request: Request) -> dict:
         raise
     if not project.get("output") or not isinstance(project["output"].get("scenes"), list):
         raise HTTPException(status_code=409, detail="इस Phase 1 प्रोजेक्ट में scenes नहीं हैं। पहले Phase 1 में CREATE करें।")
+    # Backward compatibility: normalize legacy projects created before character-bible validation.
+    project["output"]["character_bible"] = phase1_studio.normalize_character_bible(
+        project["output"].get("character_bible")
+    )
     return project
 
 
