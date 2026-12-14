@@ -86,6 +86,48 @@ REQUIRED_OUTPUT_KEYS = {
 }
 
 
+def normalize_character_bible(value) -> list[dict]:
+    """Normalize AI character data; documentaries always have a usable narrator/host."""
+    if isinstance(value, dict):
+        # Accept either one character object or a name -> character-details mapping.
+        if any(key in value for key in ("name", "role", "appearance", "personality", "continuity_rules")):
+            candidates = [value]
+        else:
+            candidates = [
+                ({"name": str(name), **details} if isinstance(details, dict)
+                 else {"name": str(name), "appearance": str(details)})
+                for name, details in value.items()
+            ]
+    elif isinstance(value, list):
+        candidates = value
+    else:
+        candidates = []
+
+    normalized = []
+    for index, item in enumerate(candidates, 1):
+        if isinstance(item, str) and item.strip():
+            item = {"name": item.strip(), "role": "character"}
+        if not isinstance(item, dict):
+            continue
+        entry = {str(key): val for key, val in item.items()}
+        entry["name"] = str(entry.get("name") or entry.get("character") or f"मुख्य पात्र {index}").strip()
+        entry["role"] = str(entry.get("role") or ("narrator" if index == 1 else "character")).strip()
+        entry["appearance"] = str(entry.get("appearance") or "दृश्य के अनुसार स्वाभाविक और स्थिर रूप").strip()
+        entry["personality"] = str(entry.get("personality") or "स्पष्ट, विषयानुकूल और विश्वसनीय").strip()
+        entry["continuity_rules"] = str(entry.get("continuity_rules") or "हर दृश्य में पहचान, रूप और प्रस्तुति एक जैसी रखें।").strip()
+        normalized.append(entry)
+
+    if not normalized:
+        normalized.append({
+            "name": "Narrator / Host",
+            "role": "narrator",
+            "appearance": "डॉक्यूमेंट्री का तटस्थ कथावाचक; आवश्यकता हो तो केवल voice-over",
+            "personality": "स्पष्ट, विश्वसनीय, शिक्षाप्रद और विषयानुकूल",
+            "continuity_rules": "कथावाचक की आवाज़ और प्रस्तुति पूरे प्रोजेक्ट में एक जैसी रखें; ऐतिहासिक पात्र न गढ़ें।",
+        })
+    return normalized
+
+
 def _parse_output(raw: str) -> dict:
     value = raw.strip()
     fenced = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", value, re.IGNORECASE)
@@ -97,7 +139,9 @@ def _parse_output(raw: str) -> dict:
         raise HTTPException(status_code=502, detail="AI ने valid structured JSON नहीं दिया। कोई नकली output save नहीं किया गया; फिर से प्रयास करें।") from None
     if not isinstance(result, dict) or not REQUIRED_OUTPUT_KEYS.issubset(result):
         raise HTTPException(status_code=502, detail="AI output में जरूरी sections अधूरे हैं। Output save नहीं किया गया।")
-    for key in ("research_outline", "scenes", "character_bible", "storyboard_prompts", "camera_direction"):
+    # character_bible is normalized instead of rejecting otherwise valid AI packages.
+    result["character_bible"] = normalize_character_bible(result.get("character_bible"))
+    for key in ("research_outline", "scenes", "storyboard_prompts", "camera_direction"):
         if not isinstance(result[key], list) or not result[key]:
             raise HTTPException(status_code=502, detail="AI output में " + key + " खाली है या list format में नहीं है।")
     if not all(isinstance(item, dict) for item in result["scenes"]):
@@ -132,6 +176,7 @@ Refinement request: {payload.refinement or "No extra refinement request."}
 Previous package (if any): {json.dumps(payload.previous_output, ensure_ascii=False)[:18000]}
 Research must be a research outline, not fabricated live research. Never invent sources, citations, current facts, or statistics. Clearly flag claims needing verification.
 For short, long, documentary, film, and series, choose a sensible scene count and pacing. For documentary, distinguish established background from claims requiring source verification.
+The "character_bible" MUST ALWAYS be a non-empty JSON list/array of character objects, never null, never an empty list, and never a bare dictionary/object. Include at least one Narrator or Host entry for documentaries and educational topics; include main characters when applicable. If no on-screen character is needed, use a voice-over Narrator/Host with continuity rules. Each entry must include name, role, appearance, personality, continuity_rules.
 Return this exact JSON shape:
 {{
  "research_outline":[{{"question":"...","notes":"...","verification_needed":true}}],
