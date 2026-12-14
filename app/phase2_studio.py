@@ -321,6 +321,35 @@ async def upload_scene_image(project_id: str, scene_index: int, request: Request
             "width": image.width, "height": image.height}
 
 
+@router.get("/projects/{project_id}/assets")
+def list_project_image_assets(project_id: str, request: Request):
+    """Return saved scene images so previews survive reloads."""
+    _project(project_id, request)
+    ensure_schema()
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT id,scene_number,path,metadata_json,created_at FROM phase2_assets "
+            "WHERE owner_username=? AND project_id=? AND asset_type='image' ORDER BY scene_number,created_at",
+            (_owner(request), project_id),
+        ).fetchall()
+    assets = []
+    for row in rows:
+        _safe_store(Path(row["path"]), image_generator.IMAGE_DIR)
+        try:
+            metadata = json.loads(row["metadata_json"] or "{}")
+        except (TypeError, ValueError):
+            metadata = {}
+        assets.append({
+            "scene": row["scene_number"], "asset_id": row["id"],
+            "url": f"/api/phase2/assets/{row['id']}",
+            "download_url": f"/api/phase2/assets/{row['id']}?download=1",
+            "provider": metadata.get("provider", "Saved scene image"),
+            "width": metadata.get("width"), "height": metadata.get("height"),
+            "created_at": row["created_at"],
+        })
+    return {"project_id": project_id, "images": assets}
+
+
 @router.get("/image-providers")
 def image_provider_status():
     """Report only providers verified as zero-cost; never make a billable probe call."""
@@ -343,7 +372,7 @@ def image_provider_status():
             {"id": "openai_paid_image", "label": "OpenAI Paid Image API", "status": "locked",
              "zero_cost": False, "automatic": False, "reason": "Blocked while SINTU_ZERO_COST_MODE=true; no automatic paid fallback."}
         ],
-        "notice": "No external image API was called for this status check. Only verified zero-cost local generation and manual upload are enabled."
+        "notice": "Default is ChatGPT/Gemini app + manual upload. ComfyUI is optional. Hugging Face Inference Providers have no included monthly credits for Free accounts and are pay-as-you-go, so SINTU does not call them in zero-cost mode. No paid image API is enabled."
     }
 
 
