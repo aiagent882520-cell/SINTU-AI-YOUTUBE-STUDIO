@@ -3,7 +3,7 @@
 # has had time to post its completion result.
 set -Eeuo pipefail
 DEFAULT_APP_DIR="$HOME/SINTU-AI-YOUTUBE-STUDIO"
-if [ -d "$HOME/SINTU-AI-YOUTUBE-STUDIO-CLEAN/.git" ]; then
+if [ ! -d "$DEFAULT_APP_DIR/.git" ] && [ -d "$HOME/SINTU-AI-YOUTUBE-STUDIO-CLEAN/.git" ]; then
   DEFAULT_APP_DIR="$HOME/SINTU-AI-YOUTUBE-STUDIO-CLEAN"
 fi
 APP_DIR="${SINTU_APP_DIR:-$DEFAULT_APP_DIR}"
@@ -58,6 +58,8 @@ stop_expected "$LOG_DIR/bridge-worker.pid" "scripts/termux_bridge_worker.py" || 
 # render timeout is 900s. Wait for its graceful signal handler, never SIGKILL it.
 stop_expected "$LOG_DIR/render-worker.pid" "scripts/render_queue_worker.py" 960 || exit 1
 stop_expected "$LOG_DIR/github-relay.pid" "scripts/github_termux_relay.py" || exit 1
+# Replace the old-checkout watchdog too; start_services.sh recreates it for this checkout.
+stop_expected "$LOG_DIR/watchdog.pid" "scripts/termux_watchdog.sh" || exit 1
 
 sleep 2
 env -u SINTU_QUEUE_EXECUTOR -u SINTU_SKIP_DELAYED_RESTART bash scripts/start_services.sh
