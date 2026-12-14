@@ -121,7 +121,12 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     prompt = prompt.strip()
     if not prompt or len(prompt) > 3000:
         raise ValueError("Image prompt must contain 1 to 3000 characters.")
-    generation_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE", "auto").strip().lower()
+    # Preserve the documentary-source selector used by older deployments/tests.
+    # An explicit generation mode always wins when both variables are set.
+    explicit_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE")
+    documentary_source = os.getenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", "procedural").strip().lower()
+    generation_mode = (explicit_mode.strip().lower() if explicit_mode is not None
+                       else "wikimedia" if documentary_source == "wikimedia" else "auto")
     if generation_mode not in {"auto", "ai", "procedural", "wikimedia"}:
         raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")
     size = {"portrait": "1024x1536", "landscape": "1536x1024", "square": "1024x1024"}[aspect]
