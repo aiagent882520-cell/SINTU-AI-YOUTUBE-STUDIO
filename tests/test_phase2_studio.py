@@ -68,6 +68,23 @@ def test_project_load_is_scoped_to_owner(monkeypatch, tmp_path):
     assert response.status_code == 404
 
 
+@pytest.mark.parametrize("legacy_bible", [None, [], {}, {"Narrator": {"role": "host"}}])
+def test_phase2_load_normalizes_legacy_character_bible(monkeypatch, tmp_path, legacy_bible):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    with phase1_studio._connect() as conn:
+        row = conn.execute("SELECT output_json FROM phase1_projects WHERE id=?", (project_id,)).fetchone()
+        output = json.loads(row["output_json"])
+        output["character_bible"] = legacy_bible
+        conn.execute("UPDATE phase1_projects SET output_json=? WHERE id=?",
+                     (json.dumps(output, ensure_ascii=False), project_id))
+    response = c.get(f"/api/phase2/projects/{project_id}")
+    assert response.status_code == 200
+    bible = response.json()["character_bible"]
+    assert isinstance(bible, list) and bible
+    assert all(isinstance(item, dict) for item in bible)
+
+
 def test_image_generation_refuses_when_local_comfyui_not_ready(monkeypatch, tmp_path):
     c = client(monkeypatch, tmp_path)
     project_id = create_project(c)
