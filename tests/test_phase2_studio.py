@@ -206,3 +206,81 @@ def test_manual_app_image_upload_rejects_non_image(monkeypatch, tmp_path):
         headers={"content-type": "application/pdf"},
     )
     assert response.status_code == 415
+
+
+
+def test_standalone_voice_generates_mp3_and_srt_without_phase1(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
+
+    def fake_mp3(text, voice, rate, output):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"ID3" + b"\x00" * 64)
+        assert voice == "hi-IN-MadhurNeural"
+        return output.stat().st_size
+
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3", fake_mp3)
+    response = c.post("/api/phase2/standalone/voice", json={
+        "text": "नमस्ते, यह स्वतंत्र परीक्षण है।", "voice": "pratham",
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["audio"][0]["voice_id"] == "hi-IN-MadhurNeural"
+    assert c.get(data["audio"][0]["url"]).status_code == 200
+    subtitle = c.get(data["subtitle"]["url"])
+    assert subtitle.status_code == 200
+    assert "नमस्ते" in subtitle.text
+
+
+def test_standalone_voice_is_owner_scoped(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3",
+                        lambda text, voice, rate, output: (output.parent.mkdir(parents=True, exist_ok=True),
+                            output.write_bytes(b"ID3" + b"\x00" * 64), output.stat().st_size)[-1])
+    response = c.post("/api/phase2/standalone/voice", json={"text": "सुरक्षित हिंदी।"})
+    assert response.status_code == 200
+    asset_url = response.json()["audio"][0]["url"]
+    assert c.get(asset_url, headers={"x-test-user": "another-user"}).status_code == 404
+
+
+def test_standalone_procedural_image_generates_without_phase1(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), "purple").save(buffer, format="PNG")
+    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes",
+                        lambda prompt, width, height: buffer.getvalue())
+    response = c.post("/api/phase2/standalone/images/procedural", json={"prompt": "किला"})
+    assert response.status_code == 200
+    assert response.json()["ai_generated_by_sintu"] is False
+    assert c.get(response.json()["url"]).status_code == 200
+
+
+def test_standalone_manual_image_upload_and_owner_scope(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), "orange").save(buffer, format="PNG")
+    response = c.post("/api/phase2/standalone/images/upload", content=buffer.getvalue(),
+                      headers={"content-type": "image/png"})
+    assert response.status_code == 200
+    url = response.json()["url"]
+    assert c.get(url).status_code == 200
+    assert c.get(url, headers={"x-test-user": "another-user"}).status_code == 404
+
+
+def test_standalone_wikimedia_provider_failure_has_hindi_error(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    def unavailable(prompt):
+        raise phase2_studio.image_generator.CommonsImageUnavailable("source unavailable")
+    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image", unavailable)
+    response = c.post("/api/phase2/standalone/images/wikimedia", json={"prompt": "पुराना किला"})
+    assert response.status_code == 503
+    assert "Wikimedia से image नहीं मिली" in response.json()["detail"]
+
+
+def test_standalone_rejects_unknown_image_provider(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    response = c.post("/api/phase2/standalone/images/paid", json={"prompt": "test"})
+    assert response.status_code == 400
+    assert "Manual Upload" in response.json()["detail"]

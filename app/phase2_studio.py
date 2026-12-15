@@ -170,6 +170,161 @@ def _generate_edge_mp3(text: str, voice: str, rate: str, output: Path):
     return size
 
 
+
+
+# Standalone media assets use a reserved project key; ownership is still enforced
+# on every read/write and the sentinel is never exposed as a Phase 1 project.
+STANDALONE_PROJECT_ID = "0" * 32
+
+
+class StandaloneVoiceRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    voice: str = Field(default="pratham", min_length=3, max_length=20)
+    rate: str = Field(default="+0%", pattern=r"^[+-](?:[0-9]|[1-9][0-9]|100)%$")
+    duration_seconds: float = Field(default=8.0, ge=2.0, le=600.0)
+
+
+class StandaloneImageRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=3000)
+    aspect: str = Field(default="portrait", pattern=r"^(portrait|landscape|square)$")
+
+
+def _standalone_image_asset(raw: bytes, request: Request, metadata: dict):
+    ensure_schema()
+    try:
+        image_id, image, path = image_generator._save_generated_image(raw)
+        metadata = {
+            **metadata, "image_id": image_id, "width": image.width,
+            "height": image.height, "format": "JPEG",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "ai_generated_by_sintu": metadata.get("source") != "manual_upload",
+        }
+        image_generator._write_image_sidecar(path, metadata)
+        asset_id = _save_asset(_owner(request), STANDALONE_PROJECT_ID, 0, "image", path, metadata)
+    except image_generator.ImageGenerationFailed as exc:
+        raise HTTPException(status_code=415, detail=f"Image मान्य नहीं है: {exc}") from None
+    except OSError:
+        raise HTTPException(status_code=503, detail="Image सुरक्षित नहीं हो सकी। Storage की जगह और अनुमति जाँचें।") from None
+    return {
+        "asset_id": asset_id, "url": f"/api/phase2/assets/{asset_id}",
+        "download_url": f"/api/phase2/assets/{asset_id}?download=1",
+        "provider": metadata.get("provider"), "width": image.width, "height": image.height,
+        "ai_generated_by_sintu": metadata.get("ai_generated_by_sintu", False),
+        "notice": metadata.get("notice", "Image सुरक्षित हो गई।"),
+    }
+
+
+@router.post("/standalone/voice")
+def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
+    """Create one Hindi voice MP3 and matching scene-duration SRT without Phase 1."""
+    ensure_schema()
+    key = payload.voice.strip().casefold()
+    if key not in VOICE_MAP:
+        raise HTTPException(status_code=400, detail="केवल Pratham (पुरुष) या Priyamvada (महिला) चुनें।")
+    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
+    try:
+        size = _generate_edge_mp3(payload.text.strip(), VOICE_MAP[key], payload.rate, audio_path)
+        srt_text = build_scene_srt([{
+            "dialogue_or_narration": payload.text.strip(),
+            "duration_seconds": payload.duration_seconds,
+        }])
+    except HTTPException:
+        audio_path.unlink(missing_ok=True)
+        raise
+    except (OSError, ValueError):
+        audio_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=502, detail="Hindi Voice/SRT तैयार नहीं हो पाया। Text और storage जाँचें।") from None
+    voice_alias = "Pratham" if key in {"pratham", "male"} else "Priyamvada"
+    audio_metadata = {
+        "voice_alias": voice_alias, "voice_id": VOICE_MAP[key],
+        "provider": "Microsoft Edge TTS online", "model": "Neural Hindi",
+        "size_bytes": size, "rate": payload.rate, "standalone": True,
+    }
+    audio_id = _save_asset(_owner(request), STANDALONE_PROJECT_ID, 1, "audio", audio_path, audio_metadata)
+    srt_path = AUDIO_DIR / f"{uuid.uuid4().hex}.srt"
+    srt_path.write_text(srt_text, encoding="utf-8")
+    subtitle_id = _save_asset(_owner(request), STANDALONE_PROJECT_ID, 0, "subtitle", srt_path, {
+        "format": "SRT", "timing": "single cue using supplied duration; not word-level alignment",
+        "provider": "SINTU local subtitle formatter", "standalone": True,
+    })
+    return {
+        "voice": key, "voice_alias": voice_alias, "voice_id": VOICE_MAP[key],
+        "provider": "Microsoft Edge TTS online",
+        "audio": [{"scene": 1, "asset_id": audio_id,
+            "url": f"/api/phase2/assets/{audio_id}",
+            "download_url": f"/api/phase2/assets/{audio_id}?download=1", **audio_metadata}],
+        "subtitle": {"asset_id": subtitle_id, "url": f"/api/phase2/assets/{subtitle_id}",
+            "download_url": f"/api/phase2/assets/{subtitle_id}?download=1",
+            "timing": "single cue; scene-duration approximation, not word-level alignment"},
+        "notice": "Edge TTS ऑनलाइन सेवा है; इंटरनेट और Microsoft सेवा उपलब्ध होना जरूरी है।",
+    }
+
+
+@router.post("/standalone/images/upload")
+async def upload_standalone_image(request: Request):
+    """Save a user-provided image without requiring a Phase 1 scene."""
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise HTTPException(status_code=415, detail="केवल JPG, PNG या WEBP image upload करें।")
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_UPLOAD_IMAGE_BYTES:
+                raise HTTPException(status_code=413, detail="Image 15 MB से छोटी होनी चाहिए।")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Upload size header गलत है।") from None
+    chunks, total = [], 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > MAX_UPLOAD_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Image 15 MB से छोटी होनी चाहिए।")
+        chunks.append(chunk)
+    raw = b"".join(chunks)
+    if not raw:
+        raise HTTPException(status_code=400, detail="Upload खाली है।")
+    return _standalone_image_asset(raw, request, {
+        "provider": "User-uploaded image", "source": "manual_upload",
+        "standalone": True, "notice": "आपकी image सुरक्षित हुई; इसे SINTU ने AI-generate नहीं किया।",
+    })
+
+
+@router.post("/standalone/images/{provider}")
+def generate_standalone_image(provider: str, payload: StandaloneImageRequest, request: Request):
+    """Generate a Wikimedia documentary photo or offline procedural illustration."""
+    if provider not in {"wikimedia", "procedural"}:
+        raise HTTPException(status_code=400, detail="Image विकल्प Manual Upload, Wikimedia या Procedural में से चुनें।")
+    prompt = payload.prompt.strip()
+    width, height = {
+        "portrait": (768, 1360), "landscape": (1360, 768), "square": (1024, 1024),
+    }[payload.aspect]
+    provenance = None
+    try:
+        if provider == "wikimedia":
+            raw, provenance = image_generator.fetch_documentary_image(prompt)
+            provider_label = "Wikimedia Commons (licensed real photograph)"
+            notice = "यह Wikimedia Commons की वास्तविक फोटो है, AI-generated image नहीं। License और attribution देखें।"
+        else:
+            raw = image_generator.generate_procedural_scene_bytes(prompt, width, height)
+            provider_label = "SINTU Procedural Art (offline)"
+            notice = "यह offline procedural illustration है, generative-AI image नहीं।"
+    except image_generator.CommonsImageUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"Wikimedia से image नहीं मिली: {exc}") from None
+    except (ValueError, OSError, image_generator.ImageGenerationFailed) as exc:
+        raise HTTPException(status_code=502, detail=f"Image नहीं बन पाई: {exc}") from None
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Image provider में समस्या ({type(exc).__name__})। दोबारा प्रयास करें।") from None
+    metadata = {
+        "provider": provider_label, "source": provider,
+        "prompt": prompt, "aspect": payload.aspect, "standalone": True,
+        "notice": notice,
+    }
+    if provenance is not None:
+        metadata["license_provenance"] = provenance
+    return _standalone_image_asset(raw, request, metadata)
+
+
+
 @router.get("/projects")
 def projects(request: Request):
     return phase1_studio.list_projects(request)
