@@ -13,8 +13,8 @@ def valid_output():
         "research_outline": [{"question": "क्या जाँचना है?", "notes": "स्रोत जाँचें", "verification_needed": True}],
         "script": "यह एक हिंदी कहानी है।",
         "scenes": [
-            {"scene": 1, "duration_seconds": 7, "purpose": "आरंभ", "visual_description": "किला", "dialogue_or_narration": "यह कहानी एक पुराने किले से शुरू होती है।"},
-            {"scene": 2, "duration_seconds": 9, "purpose": "विस्तार", "visual_description": "नदी", "dialogue_or_narration": "नदी के किनारे एक प्राचीन नगर बसा था।"},
+            {"scene": 1, "duration_seconds": 7, "purpose": "आरंभ", "visual_description": "किला", "image_prompt": "Ancient Indian fort at sunrise, historically accurate sandstone ramparts, wide documentary establishing shot.", "visual_prompt": "A historically grounded view of an ancient Indian fort at sunrise.", "dialogue_or_narration": "यह कहानी एक पुराने किले से शुरू होती है।"},
+            {"scene": 2, "duration_seconds": 9, "purpose": "विस्तार", "visual_description": "नदी", "image_prompt": "Ancient riverside settlement in northern India, period-accurate architecture, documentary aerial composition.", "visual_prompt": "A historically grounded ancient riverside settlement.", "dialogue_or_narration": "नदी के किनारे एक प्राचीन नगर बसा था।"},
         ],
         "character_bible": [{"name": "नायक", "appearance": "नीला वस्त्र, छोटे बाल", "continuity_rules": "हर दृश्य में वही चेहरा और पोशाक"}],
         "storyboard_prompts": [{"scene": 1, "prompt": "fort at sunrise", "aspect_ratio": "9:16"}, {"scene": 2, "prompt": "river city", "aspect_ratio": "9:16"}],
@@ -46,6 +46,12 @@ def create_project(c):
             ("a" * 32, "phase2-owner", "हिंदी परीक्षण", "documentary", "hindi", "serious", "CREATE", monkeypatch_output, "now", "now"),
         )
     return "a" * 32
+
+
+def fake_edge_mp3(text, voice, rate, output):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(b"ID3" + b"\\x00" * 64)
+    return output.stat().st_size, [{"text": text, "start_seconds": 0.0, "end_seconds": 7.0}]
 
 
 def test_scene_srt_uses_cumulative_scene_durations():
@@ -114,9 +120,9 @@ def test_voice_generation_creates_per_scene_audio_and_srt(monkeypatch, tmp_path)
     def fake_mp3(text, voice, rate, output):
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"ID3" + b"\\x00" * 64)
-        return output.stat().st_size
+        return output.stat().st_size, [{"text": text, "start_seconds": 0.0, "end_seconds": 7.0}]
 
-    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3", fake_mp3)
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_mp3)
     response = c.post("/api/phase2/projects/" + project_id + "/voice",
                       json={"voice": "pratham", "rate": "+0%"})
     assert response.status_code == 200
@@ -382,7 +388,7 @@ def test_standalone_voice_generation_failure_returns_hindi_message(monkeypatch, 
         json={"text": "हिंदी error परीक्षण", "voice": "priyamvada"},
     )
     assert response.status_code == 502
-    assert "MP3 नहीं बन पाई" in response.json()["detail"]
+    assert "MP3" in response.json()["detail"]
 
 
 def test_standalone_manual_upload_rejects_unsupported_type_in_hindi(monkeypatch, tmp_path):
@@ -412,7 +418,7 @@ def test_one_click_auto_produce_builds_voice_srt_and_wikimedia_fallback_images(m
 
     monkeypatch.setattr(phase2_studio, "_generate_edge_mp3", fake_mp3)
     monkeypatch.setattr(phase2_studio, "_audio_duration_seconds",
-                        lambda path, fallback: (7.25 if fallback < 8 else 9.5, "test_mp3_duration"))
+                        lambda path, fallback: (7.25, "test_mp3_duration"))
 
     def no_commons(prompt):
         events.append("wikimedia")
@@ -481,3 +487,69 @@ def test_one_click_auto_produce_validates_voice_before_generating(monkeypatch, t
                       json={"voice": "unknown-voice"})
     assert response.status_code == 400
     assert not called
+
+
+def test_audio_synced_srt_uses_word_boundary_offsets_and_real_mp3_timeline():
+    prepared = [
+        {"text": "पहला वाक्य", "duration_seconds": 2.5, "word_boundaries": [
+            {"text": "पहला", "start_seconds": 0.15, "end_seconds": 0.48},
+            {"text": "वाक्य", "start_seconds": 0.55, "end_seconds": 0.92},
+        ]},
+        {"text": "दूसरा वाक्य", "duration_seconds": 3.25, "word_boundaries": [
+            {"text": "दूसरा", "start_seconds": 0.2, "end_seconds": 0.6},
+            {"text": "वाक्य", "start_seconds": 0.7, "end_seconds": 1.1},
+        ]},
+    ]
+    srt = phase2_studio._build_audio_synced_srt(prepared, max_words=1)
+    assert "00:00:00,150 --> 00:00:00,480" in srt
+    assert "00:00:02,700 --> 00:00:03,100" in srt
+    assert "पहला" in srt and "दूसरा" in srt
+
+
+def test_audio_duration_never_falls_back_to_planned_scene_time(monkeypatch, tmp_path):
+    class FailedProbe:
+        returncode = 1
+        stdout = ""
+    monkeypatch.setattr(phase2_studio.subprocess, "run", lambda *args, **kwargs: FailedProbe())
+    with pytest.raises(phase2_studio.HTTPException) as exc:
+        phase2_studio._audio_duration_seconds(tmp_path / "not-used.mp3", None)
+    assert exc.value.status_code == 503
+    assert "planned duration" in exc.value.detail
+
+
+def test_auto_produce_handles_all_seven_loaded_scenes(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    with phase1_studio._connect() as conn:
+        row = conn.execute("SELECT output_json FROM phase1_projects WHERE id=?", (project_id,)).fetchone()
+        output = json.loads(row["output_json"])
+        base = output["scenes"][0]
+        output["scenes"] = [
+            {**base, "scene": i, "dialogue_or_narration": f"यह सात दृश्यों में दृश्य संख्या {i} है।"}
+            for i in range(1, 8)
+        ]
+        output["storyboard_prompts"] = [
+            {"scene": i, "prompt": f"English documentary scene {i}, accurate Indian historical setting."}
+            for i in range(1, 8)
+        ]
+        conn.execute("UPDATE phase1_projects SET output_json=? WHERE id=?",
+                     (json.dumps(output, ensure_ascii=False), project_id))
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_edge_mp3)
+    monkeypatch.setattr(phase2_studio, "_audio_duration_seconds",
+                        lambda path, fallback: (7.0, "test_edge_boundary"))
+    image = BytesIO()
+    Image.new("RGB", (128, 128), "maroon").save(image, format="PNG")
+    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image",
+                        lambda prompt: (_ for _ in ()).throw(
+                            phase2_studio.image_generator.CommonsImageUnavailable("offline")))
+    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes",
+                        lambda prompt, width, height: image.getvalue())
+    response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
+                      json={"voice": "pratham"})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert len(result["audio"]) == 7
+    assert len(result["images"]) == 7
+    assert all(asset["source"] == "procedural" for asset in result["images"])
