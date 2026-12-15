@@ -138,20 +138,20 @@ def _build_audio_synced_srt(prepared: list[dict], max_words: int = 7) -> str:
                 local_start = min(max(0.0, float(group[0]["start_seconds"])), duration)
                 local_end = min(max(local_start + 0.08, float(group[-1]["end_seconds"])), duration)
                 entries.append(
-                    f"{len(entries) + 1}\\n{_srt_timestamp(timeline + local_start)} --> "
-                    f"{_srt_timestamp(timeline + local_end)}\\n{caption}"
+                    f"{len(entries) + 1}\n{_srt_timestamp(timeline + local_start)} --> "
+                    f"{_srt_timestamp(timeline + local_end)}\n{caption}"
                 )
         else:
             caption = str(item.get("text", "")).strip()
             if caption:
                 entries.append(
-                    f"{len(entries) + 1}\\n{_srt_timestamp(timeline)} --> "
-                    f"{_srt_timestamp(timeline + duration)}\\n{caption}"
+                    f"{len(entries) + 1}\n{_srt_timestamp(timeline)} --> "
+                    f"{_srt_timestamp(timeline + duration)}\n{caption}"
                 )
         timeline += duration
     if not entries:
         raise ValueError("Edge TTS से कोई subtitle text या WordBoundary नहीं मिला।")
-    return "\\n\\n".join(entries) + "\\n"
+    return "\n\n".join(entries) + "\n"
 
 
 def _auto_scene_visual_prompt(project: dict, index: int) -> str:
