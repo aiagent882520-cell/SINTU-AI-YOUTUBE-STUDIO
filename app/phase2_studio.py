@@ -197,7 +197,7 @@ def _standalone_image_asset(raw: bytes, request: Request, metadata: dict):
             **metadata, "image_id": image_id, "width": image.width,
             "height": image.height, "format": "JPEG",
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "ai_generated_by_sintu": metadata.get("source") != "manual_upload",
+            "ai_generated_by_sintu": False,
         }
         image_generator._write_image_sidecar(path, metadata)
         asset_id = _save_asset(_owner(request), STANDALONE_PROJECT_ID, 0, "image", path, metadata)

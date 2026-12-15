@@ -284,3 +284,57 @@ def test_standalone_rejects_unknown_image_provider(monkeypatch, tmp_path):
     response = c.post("/api/phase2/standalone/images/paid", json={"prompt": "test"})
     assert response.status_code == 400
     assert "Manual Upload" in response.json()["detail"]
+
+
+
+def test_standalone_priyamvada_voice_alias(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3",
+                        lambda text, voice, rate, output: (output.parent.mkdir(parents=True, exist_ok=True),
+                            output.write_bytes(b"ID3" + b"\x00" * 64), output.stat().st_size)[-1])
+    response = c.post("/api/phase2/standalone/voice",
+                      json={"text": "नमस्ते", "voice": "priyamvada"})
+    assert response.status_code == 200
+    assert response.json()["voice_id"] == "hi-IN-SwaraNeural"
+
+
+def test_standalone_wikimedia_success_records_license_provenance(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), "green").save(buffer, format="PNG")
+    provenance = {"license": "CC BY-SA 4.0", "source_url": "https://commons.wikimedia.org/example",
+                  "artist": "Test Artist", "attribution_required": True}
+    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image",
+                        lambda prompt: (buffer.getvalue(), provenance))
+    response = c.post("/api/phase2/standalone/images/wikimedia",
+                      json={"prompt": "ऐतिहासिक किला"})
+    assert response.status_code == 200
+    assert response.json()["ai_generated_by_sintu"] is False
+    asset = c.get(response.json()["url"])
+    assert asset.status_code == 200
+    with phase2_studio._connect() as conn:
+        row = conn.execute("SELECT metadata_json FROM phase2_assets WHERE id=?",
+                           (response.json()["asset_id"],)).fetchone()
+    assert json.loads(row["metadata_json"])["license_provenance"] == provenance
+
+
+def test_standalone_api_requires_authenticated_session_when_enabled(monkeypatch):
+    from app import main as main_app
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("SINTU_SESSION_SECRET", "")
+    response = TestClient(main_app.app).post(
+        "/api/phase2/standalone/voice", json={"text": "सुरक्षित परीक्षण"}
+    )
+    assert response.status_code == 401
+
+
+def test_standalone_api_rejects_cross_origin_post(monkeypatch):
+    from app import main as main_app
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    response = TestClient(main_app.app).post(
+        "/api/phase2/standalone/voice", json={"text": "CSRF परीक्षण"},
+        headers={"origin": "https://attacker.example", "host": "testserver"},
+    )
+    assert response.status_code == 403
+    assert "Cross-origin request blocked" in response.json()["detail"]
