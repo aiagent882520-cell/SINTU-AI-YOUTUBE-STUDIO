@@ -371,7 +371,7 @@ def _generate_edge_mp3_with_boundaries(text: str, voice: str, rate: str, output:
     except OSError:
         output.unlink(missing_ok=True)
         raise HTTPException(status_code=502, detail="Edge TTS ने MP3 file नहीं बनाई। Storage की जगह और अनुमति जाँचें।") from None
-    if size < 44 or size > MAX_AUDIO_BYTES or not (header.startswith("ID3") or (len(header) >= 2 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)):
+    if size < 44 or size > MAX_AUDIO_BYTES or not (header.startswith(b"ID3") or (len(header) >= 2 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)):
         output.unlink(missing_ok=True)
         raise HTTPException(status_code=502, detail="Edge TTS की MP3 file जाँच में असफल हुई। दोबारा प्रयास करें।")
     return size, boundaries
