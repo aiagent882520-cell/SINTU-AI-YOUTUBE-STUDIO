@@ -37,10 +37,16 @@ VOICE_MAP = {
 }
 
 
+def _db_path() -> Path:
+    """Resolve the shared database path at request time, matching Phase 1 configuration."""
+    base = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "sintu_studio.db"
+
+
 def _connect():
     """Open the shared studio database without requiring Phase 1 tables or projects."""
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DATA_DIR / "sintu_studio.db")
+    conn = sqlite3.connect(_db_path())
     conn.row_factory = sqlite3.Row
     return conn
 
