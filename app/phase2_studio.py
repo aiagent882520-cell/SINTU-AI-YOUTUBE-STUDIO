@@ -308,7 +308,7 @@ def _save_asset(owner: str, project_id: str, scene_number: int, asset_type: str,
 def _scene_text(scene: dict) -> str:
     text = str(scene.get("dialogue_or_narration") or scene.get("narration") or "").strip()
     if not text or len(text) > 4000:
-        raise ValueError("हर scene का dialogue 1 से 4000 characters का होना चाहिए।")
+        raise HTTPException(status_code=422, detail="हर scene का dialogue 1 से 4000 characters का होना चाहिए।")
     return text
 
 
@@ -586,10 +586,15 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
                 "duration_seconds": duration, "duration_method": duration_method,
                 "word_boundaries": boundaries, "size_bytes": size,
             })
-    except Exception:
+    except Exception as exc:
         for item in generated:
             item["path"].unlink(missing_ok=True)
-        raise
+        if "audio_path" in locals():
+            audio_path.unlink(missing_ok=True)
+        if isinstance(exc, HTTPException):
+            raise HTTPException(status_code=exc.status_code, detail=f"Scene {locals().get('index', '?')} audio: {exc.detail}") from None
+        reason = str(exc).strip().replace("\\n", " ")[:240] or type(exc).__name__
+        raise HTTPException(status_code=502, detail=f"Scene {locals().get('index', '?')} audio generation failed ({type(exc).__name__}): {reason}") from None
 
     owner = _owner(request)
     audio_assets = []
@@ -651,10 +656,15 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
                 "duration_seconds": duration, "duration_method": duration_method,
                 "word_boundaries": boundaries, "size_bytes": size,
             })
-    except Exception:
+    except Exception as exc:
         for item in prepared:
             item["path"].unlink(missing_ok=True)
-        raise
+        if "audio_path" in locals():
+            audio_path.unlink(missing_ok=True)
+        if isinstance(exc, HTTPException):
+            raise HTTPException(status_code=exc.status_code, detail=f"Scene {locals().get('index', '?')} audio: {exc.detail}") from None
+        reason = str(exc).strip().replace("\\n", " ")[:240] or type(exc).__name__
+        raise HTTPException(status_code=502, detail=f"Scene {locals().get('index', '?')} audio generation failed ({type(exc).__name__}): {reason}") from None
 
     owner = _owner(request)
     audio_assets = []
