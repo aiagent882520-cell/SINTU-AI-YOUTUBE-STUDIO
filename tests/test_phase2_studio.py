@@ -519,7 +519,12 @@ def test_auto_produce_handles_all_seven_loaded_scenes(monkeypatch, tmp_path):
         output = json.loads(row["output_json"])
         base = output["scenes"][0]
         output["scenes"] = [
-            {**base, "scene": i, "dialogue_or_narration": f"यह सात दृश्यों में दृश्य संख्या {i} है।"}
+            {
+                **base, "scene": i,
+                "image_prompt": f"Distinct English documentary image prompt for scene {i}, accurate period details.",
+                "visual_prompt": f"English visual composition for scene {i}, unique subject and camera framing.",
+                "dialogue_or_narration": f"यह सात दृश्यों में दृश्य संख्या {i} है।",
+            }
             for i in range(1, 8)
         ]
         output["storyboard_prompts"] = [
@@ -535,9 +540,11 @@ def test_auto_produce_handles_all_seven_loaded_scenes(monkeypatch, tmp_path):
                         lambda path, fallback: (7.0, "test_edge_boundary"))
     image = BytesIO()
     Image.new("RGB", (128, 128), "maroon").save(image, format="PNG")
-    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image",
-                        lambda prompt: (_ for _ in ()).throw(
-                            phase2_studio.image_generator.CommonsImageUnavailable("offline")))
+    attempted_prompts = []
+    def no_commons(prompt):
+        attempted_prompts.append(prompt)
+        raise phase2_studio.image_generator.CommonsImageUnavailable("offline")
+    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image", no_commons)
     monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes",
                         lambda prompt, width, height: image.getvalue())
     response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
@@ -547,3 +554,6 @@ def test_auto_produce_handles_all_seven_loaded_scenes(monkeypatch, tmp_path):
     assert len(result["audio"]) == 7
     assert len(result["images"]) == 7
     assert all(asset["source"] == "procedural" for asset in result["images"])
+    assert len(attempted_prompts) == 7
+    assert len(set(attempted_prompts)) == 7
+    assert all("English" in prompt for prompt in attempted_prompts)
