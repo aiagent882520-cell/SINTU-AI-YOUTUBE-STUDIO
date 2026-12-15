@@ -181,12 +181,19 @@ Return this exact JSON shape:
 {{
  "research_outline":[{{"question":"...","notes":"...","verification_needed":true}}],
  "script":"Full narration/dialogue script",
- "scenes":[{{"scene":1,"duration_seconds":10,"purpose":"...","visual_description":"...","dialogue_or_narration":"...","transition":"...","story_beat":"..."}}],
+ "scenes":[{{"scene":1,"duration_seconds":10,"purpose":"...","visual_description":"...","image_prompt":"Detailed English-only image prompt...","visual_prompt":"Detailed English-only visual prompt...","dialogue_or_narration":"...","transition":"...","story_beat":"..."}}],
  "character_bible":[{{"name":"...","role":"...","appearance":"...","personality":"...","continuity_rules":"..."}}],
  "storyboard_prompts":[{{"scene":1,"prompt":"...","negative_prompt":"...","aspect_ratio":"16:9"}}],
  "camera_direction":[{{"scene":1,"shot":"...","movement":"...","lens_or_framing":"...","reason":"..."}}],
  "seo":{{"title":"...","description":"...","tags":["..."],"chapters":[{{"time":"00:00","title":"..."}}],"thumbnail_prompt":"..."}}
 }}
+LANGUAGE AND VISUAL PROMPT CONTRACT (MANDATORY):
+- The complete story, script, dialogue_or_narration, research notes, scene purpose, transitions, SEO title/description and all user-facing narrative content MUST be natural Hindi in Devanagari when language=hindi.
+- Every scene's image_prompt and visual_prompt MUST be detailed, clear, grammatically correct ENGLISH ONLY. Do not write these visual prompt fields in Hindi or transliteration. Include the actual subject, setting, period-accurate clothing/architecture/objects, composition, lighting, camera/framing and documentary realism.
+- Every storyboard_prompts[].prompt MUST also be detailed ENGLISH ONLY and must agree with that scene's image_prompt and visual_prompt. Keep negative_prompt in English.
+- Keep famous Indian and historical proper nouns exactly as supplied in the topic/research context. Preserve canonical English spellings in English visual prompts. Never rename, corrupt spelling, merge locations, or invent alternate identities.
+- FACT GUARD: do not invent historical locations, monuments, rulers, dates, events, artifacts or architectural details. Use verified/context-provided facts only; mark uncertain visuals as reconstruction/illustrative, never archival evidence.
+- The JSON keys and schema stay unchanged; only specified visual-prompt values are English.
 The storyboard prompts are text prompts only. Do not claim images, voice, audio, or video were generated.
 """
 
