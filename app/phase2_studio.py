@@ -1,7 +1,8 @@
-"""Phase 2: zero-cost Hindi voice, subtitles and local AI image studio.
+"""Phase 2: zero-cost Hindi voice, subtitles and automatic documentary visuals.
 
-Edge TTS is an online no-key service. Images are generated only by a ready local
-ComfyUI workflow; this module never calls a paid or metered image provider.
+Edge TTS is online and no-key. One-click auto production prefers Wikimedia Commons,
+falls back to offline procedural art, and permits paid image API use only behind
+separate explicit Owner/admin gates when zero-cost mode is disabled.
 """
 from __future__ import annotations
 
@@ -748,8 +749,8 @@ def image_provider_status():
     local = comfyui_client.image_workflow_status()
     return {
         "zero_cost_mode": os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true",
-        "default_provider": "chatgpt_app_upload",
-        "automatic_provider": None,
+        "default_provider": "wikimedia_then_procedural",
+        "automatic_provider": "wikimedia_then_procedural",
         "providers": [
             {"id": "comfyui_local", "label": "ComfyUI Local AI (Optional)", "status": "available" if local.get("available") else "not_ready",
              "zero_cost": True, "automatic": False, "optional": True, "reason": local.get("reason") or "Local model and workflow required."},
@@ -764,7 +765,7 @@ def image_provider_status():
             {"id": "openai_paid_image", "label": "OpenAI Paid Image API", "status": "locked",
              "zero_cost": False, "automatic": False, "reason": "Blocked while SINTU_ZERO_COST_MODE=true; no automatic paid fallback."}
         ],
-        "notice": "Default is ChatGPT/Gemini app + manual upload. ComfyUI is optional. Hugging Face Inference Providers have no included monthly credits for Free accounts and are pay-as-you-go, so SINTU does not call them in zero-cost mode. No paid image API is enabled."
+        "notice": "One-Click Auto uses Wikimedia Commons first and offline procedural art as fallback. Manual app upload remains optional; ComfyUI is optional. Hugging Face Inference Providers are not called in zero-cost mode. Paid image API requires zero-cost mode off plus separate explicit Owner/admin gates."
     }
 
 
