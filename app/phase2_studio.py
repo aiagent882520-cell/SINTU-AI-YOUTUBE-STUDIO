@@ -269,7 +269,7 @@ def _srt_timestamp(seconds: float) -> str:
 
 
 def build_scene_srt(scenes: list[dict]) -> str:
-    """Create scene-aligned SRT; timing follows planned scene durations, not word alignment."""
+    """Legacy scene-duration formatter; generated Phase 2 voice flows use Edge WordBoundary SRT."""
     entries = []
     cursor = 0.0
     for index, scene in enumerate(scenes, 1):
@@ -632,11 +632,6 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
         # Phase A: complete all narration files before starting any image request.
         for index, scene in enumerate(scenes, 1):
             text = _scene_text(scene)
-            planned = scene.get("duration_seconds", 8)
-            try:
-                planned = max(2.0, min(600.0, float(planned)))
-            except (TypeError, ValueError):
-                planned = 8.0
             audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
             size, boundaries = _generate_edge_mp3_with_boundaries(text, VOICE_MAP[key], payload.rate, audio_path)
             boundary_duration = max((word["end_seconds"] for word in boundaries), default=None)
