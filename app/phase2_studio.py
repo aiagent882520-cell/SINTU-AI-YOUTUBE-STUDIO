@@ -320,13 +320,16 @@ def _generate_edge_mp3_with_boundaries(text: str, voice: str, rate: str, output:
         raise HTTPException(status_code=503, detail="edge-tts इंस्टॉल नहीं है। requirements.txt install करें।") from None
 
     boundaries = []
+    last_error = None
 
     async def run():
         communicate = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary")
         with output.open("wb") as stream:
             async for chunk in communicate.stream():
                 if chunk.get("type") == "audio":
-                    stream.write(chunk.get("data", b""))
+                    data = chunk.get("data", b"")
+                    if data:
+                        stream.write(data)
                 elif chunk.get("type") == "WordBoundary":
                     # Edge timestamps use 100-nanosecond ticks relative to this MP3.
                     start = max(0.0, float(chunk.get("offset", 0)) / 10_000_000)
@@ -338,20 +341,27 @@ def _generate_edge_mp3_with_boundaries(text: str, voice: str, rate: str, output:
                             "end_seconds": start + max(span, 0.08),
                         })
 
-    try:
-        try:
-            asyncio.run(run())
-        except RuntimeError:
-            loop = asyncio.new_event_loop()
-            try:
-                loop.run_until_complete(run())
-            finally:
-                loop.close()
-    except Exception as exc:
+    # Edge TTS can transiently close its websocket or stall on mobile networks.
+    # Retry each scene independently; each attempt has a hard wall-clock timeout.
+    for attempt in range(1, 4):
+        boundaries.clear()
         output.unlink(missing_ok=True)
+        try:
+            asyncio.run(asyncio.wait_for(run(), timeout=75))
+            last_error = None
+            break
+        except Exception as exc:
+            last_error = exc
+            output.unlink(missing_ok=True)
+            if attempt < 3:
+                import time
+                time.sleep(1.0 * attempt)
+
+    if last_error is not None:
+        reason = str(last_error).strip().replace("\\n", " ")[:240] or type(last_error).__name__
         raise HTTPException(
             status_code=502,
-            detail=f"Edge TTS से MP3/WordBoundary नहीं बन पाए ({type(exc).__name__})। इंटरनेट और Microsoft सेवा जाँचें।",
+            detail=f"Edge TTS Scene audio असफल: {type(last_error).__name__}: {reason}. 3 प्रयास और 75 सेकंड timeout के बाद भी MP3 नहीं बनी; इंटरनेट/Microsoft TTS जाँचें।",
         ) from None
 
     try:
