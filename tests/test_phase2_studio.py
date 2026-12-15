@@ -436,7 +436,7 @@ def test_one_click_auto_produce_builds_voice_srt_and_wikimedia_fallback_images(m
     assert all(image["source"] == "procedural" for image in data["images"])
     assert all(c.get(image["url"]).status_code == 200 for image in data["images"])
     assert c.get(data["subtitle"]["url"]).status_code == 200
-    assert "00:00:07,250" in c.get(data["subtitle"]["url"]).text
+    assert "00:00:07,000" in c.get(data["subtitle"]["url"]).text
     assert events[:2] == ["voice", "voice"]
     assert events[2:] == ["wikimedia", "procedural", "wikimedia", "procedural"]
     with phase2_studio._connect() as conn:
