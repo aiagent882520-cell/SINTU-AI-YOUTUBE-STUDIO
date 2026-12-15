@@ -453,9 +453,7 @@ def test_one_click_auto_produce_prefers_wikimedia_and_records_license(monkeypatc
     project_id = create_project(c)
     monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
     monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
-    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries",
-                        lambda text, voice, rate, output: (output.parent.mkdir(parents=True, exist_ok=True),
-                            output.write_bytes(b"ID3" + b"\\x00" * 64), output.stat().st_size)[-1])
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_edge_mp3)
     monkeypatch.setattr(phase2_studio, "_audio_duration_seconds",
                         lambda path, fallback: (fallback, "test_planned"))
     buffer = BytesIO()
