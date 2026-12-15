@@ -557,3 +557,58 @@ def test_auto_produce_handles_all_seven_loaded_scenes(monkeypatch, tmp_path):
     assert len(attempted_prompts) == 7
     assert len(set(attempted_prompts)) == 7
     assert all("English" in prompt for prompt in attempted_prompts)
+
+
+
+def test_edge_tts_retries_transient_stream_failure_and_keeps_word_boundaries(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    calls = {"count": 0}
+
+    class FakeCommunicate:
+        def __init__(self, text, voice, rate, boundary):
+            assert boundary == "WordBoundary"
+
+        async def stream(self):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise ConnectionError("temporary websocket reset")
+            yield {"type": "audio", "data": b"ID3" + b"\\x00" * 64}
+            yield {"type": "WordBoundary", "offset": 0, "duration": 7_000_000, "text": "नमस्ते"}
+
+    monkeypatch.setitem(sys.modules, "edge_tts", types.SimpleNamespace(Communicate=FakeCommunicate))
+    output = tmp_path / "retry.mp3"
+    size, boundaries = phase2_studio._generate_edge_mp3_with_boundaries(
+        "नमस्ते", "hi-IN-MadhurNeural", "+0%", output
+    )
+    assert calls["count"] == 2
+    assert size > 44
+    assert boundaries[0]["text"] == "नमस्ते"
+    assert boundaries[0]["end_seconds"] == 0.7
+
+
+def test_edge_tts_failure_returns_json_safe_reason_after_three_attempts(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    calls = {"count": 0}
+
+    class FakeCommunicate:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def stream(self):
+            calls["count"] += 1
+            raise ConnectionError("upstream websocket unavailable")
+            yield {}
+
+    monkeypatch.setitem(sys.modules, "edge_tts", types.SimpleNamespace(Communicate=FakeCommunicate))
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    with pytest.raises(phase2_studio.HTTPException) as exc:
+        phase2_studio._generate_edge_mp3_with_boundaries(
+            "हिंदी", "hi-IN-MadhurNeural", "+0%", tmp_path / "failed.mp3"
+        )
+    assert calls["count"] == 3
+    assert exc.value.status_code == 502
+    assert "upstream websocket unavailable" in exc.value.detail
