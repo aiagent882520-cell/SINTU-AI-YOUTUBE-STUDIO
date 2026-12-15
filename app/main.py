@@ -1415,7 +1415,8 @@ def phase1_home():
 
 @app.get("/phase2")
 def phase2_home():
-    return FileResponse(STATIC / "phase2.html")
+    # Always revalidate the studio shell so Android WebView cannot keep stale Phase 2 controls.
+    return FileResponse(STATIC / "phase2.html", headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"})
 
 @app.get("/sw.js", include_in_schema=False)
 def service_worker():
