@@ -100,8 +100,8 @@ class AutoProduceRequest(BaseModel):
     aspect: str = Field(default="portrait", pattern=r"^(portrait|landscape|square)$")
 
 
-def _audio_duration_seconds(path: Path, fallback: float) -> tuple[float, str]:
-    """Read the encoded MP3 duration with ffprobe; retain a disclosed plan fallback."""
+def _audio_duration_seconds(path: Path, boundary_duration: float | None = None) -> tuple[float, str]:
+    """Use encoded MP3 duration, or Edge WordBoundary span; never planned scene time."""
     try:
         result = subprocess.run(
             ["ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -114,7 +114,44 @@ def _audio_duration_seconds(path: Path, fallback: float) -> tuple[float, str]:
                 return round(duration, 3), "ffprobe_mp3_duration"
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
-    return round(max(2.0, min(600.0, float(fallback))), 3), "planned_scene_duration_fallback"
+    if boundary_duration is not None and 0 < boundary_duration <= 3600:
+        return round(boundary_duration, 3), "edge_tts_word_boundary_span"
+    raise HTTPException(
+        status_code=503,
+        detail="MP3 की वास्तविक duration नहीं पढ़ी जा सकी। FFprobe या Edge TTS WordBoundary timestamps उपलब्ध कराएँ; planned duration से गलत SRT नहीं बनाया गया।",
+    )
+
+
+def _build_audio_synced_srt(prepared: list[dict], max_words: int = 7) -> str:
+    """Build readable SRT cues from Edge WordBoundary offsets on the actual MP3 timeline."""
+    entries = []
+    timeline = 0.0
+    for item in prepared:
+        duration = float(item["duration_seconds"])
+        boundaries = item.get("word_boundaries") or []
+        if boundaries:
+            for offset in range(0, len(boundaries), max_words):
+                group = boundaries[offset:offset + max_words]
+                caption = " ".join(str(word.get("text", "")).strip() for word in group).strip()
+                if not caption:
+                    continue
+                local_start = min(max(0.0, float(group[0]["start_seconds"])), duration)
+                local_end = min(max(local_start + 0.08, float(group[-1]["end_seconds"])), duration)
+                entries.append(
+                    f"{len(entries) + 1}\\n{_srt_timestamp(timeline + local_start)} --> "
+                    f"{_srt_timestamp(timeline + local_end)}\\n{caption}"
+                )
+        else:
+            caption = str(item.get("text", "")).strip()
+            if caption:
+                entries.append(
+                    f"{len(entries) + 1}\\n{_srt_timestamp(timeline)} --> "
+                    f"{_srt_timestamp(timeline + duration)}\\n{caption}"
+                )
+        timeline += duration
+    if not entries:
+        raise ValueError("Edge TTS से कोई subtitle text या WordBoundary नहीं मिला।")
+    return "\\n\\n".join(entries) + "\\n"
 
 
 def _auto_scene_visual_prompt(project: dict, index: int) -> str:
@@ -123,7 +160,7 @@ def _auto_scene_visual_prompt(project: dict, index: int) -> str:
     number = scene.get("scene", index)
     record = next((item for item in prompts if isinstance(item, dict)
                    and str(item.get("scene")) == str(number)), {})
-    subject = str(record.get("prompt") or scene.get("visual_description") or "").strip()
+    subject = str(scene.get("image_prompt") or scene.get("visual_prompt") or record.get("prompt") or scene.get("visual_description") or "").strip()
     if not subject:
         subject = str(scene.get("dialogue_or_narration") or scene.get("narration") or "").strip()
     if not subject:
@@ -275,21 +312,36 @@ def _scene_text(scene: dict) -> str:
     return text
 
 
-def _generate_edge_mp3(text: str, voice: str, rate: str, output: Path):
+def _generate_edge_mp3_with_boundaries(text: str, voice: str, rate: str, output: Path) -> tuple[int, list[dict]]:
+    """Stream Edge TTS MP3 and WordBoundary events together for accurate subtitle timing."""
     try:
         import edge_tts
     except ImportError:
         raise HTTPException(status_code=503, detail="edge-tts इंस्टॉल नहीं है। requirements.txt install करें।") from None
 
+    boundaries = []
+
     async def run():
-        communicate = edge_tts.Communicate(text, voice, rate=rate)
-        await communicate.save(str(output))
+        communicate = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary")
+        with output.open("wb") as stream:
+            async for chunk in communicate.stream():
+                if chunk.get("type") == "audio":
+                    stream.write(chunk.get("data", b""))
+                elif chunk.get("type") == "WordBoundary":
+                    # Edge timestamps use 100-nanosecond ticks relative to this MP3.
+                    start = max(0.0, float(chunk.get("offset", 0)) / 10_000_000)
+                    span = max(0.0, float(chunk.get("duration", 0)) / 10_000_000)
+                    word = str(chunk.get("text", "")).strip()
+                    if word:
+                        boundaries.append({
+                            "text": word, "start_seconds": start,
+                            "end_seconds": start + max(span, 0.08),
+                        })
 
     try:
         try:
             asyncio.run(run())
         except RuntimeError:
-            # Support callers that already have an active event loop.
             loop = asyncio.new_event_loop()
             try:
                 loop.run_until_complete(run())
@@ -299,7 +351,7 @@ def _generate_edge_mp3(text: str, voice: str, rate: str, output: Path):
         output.unlink(missing_ok=True)
         raise HTTPException(
             status_code=502,
-            detail=f"Edge TTS से MP3 नहीं बन पाई ({type(exc).__name__})। इंटरनेट कनेक्शन और Microsoft सेवा जाँचें।",
+            detail=f"Edge TTS से MP3/WordBoundary नहीं बन पाए ({type(exc).__name__})। इंटरनेट और Microsoft सेवा जाँचें।",
         ) from None
 
     try:
@@ -309,10 +361,15 @@ def _generate_edge_mp3(text: str, voice: str, rate: str, output: Path):
     except OSError:
         output.unlink(missing_ok=True)
         raise HTTPException(status_code=502, detail="Edge TTS ने MP3 file नहीं बनाई। Storage की जगह और अनुमति जाँचें।") from None
-    if size < 44 or size > MAX_AUDIO_BYTES or not (header.startswith(b"ID3") or (len(header) >= 2 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)):
+    if size < 44 or size > MAX_AUDIO_BYTES or not (header.startswith("ID3") or (len(header) >= 2 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)):
         output.unlink(missing_ok=True)
         raise HTTPException(status_code=502, detail="Edge TTS की MP3 file जाँच में असफल हुई। दोबारा प्रयास करें।")
-    return size
+    return size, boundaries
+
+
+def _generate_edge_mp3(text: str, voice: str, rate: str, output: Path):
+    """Backward-compatible MP3 helper; timing-aware routes use WordBoundary."""
+    return _generate_edge_mp3_with_boundaries(text, voice, rate, output)[0]
 
 
 
@@ -556,12 +613,13 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
             except (TypeError, ValueError):
                 planned = 8.0
             audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
-            size = _generate_edge_mp3(text, VOICE_MAP[key], payload.rate, audio_path)
-            duration, duration_method = _audio_duration_seconds(audio_path, planned)
+            size, boundaries = _generate_edge_mp3_with_boundaries(text, VOICE_MAP[key], payload.rate, audio_path)
+            boundary_duration = max((word["end_seconds"] for word in boundaries), default=None)
+            duration, duration_method = _audio_duration_seconds(audio_path, boundary_duration)
             prepared.append({
                 "scene": index, "path": audio_path, "text": text,
                 "duration_seconds": duration, "duration_method": duration_method,
-                "size_bytes": size, "planned_duration_seconds": planned,
+                "word_boundaries": boundaries, "size_bytes": size,
             })
     except Exception:
         for item in prepared:
@@ -578,6 +636,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
             "size_bytes": item["size_bytes"], "rate": payload.rate,
             "duration_seconds": item["duration_seconds"],
             "duration_method": item["duration_method"],
+            "word_boundary_count": len(item["word_boundaries"]),
         }
         asset_id = _save_asset(owner, project_id, item["scene"], "audio", item["path"], metadata)
         audio_assets.append({
@@ -586,15 +645,10 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
             "download_url": f"/api/phase2/assets/{asset_id}?download=1", **metadata,
         })
 
-    timed_scenes = []
-    for item, scene in zip(prepared, scenes):
-        timed = dict(scene)
-        timed["duration_seconds"] = item["duration_seconds"]
-        timed_scenes.append(timed)
     srt_path = AUDIO_DIR / f"{uuid.uuid4().hex}.srt"
-    srt_path.write_text(build_scene_srt(timed_scenes), encoding="utf-8")
+    srt_path.write_text(_build_audio_synced_srt(prepared), encoding="utf-8")
     subtitle_id = _save_asset(owner, project_id, 0, "subtitle", srt_path, {
-        "format": "SRT", "timing": "measured MP3 duration where ffprobe is available; otherwise planned scene duration",
+        "format": "SRT", "timing": "Edge TTS WordBoundary offsets grouped into readable cues; MP3 duration is the scene timeline",
         "provider": "SINTU local subtitle formatter",
     })
 
@@ -619,10 +673,10 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
         "subtitle": {
             "asset_id": subtitle_id, "url": f"/api/phase2/assets/{subtitle_id}",
             "download_url": f"/api/phase2/assets/{subtitle_id}?download=1",
-            "timing": "Measured MP3 duration where ffprobe is available; planned-duration fallback is disclosed.",
+            "timing": "WordBoundary-synchronized cues; scene offsets follow actual MP3 duration.",
         },
         "images": images,
-        "notice": "पहले सभी Hindi voice MP3 और SRT बने, फिर हर scene की image अपने आप attach हुई। Edge TTS के लिए internet जरूरी है; Wikimedia न मिलने पर offline Procedural Art लगा।",
+        "notice": "पहले सभी Hindi MP3 और WordBoundary-synchronized SRT बने, फिर हर loaded scene की image अपने आप attach हुई। Edge TTS/Wikimedia के लिए internet जरूरी है; Wikimedia न मिलने पर offline Procedural Art लगा।",
     }
 
 
@@ -634,12 +688,13 @@ def _scene_prompt_package(project: dict, index: int) -> dict:
     prompts = project["output"].get("storyboard_prompts", [])
     scene_number = scene.get("scene", index)
     prompt_record = next((p for p in prompts if isinstance(p, dict) and str(p.get("scene")) == str(scene_number)), {})
-    base_prompt = str(prompt_record.get("prompt") or scene.get("visual_description") or "").strip()
+    base_prompt = str(scene.get("image_prompt") or scene.get("visual_prompt") or prompt_record.get("prompt") or scene.get("visual_description") or "").strip()
     if not base_prompt:
         raise HTTPException(status_code=409, detail="इस scene का visual prompt उपलब्ध नहीं है।")
     characters = project["output"].get("character_bible", [])
     character_lock = " ".join(
-        str(c.get("appearance", "")) + " " + str(c.get("continuity_rules", ""))
+        str(c.get("image_appearance_en") or c.get("appearance", "")) + " "
+        + str(c.get("visual_continuity_en") or c.get("continuity_rules", ""))
         for c in characters if isinstance(c, dict)
     ).strip()
     style_lock = (
