@@ -9,6 +9,7 @@ import asyncio
 import json
 import os
 import re
+import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,8 +38,10 @@ VOICE_MAP = {
 
 
 def _connect():
-    conn = phase1_studio._connect()
-    conn.row_factory = __import__("sqlite3").Row
+    """Open the shared studio database without requiring Phase 1 tables or projects."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DATA_DIR / "sintu_studio.db")
+    conn.row_factory = sqlite3.Row
     return conn
 
 
@@ -147,28 +150,33 @@ def _generate_edge_mp3(text: str, voice: str, rate: str, output: Path):
         await communicate.save(str(output))
 
     try:
-        asyncio.run(run())
-    except RuntimeError:
-        # FastAPI sync endpoints normally run in a worker thread; keep a safe fallback.
-        loop = asyncio.new_event_loop()
         try:
-            loop.run_until_complete(run())
-        finally:
-            loop.close()
+            asyncio.run(run())
+        except RuntimeError:
+            # Support callers that already have an active event loop.
+            loop = asyncio.new_event_loop()
+            try:
+                loop.run_until_complete(run())
+            finally:
+                loop.close()
     except Exception as exc:
         output.unlink(missing_ok=True)
-        raise HTTPException(status_code=502, detail=f"Edge TTS generation failed ({type(exc).__name__}). इंटरनेट/सेवा जाँचें।") from None
+        raise HTTPException(
+            status_code=502,
+            detail=f"Edge TTS से MP3 नहीं बन पाई ({type(exc).__name__})। इंटरनेट कनेक्शन और Microsoft सेवा जाँचें।",
+        ) from None
+
     try:
         size = output.stat().st_size
         with output.open("rb") as stream:
             header = stream.read(4)
     except OSError:
-        raise HTTPException(status_code=502, detail="Edge TTS ने audio file नहीं बनाई।") from None
+        output.unlink(missing_ok=True)
+        raise HTTPException(status_code=502, detail="Edge TTS ने MP3 file नहीं बनाई। Storage की जगह और अनुमति जाँचें।") from None
     if size < 44 or size > MAX_AUDIO_BYTES or not (header.startswith(b"ID3") or (len(header) >= 2 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)):
         output.unlink(missing_ok=True)
-        raise HTTPException(status_code=502, detail="Edge TTS output MP3 validation में असफल हुआ।")
+        raise HTTPException(status_code=502, detail="Edge TTS की MP3 file जाँच में असफल हुई। दोबारा प्रयास करें।")
     return size
-
 
 
 

@@ -338,3 +338,59 @@ def test_standalone_api_rejects_cross_origin_post(monkeypatch):
     )
     assert response.status_code == 403
     assert "Cross-origin request blocked" in response.json()["detail"]
+
+def test_standalone_voice_works_without_phase1_project_table(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    app = FastAPI()
+    app.include_router(phase2_studio.router)
+
+    @app.middleware("http")
+    async def identity(request: Request, call_next):
+        request.state.user = {"username": "standalone-owner"}
+        return await call_next(request)
+
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
+
+    def fake_mp3(text, voice, rate, output):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"ID3" + b"\\x00" * 64)
+        return output.stat().st_size
+
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3", fake_mp3)
+    response = TestClient(app).post(
+        "/api/phase2/standalone/voice",
+        json={"text": "Phase 1 के बिना हिंदी आवाज़।", "voice": "pratham"},
+    )
+    assert response.status_code == 200
+    with phase2_studio._connect() as conn:
+        table = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='phase1_projects'"
+        ).fetchone()
+    assert table is None
+
+
+def test_standalone_voice_generation_failure_returns_hindi_message(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    def fail_mp3(text, voice, rate, output):
+        raise phase2_studio.HTTPException(
+            status_code=502, detail="Edge TTS से MP3 नहीं बन पाई। इंटरनेट कनेक्शन जाँचें।"
+        )
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3", fail_mp3)
+    response = c.post(
+        "/api/phase2/standalone/voice",
+        json={"text": "हिंदी error परीक्षण", "voice": "priyamvada"},
+    )
+    assert response.status_code == 502
+    assert "MP3 नहीं बन पाई" in response.json()["detail"]
+
+
+def test_standalone_manual_upload_rejects_unsupported_type_in_hindi(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    response = c.post(
+        "/api/phase2/standalone/images/upload",
+        content=b"not an image",
+        headers={"content-type": "application/pdf"},
+    )
+    assert response.status_code == 415
+    assert "केवल JPG, PNG या WEBP" in response.json()["detail"]
+
