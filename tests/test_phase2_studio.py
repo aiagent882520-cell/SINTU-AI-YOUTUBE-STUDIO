@@ -224,9 +224,9 @@ def test_standalone_voice_generates_mp3_and_srt_without_phase1(monkeypatch, tmp_
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"ID3" + b"\x00" * 64)
         assert voice == "hi-IN-MadhurNeural"
-        return output.stat().st_size
+        return output.stat().st_size, [{"text": text, "start_seconds": 0.0, "end_seconds": 7.0}]
 
-    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3", fake_mp3)
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_mp3)
     response = c.post("/api/phase2/standalone/voice", json={
         "text": "नमस्ते, यह स्वतंत्र परीक्षण है।", "voice": "pratham",
     })
@@ -241,9 +241,7 @@ def test_standalone_voice_generates_mp3_and_srt_without_phase1(monkeypatch, tmp_
 
 def test_standalone_voice_is_owner_scoped(monkeypatch, tmp_path):
     c = client(monkeypatch, tmp_path)
-    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3",
-                        lambda text, voice, rate, output: (output.parent.mkdir(parents=True, exist_ok=True),
-                            output.write_bytes(b"ID3" + b"\x00" * 64), output.stat().st_size)[-1])
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_edge_mp3)
     response = c.post("/api/phase2/standalone/voice", json={"text": "सुरक्षित हिंदी।"})
     assert response.status_code == 200
     asset_url = response.json()["audio"][0]["url"]
@@ -296,9 +294,7 @@ def test_standalone_rejects_unknown_image_provider(monkeypatch, tmp_path):
 
 def test_standalone_priyamvada_voice_alias(monkeypatch, tmp_path):
     c = client(monkeypatch, tmp_path)
-    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3",
-                        lambda text, voice, rate, output: (output.parent.mkdir(parents=True, exist_ok=True),
-                            output.write_bytes(b"ID3" + b"\x00" * 64), output.stat().st_size)[-1])
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_edge_mp3)
     response = c.post("/api/phase2/standalone/voice",
                       json={"text": "नमस्ते", "voice": "priyamvada"})
     assert response.status_code == 200
@@ -361,9 +357,9 @@ def test_standalone_voice_works_without_phase1_project_table(monkeypatch, tmp_pa
     def fake_mp3(text, voice, rate, output):
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"ID3" + b"\\x00" * 64)
-        return output.stat().st_size
+        return output.stat().st_size, [{"text": text, "start_seconds": 0.0, "end_seconds": 7.0}]
 
-    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3", fake_mp3)
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_mp3)
     response = TestClient(app).post(
         "/api/phase2/standalone/voice",
         json={"text": "Phase 1 के बिना हिंदी आवाज़।", "voice": "pratham"},
@@ -382,7 +378,7 @@ def test_standalone_voice_generation_failure_returns_hindi_message(monkeypatch, 
         raise phase2_studio.HTTPException(
             status_code=502, detail="Edge TTS से MP3 नहीं बन पाई। इंटरनेट कनेक्शन जाँचें।"
         )
-    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3", fail_mp3)
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fail_mp3)
     response = c.post(
         "/api/phase2/standalone/voice",
         json={"text": "हिंदी error परीक्षण", "voice": "priyamvada"},
@@ -414,9 +410,9 @@ def test_one_click_auto_produce_builds_voice_srt_and_wikimedia_fallback_images(m
         events.append("voice")
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"ID3" + b"\\x00" * 64)
-        return output.stat().st_size
+        return output.stat().st_size, [{"text": text, "start_seconds": 0.0, "end_seconds": 7.0}]
 
-    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3", fake_mp3)
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_mp3)
     monkeypatch.setattr(phase2_studio, "_audio_duration_seconds",
                         lambda path, fallback: (7.25, "test_mp3_duration"))
 
@@ -457,7 +453,7 @@ def test_one_click_auto_produce_prefers_wikimedia_and_records_license(monkeypatc
     project_id = create_project(c)
     monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
     monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
-    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3",
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries",
                         lambda text, voice, rate, output: (output.parent.mkdir(parents=True, exist_ok=True),
                             output.write_bytes(b"ID3" + b"\\x00" * 64), output.stat().st_size)[-1])
     monkeypatch.setattr(phase2_studio, "_audio_duration_seconds",
@@ -482,7 +478,7 @@ def test_one_click_auto_produce_validates_voice_before_generating(monkeypatch, t
     c = client(monkeypatch, tmp_path)
     project_id = create_project(c)
     called = []
-    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3", lambda *args: called.append(True))
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", lambda *args: called.append(True))
     response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
                       json={"voice": "unknown-voice"})
     assert response.status_code == 400
