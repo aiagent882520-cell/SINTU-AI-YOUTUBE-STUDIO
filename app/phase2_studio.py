@@ -417,7 +417,7 @@ def _standalone_image_asset(raw: bytes, request: Request, metadata: dict):
 
 @router.post("/standalone/voice")
 def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
-    """Create one Hindi voice MP3 and matching scene-duration SRT without Phase 1."""
+    """Create standalone Hindi voice MP3 and WordBoundary-synchronized SRT."""
     ensure_schema()
     key = payload.voice.strip().casefold()
     if key not in VOICE_MAP:
@@ -425,11 +425,16 @@ def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
     try:
-        size = _generate_edge_mp3(payload.text.strip(), VOICE_MAP[key], payload.rate, audio_path)
-        srt_text = build_scene_srt([{
-            "dialogue_or_narration": payload.text.strip(),
-            "duration_seconds": payload.duration_seconds,
-        }])
+        size, boundaries = _generate_edge_mp3_with_boundaries(
+            payload.text.strip(), VOICE_MAP[key], payload.rate, audio_path
+        )
+        boundary_duration = max((word["end_seconds"] for word in boundaries), default=None)
+        duration, duration_method = _audio_duration_seconds(audio_path, boundary_duration)
+        prepared = [{
+            "scene": 1, "text": payload.text.strip(), "duration_seconds": duration,
+            "duration_method": duration_method, "word_boundaries": boundaries,
+        }]
+        srt_text = _build_audio_synced_srt(prepared)
     except HTTPException:
         audio_path.unlink(missing_ok=True)
         raise
@@ -441,12 +446,14 @@ def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
         "voice_alias": voice_alias, "voice_id": VOICE_MAP[key],
         "provider": "Microsoft Edge TTS online", "model": "Neural Hindi",
         "size_bytes": size, "rate": payload.rate, "standalone": True,
+        "duration_seconds": duration, "duration_method": duration_method,
+        "word_boundary_count": len(boundaries),
     }
     audio_id = _save_asset(_owner(request), STANDALONE_PROJECT_ID, 1, "audio", audio_path, audio_metadata)
     srt_path = AUDIO_DIR / f"{uuid.uuid4().hex}.srt"
     srt_path.write_text(srt_text, encoding="utf-8")
     subtitle_id = _save_asset(_owner(request), STANDALONE_PROJECT_ID, 0, "subtitle", srt_path, {
-        "format": "SRT", "timing": "single cue using supplied duration; not word-level alignment",
+        "format": "SRT", "timing": "Edge TTS WordBoundary timestamps with actual MP3 duration",
         "provider": "SINTU local subtitle formatter", "standalone": True,
     })
     return {
@@ -457,9 +464,10 @@ def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
             "download_url": f"/api/phase2/assets/{audio_id}?download=1", **audio_metadata}],
         "subtitle": {"asset_id": subtitle_id, "url": f"/api/phase2/assets/{subtitle_id}",
             "download_url": f"/api/phase2/assets/{subtitle_id}?download=1",
-            "timing": "single cue; scene-duration approximation, not word-level alignment"},
-        "notice": "Edge TTS ऑनलाइन सेवा है; इंटरनेट और Microsoft सेवा उपलब्ध होना जरूरी है।",
+            "timing": "WordBoundary-synchronized captions; actual MP3 duration"},
+        "notice": "Edge TTS ऑनलाइन है। SRT वास्तविक MP3 duration और WordBoundary timestamps से synchronized है।",
     }
+
 
 
 @router.post("/standalone/images/upload")
@@ -559,34 +567,51 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
     try:
         for index, scene in enumerate(scenes, 1):
             text = _scene_text(scene)
-            asset_id = uuid.uuid4().hex
-            output = AUDIO_DIR / f"{asset_id}.mp3"
-            size = _generate_edge_mp3(text, voice_id, payload.rate, output)
-            generated.append((index, output, {"voice_alias": "Pratham" if key in {"pratham", "male"} else "Priyamvada",
-                "voice_id": voice_id, "provider": "Microsoft Edge TTS online", "model": "Neural Hindi",
-                "scene": index, "size_bytes": size, "rate": payload.rate}))
+            audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
+            size, boundaries = _generate_edge_mp3_with_boundaries(text, voice_id, payload.rate, audio_path)
+            boundary_duration = max((word["end_seconds"] for word in boundaries), default=None)
+            duration, duration_method = _audio_duration_seconds(audio_path, boundary_duration)
+            generated.append({
+                "scene": index, "path": audio_path, "text": text,
+                "duration_seconds": duration, "duration_method": duration_method,
+                "word_boundaries": boundaries, "size_bytes": size,
+            })
     except Exception:
-        for _, path, _ in generated:
-            path.unlink(missing_ok=True)
+        for item in generated:
+            item["path"].unlink(missing_ok=True)
         raise
 
-    audio_assets = []
     owner = _owner(request)
-    for scene_number, path, metadata in generated:
-        asset_id = _save_asset(owner, project_id, scene_number, "audio", path, metadata)
-        audio_assets.append({"scene": scene_number, "asset_id": asset_id, "url": f"/api/phase2/assets/{asset_id}", "download_url": f"/api/phase2/assets/{asset_id}?download=1", **metadata})
+    audio_assets = []
+    for item in generated:
+        metadata = {
+            "voice_alias": "Pratham" if key in {"pratham", "male"} else "Priyamvada",
+            "voice_id": voice_id, "provider": "Microsoft Edge TTS online",
+            "model": "Neural Hindi", "scene": item["scene"],
+            "size_bytes": item["size_bytes"], "rate": payload.rate,
+            "duration_seconds": item["duration_seconds"],
+            "duration_method": item["duration_method"],
+            "word_boundary_count": len(item["word_boundaries"]),
+        }
+        asset_id = _save_asset(owner, project_id, item["scene"], "audio", item["path"], metadata)
+        audio_assets.append({
+            "scene": item["scene"], "asset_id": asset_id,
+            "url": f"/api/phase2/assets/{asset_id}",
+            "download_url": f"/api/phase2/assets/{asset_id}?download=1", **metadata,
+        })
 
-    srt_text = build_scene_srt(scenes)
     srt_path = AUDIO_DIR / f"{uuid.uuid4().hex}.srt"
-    srt_path.write_text(srt_text, encoding="utf-8")
+    srt_path.write_text(_build_audio_synced_srt(generated), encoding="utf-8")
     srt_id = _save_asset(owner, project_id, 0, "subtitle", srt_path, {
-        "format": "SRT", "timing": "scene-duration approximation; not word-level alignment",
-        "provider": "SINTU local subtitle formatter"})
+        "format": "SRT", "timing": "Edge TTS WordBoundary offsets grouped into readable cues; MP3 duration is the scene timeline",
+        "provider": "SINTU local subtitle formatter",
+    })
     return {"project_id": project_id, "voice": key, "voice_id": voice_id,
         "provider": "Microsoft Edge TTS online", "audio": audio_assets,
         "subtitle": {"asset_id": srt_id, "url": f"/api/phase2/assets/{srt_id}",
-            "download_url": f"/api/phase2/assets/{srt_id}?download=1", "timing": "scene-duration approximation"},
-        "notice": "Edge TTS online है; internet और service availability जरूरी है। SRT समय scene की planned duration पर आधारित है, शब्द-स्तर पर synchronized नहीं।"}
+            "download_url": f"/api/phase2/assets/{srt_id}?download=1",
+            "timing": "WordBoundary-synchronized cues; scene offsets follow actual MP3 duration."},
+        "notice": "Hindi MP3 और SRT तैयार हैं। SRT Edge TTS WordBoundary timestamps और वास्तविक MP3 duration से synchronized है।"}
 
 
 @router.post("/projects/{project_id}/auto-produce")
