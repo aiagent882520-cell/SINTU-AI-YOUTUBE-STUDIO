@@ -36,14 +36,27 @@ The one-command installer also creates two independent random bridge credentials
 The worker runs locally and polls `127.0.0.1:8000`. This makes the phone-side worker ready for locally queued jobs; it does **not** make the Android loopback endpoint reachable from cloud ChatGPT. Remote ChatGPT Actions still require a separately configured HTTPS tunnel and the ChatGPT Action configuration described in `CHATGPT_TERMUX_BRIDGE.md`. Never publish either generated token.
 
 
-## Start services after Android reboot
+## Start services now and after Android reboot
 
-The installer places a boot entrypoint at `~/.termux/boot/10-sintu.sh` and a service launcher at `scripts/start_services.sh`. If the separate **Termux:Boot** Android add-on is installed, enabled, and allowed to run by Android battery/background settings, it starts the local API and allowlisted worker after reboot. This is not possible without that add-on and Android's permission/background controls. You can also start both services manually at any time with:
+After updating the repository, run this once inside Termux:
+
+```bash
+cd ~/SINTU-AI-YOUTUBE-STUDIO
+bash scripts/enable_termux_autostart.sh
+```
+
+This installs/replaces the single boot entrypoint at `~/.termux/boot/10-sintu.sh`, requests a CPU wake lock when Termux:API is available, starts the API, bridge worker, render worker, GitHub relay (if `gh` is authenticated), and watchdog, then checks the local API health endpoint. The boot script prefers `~/SINTU-AI-YOUTUBE-STUDIO` and uses the CLEAN checkout only when the primary checkout is absent.
+
+**Required Android setup:** install the separate **Termux:Boot** add-on from the same trusted source as Termux, open Termux:Boot once, then set Termux and Termux:Boot battery usage to **Unrestricted / Don't optimize** in Android Settings. For CPU wake lock, install the Termux:API Android add-on and run `pkg install termux-api` in Termux. Reboot the phone once to verify automatic startup; inspect `~/.sintu/boot.log` if it does not start.
+
+Manual start remains available:
 
 ```bash
 cd ~/SINTU-AI-YOUTUBE-STUDIO
 bash scripts/start_services.sh
 ```
+
+Android vendors can still force-stop background apps, and wake locks consume battery. This is best-effort phone-local uptime, not guaranteed 24/7 hosting. The API remains bound to `127.0.0.1`; it is not exposed publicly.
 
 
 ## Automatic ChatGPT ↔ GitHub ↔ Termux execution
