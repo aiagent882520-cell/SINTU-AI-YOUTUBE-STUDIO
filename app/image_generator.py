@@ -108,7 +108,7 @@ def image_status():
         "provider": "ComfyUI local AI / SINTU Procedural Art offline / optional OpenAI",
         "model": os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1"),
         "formats": ["jpeg"],
-        "notice": "Procedural art is not generative AI; it is an illustration fallback only. Generative AI images require a ready local ComfyUI workflow. Paid image generation remains locked until revenue and explicit approval.",
+        "notice": "Procedural art is not generative AI; it is an illustration fallback only. Auto mode uses the safe offline fallback when optional ComfyUI is unavailable. Wikimedia is used when SINTU_DOCUMENTARY_IMAGE_SOURCE=wikimedia is selected or SINTU_IMAGE_GENERATION_MODE=wikimedia is explicitly selected. Paid image generation remains locked until revenue and explicit approval.",
     }
 
 
@@ -122,6 +122,11 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     if not prompt or len(prompt) > 3000:
         raise ValueError("Image prompt must contain 1 to 3000 characters.")
     generation_mode = os.getenv("SINTU_IMAGE_GENERATION_MODE", "auto").strip().lower()
+    documentary_source = os.getenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", "procedural").strip().lower()
+    # In auto mode, an explicit documentary-source choice must be honored.
+    # Explicit ai/procedural/wikimedia generation modes remain authoritative.
+    if generation_mode == "auto" and documentary_source == "wikimedia":
+        generation_mode = "wikimedia"
     if generation_mode not in {"auto", "ai", "procedural", "wikimedia"}:
         raise ValueError("SINTU_IMAGE_GENERATION_MODE must be auto, ai, procedural or wikimedia.")
     size = {"portrait": "1024x1536", "landscape": "1536x1024", "square": "1024x1024"}[aspect]
@@ -148,7 +153,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
             notice = "Locally generated AI image. Review model license and likeness rights before publishing."
         except ComfyUIUnavailable as exc:
             raise ImageUnavailable(str(exc)) from None
-    elif (generation_mode == "wikimedia" or (generation_mode == "auto" and kind == "scene" and os.getenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", "procedural").strip().lower() == "wikimedia")):
+    elif generation_mode == "wikimedia":
         try:
             raw, provenance = fetch_documentary_image(prompt)
             provider = "Wikimedia Commons (licensed real photograph)"

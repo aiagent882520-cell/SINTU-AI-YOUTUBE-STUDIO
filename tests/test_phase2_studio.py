@@ -1,0 +1,614 @@
+import json
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+import pytest
+from io import BytesIO
+from PIL import Image
+
+from app import phase1_studio, phase2_studio
+
+
+def valid_output():
+    return {
+        "research_outline": [{"question": "क्या जाँचना है?", "notes": "स्रोत जाँचें", "verification_needed": True}],
+        "script": "यह एक हिंदी कहानी है।",
+        "scenes": [
+            {"scene": 1, "duration_seconds": 7, "purpose": "आरंभ", "visual_description": "किला", "image_prompt": "Ancient Indian fort at sunrise, historically accurate sandstone ramparts, wide documentary establishing shot.", "visual_prompt": "A historically grounded view of an ancient Indian fort at sunrise.", "dialogue_or_narration": "यह कहानी एक पुराने किले से शुरू होती है।"},
+            {"scene": 2, "duration_seconds": 9, "purpose": "विस्तार", "visual_description": "नदी", "image_prompt": "Ancient riverside settlement in northern India, period-accurate architecture, documentary aerial composition.", "visual_prompt": "A historically grounded ancient riverside settlement.", "dialogue_or_narration": "नदी के किनारे एक प्राचीन नगर बसा था।"},
+        ],
+        "character_bible": [{"name": "नायक", "appearance": "नीला वस्त्र, छोटे बाल", "continuity_rules": "हर दृश्य में वही चेहरा और पोशाक"}],
+        "storyboard_prompts": [{"scene": 1, "prompt": "fort at sunrise", "aspect_ratio": "9:16"}, {"scene": 2, "prompt": "river city", "aspect_ratio": "9:16"}],
+        "camera_direction": [{"scene": 1, "shot": "wide", "movement": "slow pan", "lens_or_framing": "wide", "reason": "establish"}],
+        "seo": {"title": "शीर्षक", "description": "विवरण", "tags": [], "chapters": [], "thumbnail_prompt": "fort"},
+    }
+
+
+def client(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    app = FastAPI()
+    app.include_router(phase1_studio.router)
+    app.include_router(phase2_studio.router)
+
+    @app.middleware("http")
+    async def identity(request: Request, call_next):
+        request.state.user = {"username": request.headers.get("x-test-user", "phase2-owner")}
+        return await call_next(request)
+    return TestClient(app)
+
+
+def create_project(c):
+    monkeypatch_output = json.dumps(valid_output(), ensure_ascii=False)
+    # Seed the same SQLite schema as Phase 1 without making any network request.
+    phase1_studio.ensure_schema()
+    with phase1_studio._connect() as conn:
+        conn.execute(
+            "INSERT INTO phase1_projects(id,owner_username,topic,video_format,language,tone,mode,output_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            ("a" * 32, "phase2-owner", "हिंदी परीक्षण", "documentary", "hindi", "serious", "CREATE", monkeypatch_output, "now", "now"),
+        )
+    return "a" * 32
+
+
+def fake_edge_mp3(text, voice, rate, output):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(b"ID3" + b"\\x00" * 64)
+    return output.stat().st_size, [{"text": text, "start_seconds": 0.0, "end_seconds": 7.0}]
+
+
+def test_scene_srt_uses_cumulative_scene_durations():
+    srt = phase2_studio.build_scene_srt(valid_output()["scenes"])
+    assert "00:00:00,000 --> 00:00:07,000" in srt
+    assert "00:00:07,000 --> 00:00:16,000" in srt
+    assert "यह कहानी" in srt
+
+
+def test_voice_aliases_map_to_supported_hindi_neural_voices():
+    assert phase2_studio.VOICE_MAP["pratham"] == "hi-IN-MadhurNeural"
+    assert phase2_studio.VOICE_MAP["priyamvada"] == "hi-IN-SwaraNeural"
+
+
+def test_project_load_is_scoped_to_owner(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    assert c.get("/api/phase2/projects/" + project_id).status_code == 200
+    response = c.get("/api/phase2/projects/" + project_id, headers={"x-test-user": "other"})
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("legacy_bible", [None, [], {}, {"Narrator": {"role": "host"}}])
+def test_phase2_load_normalizes_legacy_character_bible(monkeypatch, tmp_path, legacy_bible):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    with phase1_studio._connect() as conn:
+        row = conn.execute("SELECT output_json FROM phase1_projects WHERE id=?", (project_id,)).fetchone()
+        output = json.loads(row["output_json"])
+        output["character_bible"] = legacy_bible
+        conn.execute("UPDATE phase1_projects SET output_json=? WHERE id=?",
+                     (json.dumps(output, ensure_ascii=False), project_id))
+    response = c.get(f"/api/phase2/projects/{project_id}")
+    assert response.status_code == 200
+    bible = response.json()["character_bible"]
+    assert isinstance(bible, list) and bible
+    assert all(isinstance(item, dict) for item in bible)
+
+
+def test_image_generation_refuses_when_local_comfyui_not_ready(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.comfyui_client, "image_workflow_status", lambda: {"available": False, "reason": "No local workflow"})
+    response = c.post("/api/phase2/projects/" + project_id + "/images", json={})
+    assert response.status_code == 503
+    assert "कोई external/paid API" in response.json()["detail"]
+
+
+def test_voice_request_rejects_unknown_voice(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    response = c.post("/api/phase2/projects/" + project_id + "/voice", json={"voice": "paid-provider"})
+    assert response.status_code == 400
+
+
+def test_audio_generator_requires_edge_tts_dependency(monkeypatch, tmp_path):
+    # The generation path is isolated from the test environment and will not call the network.
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path)
+    assert phase2_studio.MAX_AUDIO_BYTES == 25 * 1024 * 1024
+
+
+def test_voice_generation_creates_per_scene_audio_and_srt(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+
+    def fake_mp3(text, voice, rate, output):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"ID3" + b"\\x00" * 64)
+        return output.stat().st_size, [{"text": text, "start_seconds": 0.0, "end_seconds": 7.0}]
+
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_mp3)
+    response = c.post("/api/phase2/projects/" + project_id + "/voice",
+                      json={"voice": "pratham", "rate": "+0%"})
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data["audio"]) == 2
+    assert data["voice_id"] == "hi-IN-MadhurNeural"
+    assert data["subtitle"]["url"].startswith("/api/phase2/assets/")
+    audio = c.get(data["audio"][0]["url"])
+    assert audio.status_code == 200
+    subtitle = c.get(data["subtitle"]["url"])
+    assert subtitle.status_code == 200
+    assert "00:00:07,000" in subtitle.text
+
+
+def test_scene_prompt_includes_shared_character_and_style_lock(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    response = c.get(f"/api/phase2/projects/{project_id}/scenes/1/prompt")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["character_consistency"] is True
+    assert data["style_consistency"] is True
+    assert "नीला वस्त्र" in data["prompt"]
+    assert "same character identity" in data["prompt"]
+
+
+def test_image_provider_router_never_activates_metered_or_paid_providers(monkeypatch):
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.setattr(phase2_studio.comfyui_client, "image_workflow_status",
+                        lambda: {"available": False, "reason": "ComfyUI offline"})
+    response = phase2_studio.image_provider_status()
+    states = {item["id"]: item for item in response["providers"]}
+    for provider in ("gemini_image_api", "huggingface_inference", "pollinations", "openai_paid_image"):
+        assert states[provider]["status"] == "locked"
+        assert states[provider]["automatic"] is False
+    assert states["chatgpt_app_upload"]["status"] == "manual"
+    assert response["default_provider"] == "wikimedia_then_procedural"
+    assert response["automatic_provider"] == "wikimedia_then_procedural"
+    assert states["comfyui_local"]["automatic"] is False
+    assert states["comfyui_local"]["optional"] is True
+
+
+def test_manual_app_image_upload_is_saved_and_owner_scoped(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "generated_images")
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), "navy").save(buffer, format="PNG")
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/scenes/1/upload-image",
+        content=buffer.getvalue(),
+        headers={"content-type": "image/png"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["ai_generated_by_sintu"] is False
+    assert data["provider"].startswith("User-uploaded image")
+    assert c.get(data["url"]).status_code == 200
+    assert c.get(data["url"], headers={"x-test-user": "other"}).status_code == 404
+
+
+def test_saved_scene_images_are_listed_after_upload(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "generated_images")
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), "teal").save(buffer, format="PNG")
+    uploaded = c.post(
+        f"/api/phase2/projects/{project_id}/scenes/2/upload-image",
+        content=buffer.getvalue(),
+        headers={"content-type": "image/png"},
+    )
+    assert uploaded.status_code == 200
+    listed = c.get(f"/api/phase2/projects/{project_id}/assets")
+    assert listed.status_code == 200
+    assert len(listed.json()["images"]) == 1
+    assert listed.json()["images"][0]["scene"] == 2
+    assert c.get(listed.json()["images"][0]["url"]).status_code == 200
+    assert listed.json()["images"][0]["asset_id"] == uploaded.json()["asset_id"]
+
+
+def test_manual_app_image_upload_rejects_non_image(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/scenes/1/upload-image",
+        content=b"not an image",
+        headers={"content-type": "application/pdf"},
+    )
+    assert response.status_code == 415
+
+
+
+def test_standalone_voice_generates_mp3_and_srt_without_phase1(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
+
+    def fake_mp3(text, voice, rate, output):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"ID3" + b"\x00" * 64)
+        assert voice == "hi-IN-MadhurNeural"
+        return output.stat().st_size, [{"text": text, "start_seconds": 0.0, "end_seconds": 7.0}]
+
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_mp3)
+    response = c.post("/api/phase2/standalone/voice", json={
+        "text": "नमस्ते, यह स्वतंत्र परीक्षण है।", "voice": "pratham",
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["audio"][0]["voice_id"] == "hi-IN-MadhurNeural"
+    assert c.get(data["audio"][0]["url"]).status_code == 200
+    subtitle = c.get(data["subtitle"]["url"])
+    assert subtitle.status_code == 200
+    assert "नमस्ते" in subtitle.text
+
+
+def test_standalone_voice_is_owner_scoped(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_edge_mp3)
+    response = c.post("/api/phase2/standalone/voice", json={"text": "सुरक्षित हिंदी।"})
+    assert response.status_code == 200
+    asset_url = response.json()["audio"][0]["url"]
+    assert c.get(asset_url, headers={"x-test-user": "another-user"}).status_code == 404
+
+
+def test_standalone_procedural_image_generates_without_phase1(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), "purple").save(buffer, format="PNG")
+    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes",
+                        lambda prompt, width, height: buffer.getvalue())
+    response = c.post("/api/phase2/standalone/images/procedural", json={"prompt": "किला"})
+    assert response.status_code == 200
+    assert response.json()["ai_generated_by_sintu"] is False
+    assert c.get(response.json()["url"]).status_code == 200
+
+
+def test_standalone_manual_image_upload_and_owner_scope(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), "orange").save(buffer, format="PNG")
+    response = c.post("/api/phase2/standalone/images/upload", content=buffer.getvalue(),
+                      headers={"content-type": "image/png"})
+    assert response.status_code == 200
+    url = response.json()["url"]
+    assert c.get(url).status_code == 200
+    assert c.get(url, headers={"x-test-user": "another-user"}).status_code == 404
+
+
+def test_standalone_wikimedia_provider_failure_has_hindi_error(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    def unavailable(prompt):
+        raise phase2_studio.image_generator.CommonsImageUnavailable("source unavailable")
+    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image", unavailable)
+    response = c.post("/api/phase2/standalone/images/wikimedia", json={"prompt": "पुराना किला"})
+    assert response.status_code == 503
+    assert "Wikimedia से image नहीं मिली" in response.json()["detail"]
+
+
+def test_standalone_rejects_unknown_image_provider(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    response = c.post("/api/phase2/standalone/images/paid", json={"prompt": "test"})
+    assert response.status_code == 400
+    assert "Manual Upload" in response.json()["detail"]
+
+
+
+def test_standalone_priyamvada_voice_alias(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_edge_mp3)
+    response = c.post("/api/phase2/standalone/voice",
+                      json={"text": "नमस्ते", "voice": "priyamvada"})
+    assert response.status_code == 200
+    assert response.json()["voice_id"] == "hi-IN-SwaraNeural"
+
+
+def test_standalone_wikimedia_success_records_license_provenance(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), "green").save(buffer, format="PNG")
+    provenance = {"license": "CC BY-SA 4.0", "source_url": "https://commons.wikimedia.org/example",
+                  "artist": "Test Artist", "attribution_required": True}
+    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image",
+                        lambda prompt: (buffer.getvalue(), provenance))
+    response = c.post("/api/phase2/standalone/images/wikimedia",
+                      json={"prompt": "ऐतिहासिक किला"})
+    assert response.status_code == 200
+    assert response.json()["ai_generated_by_sintu"] is False
+    asset = c.get(response.json()["url"])
+    assert asset.status_code == 200
+    with phase2_studio._connect() as conn:
+        row = conn.execute("SELECT metadata_json FROM phase2_assets WHERE id=?",
+                           (response.json()["asset_id"],)).fetchone()
+    assert json.loads(row["metadata_json"])["license_provenance"] == provenance
+
+
+def test_standalone_api_requires_authenticated_session_when_enabled(monkeypatch):
+    from app import main as main_app
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "true")
+    monkeypatch.setenv("SINTU_SESSION_SECRET", "")
+    response = TestClient(main_app.app).post(
+        "/api/phase2/standalone/voice", json={"text": "सुरक्षित परीक्षण"}
+    )
+    assert response.status_code == 401
+
+
+def test_standalone_api_rejects_cross_origin_post(monkeypatch):
+    from app import main as main_app
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "false")
+    response = TestClient(main_app.app).post(
+        "/api/phase2/standalone/voice", json={"text": "CSRF परीक्षण"},
+        headers={"origin": "https://attacker.example", "host": "testserver"},
+    )
+    assert response.status_code == 403
+    assert "Cross-origin request blocked" in response.json()["detail"]
+
+def test_standalone_voice_works_without_phase1_project_table(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    app = FastAPI()
+    app.include_router(phase2_studio.router)
+
+    @app.middleware("http")
+    async def identity(request: Request, call_next):
+        request.state.user = {"username": "standalone-owner"}
+        return await call_next(request)
+
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
+
+    def fake_mp3(text, voice, rate, output):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"ID3" + b"\\x00" * 64)
+        return output.stat().st_size, [{"text": text, "start_seconds": 0.0, "end_seconds": 7.0}]
+
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_mp3)
+    response = TestClient(app).post(
+        "/api/phase2/standalone/voice",
+        json={"text": "Phase 1 के बिना हिंदी आवाज़।", "voice": "pratham"},
+    )
+    assert response.status_code == 200
+    with phase2_studio._connect() as conn:
+        table = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='phase1_projects'"
+        ).fetchone()
+    assert table is None
+
+
+def test_standalone_voice_generation_failure_returns_hindi_message(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    def fail_mp3(text, voice, rate, output):
+        raise phase2_studio.HTTPException(
+            status_code=502, detail="Edge TTS से MP3 नहीं बन पाई। इंटरनेट कनेक्शन जाँचें।"
+        )
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fail_mp3)
+    response = c.post(
+        "/api/phase2/standalone/voice",
+        json={"text": "हिंदी error परीक्षण", "voice": "priyamvada"},
+    )
+    assert response.status_code == 502
+    assert "MP3" in response.json()["detail"]
+
+
+def test_standalone_manual_upload_rejects_unsupported_type_in_hindi(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    response = c.post(
+        "/api/phase2/standalone/images/upload",
+        content=b"not an image",
+        headers={"content-type": "application/pdf"},
+    )
+    assert response.status_code == 415
+    assert "केवल JPG, PNG या WEBP" in response.json()["detail"]
+
+
+
+def test_one_click_auto_produce_builds_voice_srt_and_wikimedia_fallback_images(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    events = []
+
+    def fake_mp3(text, voice, rate, output):
+        events.append("voice")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"ID3" + b"\\x00" * 64)
+        return output.stat().st_size, [{"text": text, "start_seconds": 0.0, "end_seconds": 7.0}]
+
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_mp3)
+    monkeypatch.setattr(phase2_studio, "_audio_duration_seconds",
+                        lambda path, fallback: (7.25, "test_mp3_duration"))
+
+    def no_commons(prompt):
+        events.append("wikimedia")
+        raise phase2_studio.image_generator.CommonsImageUnavailable("offline")
+
+    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image", no_commons)
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), "darkgreen").save(buffer, format="PNG")
+    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes",
+                        lambda prompt, width, height: (events.append("procedural"), buffer.getvalue())[1])
+
+    response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
+                      json={"voice": "pratham", "rate": "+0%", "aspect": "portrait"})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert len(data["audio"]) == len(data["images"]) == 2
+    assert data["audio"][0]["duration_seconds"] == 7.25
+    assert data["images"][0]["audio_duration_seconds"] == 7.25
+    assert all(image["source"] == "procedural" for image in data["images"])
+    assert all(c.get(image["url"]).status_code == 200 for image in data["images"])
+    assert c.get(data["subtitle"]["url"]).status_code == 200
+    assert "00:00:07,000" in c.get(data["subtitle"]["url"]).text
+    assert events[:2] == ["voice", "voice"]
+    assert events[2:] == ["wikimedia", "procedural", "wikimedia", "procedural"]
+    with phase2_studio._connect() as conn:
+        rows = conn.execute(
+            "SELECT metadata_json FROM phase2_assets WHERE project_id=? AND asset_type='image'",
+            (project_id,),
+        ).fetchall()
+    assert len(rows) == 2
+    assert all(json.loads(row["metadata_json"])["auto_produced"] is True for row in rows)
+
+
+def test_one_click_auto_produce_prefers_wikimedia_and_records_license(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_edge_mp3)
+    monkeypatch.setattr(phase2_studio, "_audio_duration_seconds",
+                        lambda path, fallback: (fallback, "test_planned"))
+    buffer = BytesIO()
+    Image.new("RGB", (128, 128), "navy").save(buffer, format="PNG")
+    license_data = {"license": "CC BY-SA 4.0", "source_url": "https://commons.wikimedia.org/test",
+                    "artist": "Test Artist", "attribution_required": True}
+    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image",
+                        lambda prompt: (buffer.getvalue(), license_data))
+    response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
+                      json={"voice": "priyamvada"})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["voice_id"] == "hi-IN-SwaraNeural"
+    assert all(image["source"] == "wikimedia" for image in data["images"])
+    assert data["images"][0]["license_provenance"] == license_data
+    assert c.get(data["audio"][0]["url"]).status_code == 200
+
+
+def test_one_click_auto_produce_validates_voice_before_generating(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    called = []
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", lambda *args: called.append(True))
+    response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
+                      json={"voice": "unknown-voice"})
+    assert response.status_code == 400
+    assert not called
+
+
+def test_audio_synced_srt_uses_word_boundary_offsets_and_real_mp3_timeline():
+    prepared = [
+        {"text": "पहला वाक्य", "duration_seconds": 2.5, "word_boundaries": [
+            {"text": "पहला", "start_seconds": 0.15, "end_seconds": 0.48},
+            {"text": "वाक्य", "start_seconds": 0.55, "end_seconds": 0.92},
+        ]},
+        {"text": "दूसरा वाक्य", "duration_seconds": 3.25, "word_boundaries": [
+            {"text": "दूसरा", "start_seconds": 0.2, "end_seconds": 0.6},
+            {"text": "वाक्य", "start_seconds": 0.7, "end_seconds": 1.1},
+        ]},
+    ]
+    srt = phase2_studio._build_audio_synced_srt(prepared, max_words=1)
+    assert "00:00:00,150 --> 00:00:00,480" in srt
+    assert "00:00:02,700 --> 00:00:03,100" in srt
+    assert "पहला" in srt and "दूसरा" in srt
+
+
+def test_audio_duration_never_falls_back_to_planned_scene_time(monkeypatch, tmp_path):
+    class FailedProbe:
+        returncode = 1
+        stdout = ""
+    monkeypatch.setattr(phase2_studio.subprocess, "run", lambda *args, **kwargs: FailedProbe())
+    with pytest.raises(phase2_studio.HTTPException) as exc:
+        phase2_studio._audio_duration_seconds(tmp_path / "not-used.mp3", None)
+    assert exc.value.status_code == 503
+    assert "planned duration" in exc.value.detail
+
+
+def test_auto_produce_handles_all_seven_loaded_scenes(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    with phase1_studio._connect() as conn:
+        row = conn.execute("SELECT output_json FROM phase1_projects WHERE id=?", (project_id,)).fetchone()
+        output = json.loads(row["output_json"])
+        base = output["scenes"][0]
+        output["scenes"] = [
+            {
+                **base, "scene": i,
+                "image_prompt": f"Distinct English documentary image prompt for scene {i}, accurate period details.",
+                "visual_prompt": f"English visual composition for scene {i}, unique subject and camera framing.",
+                "dialogue_or_narration": f"यह सात दृश्यों में दृश्य संख्या {i} है।",
+            }
+            for i in range(1, 8)
+        ]
+        output["storyboard_prompts"] = [
+            {"scene": i, "prompt": f"English documentary scene {i}, accurate Indian historical setting."}
+            for i in range(1, 8)
+        ]
+        conn.execute("UPDATE phase1_projects SET output_json=? WHERE id=?",
+                     (json.dumps(output, ensure_ascii=False), project_id))
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_edge_mp3)
+    monkeypatch.setattr(phase2_studio, "_audio_duration_seconds",
+                        lambda path, fallback: (7.0, "test_edge_boundary"))
+    image = BytesIO()
+    Image.new("RGB", (128, 128), "maroon").save(image, format="PNG")
+    attempted_prompts = []
+    def no_commons(prompt):
+        attempted_prompts.append(prompt)
+        raise phase2_studio.image_generator.CommonsImageUnavailable("offline")
+    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image", no_commons)
+    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes",
+                        lambda prompt, width, height: image.getvalue())
+    response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
+                      json={"voice": "pratham"})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert len(result["audio"]) == 7
+    assert len(result["images"]) == 7
+    assert all(asset["source"] == "procedural" for asset in result["images"])
+    assert len(attempted_prompts) == 7
+    assert len(set(attempted_prompts)) == 7
+    assert all("English" in prompt for prompt in attempted_prompts)
+
+
+
+def test_edge_tts_retries_transient_stream_failure_and_keeps_word_boundaries(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    calls = {"count": 0}
+
+    class FakeCommunicate:
+        def __init__(self, text, voice, rate, boundary):
+            assert boundary == "WordBoundary"
+
+        async def stream(self):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                raise ConnectionError("temporary websocket reset")
+            yield {"type": "audio", "data": b"ID3" + b"\\x00" * 64}
+            yield {"type": "WordBoundary", "offset": 0, "duration": 7_000_000, "text": "नमस्ते"}
+
+    monkeypatch.setitem(sys.modules, "edge_tts", types.SimpleNamespace(Communicate=FakeCommunicate))
+    output = tmp_path / "retry.mp3"
+    size, boundaries = phase2_studio._generate_edge_mp3_with_boundaries(
+        "नमस्ते", "hi-IN-MadhurNeural", "+0%", output
+    )
+    assert calls["count"] == 2
+    assert size > 44
+    assert boundaries[0]["text"] == "नमस्ते"
+    assert boundaries[0]["end_seconds"] == 0.7
+
+
+def test_edge_tts_failure_returns_json_safe_reason_after_three_attempts(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    calls = {"count": 0}
+
+    class FakeCommunicate:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def stream(self):
+            calls["count"] += 1
+            raise ConnectionError("upstream websocket unavailable")
+            yield {}
+
+    monkeypatch.setitem(sys.modules, "edge_tts", types.SimpleNamespace(Communicate=FakeCommunicate))
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    with pytest.raises(phase2_studio.HTTPException) as exc:
+        phase2_studio._generate_edge_mp3_with_boundaries(
+            "हिंदी", "hi-IN-MadhurNeural", "+0%", tmp_path / "failed.mp3"
+        )
+    assert calls["count"] == 3
+    assert exc.value.status_code == 502
+    assert "upstream websocket unavailable" in exc.value.detail

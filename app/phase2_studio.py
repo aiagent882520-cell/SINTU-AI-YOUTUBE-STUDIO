@@ -1,0 +1,938 @@
+"""Phase 2: zero-cost Hindi voice, subtitles and automatic documentary visuals.
+
+Edge TTS is online and no-key. One-click auto production prefers Wikimedia Commons,
+falls back to offline procedural art, and permits paid image API use only behind
+separate explicit Owner/admin gates when zero-cost mode is disabled.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from . import phase1_studio
+from . import comfyui_client, image_generator
+
+router = APIRouter(prefix="/api/phase2", tags=["Phase 2 Visuals Voice Audio"])
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
+AUDIO_DIR = DATA_DIR / "generated_audio" / "phase2"
+IMAGE_DIR = DATA_DIR / "generated_images" / "phase2"
+MAX_AUDIO_BYTES = 25 * 1024 * 1024
+MAX_UPLOAD_IMAGE_BYTES = 15 * 1024 * 1024
+MAX_SCENES = 80
+VOICE_MAP = {
+    "pratham": "hi-IN-MadhurNeural",
+    "male": "hi-IN-MadhurNeural",
+    "priyamvada": "hi-IN-SwaraNeural",
+    "female": "hi-IN-SwaraNeural",
+}
+
+
+def _db_path() -> Path:
+    """Resolve the shared database path at request time, matching Phase 1 configuration."""
+    base = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "sintu_studio.db"
+
+
+def _connect():
+    """Open the shared studio database without requiring Phase 1 tables or projects."""
+    conn = sqlite3.connect(_db_path())
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def ensure_schema():
+    with _connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS phase2_assets (
+                id TEXT PRIMARY KEY,
+                owner_username TEXT NOT NULL,
+                project_id TEXT NOT NULL,
+                scene_number INTEGER NOT NULL,
+                asset_type TEXT NOT NULL,
+                path TEXT NOT NULL,
+                metadata_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_phase2_assets_owner_project ON phase2_assets(owner_username, project_id, created_at)")
+
+
+def _owner(request: Request) -> str:
+    return str((getattr(request.state, "user", None) or {}).get("username") or "local")[:120]
+
+
+def _project(project_id: str, request: Request) -> dict:
+    if not re.fullmatch(r"[a-f0-9]{32}", project_id):
+        raise HTTPException(status_code=400, detail="गलत Phase 1 project ID.")
+    try:
+        project = phase1_studio.get_project(project_id, request)
+    except HTTPException:
+        raise
+    if not project.get("output") or not isinstance(project["output"].get("scenes"), list):
+        raise HTTPException(status_code=409, detail="इस Phase 1 प्रोजेक्ट में scenes नहीं हैं। पहले Phase 1 में CREATE करें।")
+    # Backward compatibility: normalize legacy projects created before character-bible validation.
+    project["output"]["character_bible"] = phase1_studio.normalize_character_bible(
+        project["output"].get("character_bible")
+    )
+    return project
+
+
+class VoiceRequest(BaseModel):
+    voice: str = Field(default="pratham", min_length=3, max_length=20)
+    rate: str = Field(default="+0%", pattern=r"^[+-](?:[0-9]|[1-9][0-9]|100)%$")
+
+class AutoProduceRequest(BaseModel):
+    voice: str = Field(default="pratham", min_length=3, max_length=20)
+    rate: str = Field(default="+0%", pattern=r"^[+-](?:[0-9]|[1-9][0-9]|100)%$")
+    aspect: str = Field(default="portrait", pattern=r"^(portrait|landscape|square)$")
+
+
+def _audio_duration_seconds(path: Path, boundary_duration: float | None = None) -> tuple[float, str]:
+    """Use encoded MP3 duration, or Edge WordBoundary span; never planned scene time."""
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+            capture_output=True, text=True, timeout=12, check=False,
+        )
+        if result.returncode == 0:
+            duration = float(result.stdout.strip())
+            if 0 < duration <= 3600:
+                return round(duration, 3), "ffprobe_mp3_duration"
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    if boundary_duration is not None and 0 < boundary_duration <= 3600:
+        return round(boundary_duration, 3), "edge_tts_word_boundary_span"
+    raise HTTPException(
+        status_code=503,
+        detail="MP3 की वास्तविक duration नहीं पढ़ी जा सकी। FFprobe या Edge TTS WordBoundary timestamps उपलब्ध कराएँ; planned duration से गलत SRT नहीं बनाया गया।",
+    )
+
+
+def _build_audio_synced_srt(prepared: list[dict], max_words: int = 7) -> str:
+    """Build readable SRT cues from Edge WordBoundary offsets on the actual MP3 timeline."""
+    entries = []
+    timeline = 0.0
+    for item in prepared:
+        duration = float(item["duration_seconds"])
+        boundaries = item.get("word_boundaries") or []
+        if boundaries:
+            for offset in range(0, len(boundaries), max_words):
+                group = boundaries[offset:offset + max_words]
+                caption = " ".join(str(word.get("text", "")).strip() for word in group).strip()
+                if not caption:
+                    continue
+                local_start = min(max(0.0, float(group[0]["start_seconds"])), duration)
+                local_end = min(max(local_start + 0.08, float(group[-1]["end_seconds"])), duration)
+                entries.append(
+                    f"{len(entries) + 1}\n{_srt_timestamp(timeline + local_start)} --> "
+                    f"{_srt_timestamp(timeline + local_end)}\n{caption}"
+                )
+        else:
+            caption = str(item.get("text", "")).strip()
+            if caption:
+                entries.append(
+                    f"{len(entries) + 1}\n{_srt_timestamp(timeline)} --> "
+                    f"{_srt_timestamp(timeline + duration)}\n{caption}"
+                )
+        timeline += duration
+    if not entries:
+        raise ValueError("Edge TTS से कोई subtitle text या WordBoundary नहीं मिला।")
+    return "\n\n".join(entries) + "\n"
+
+
+def _auto_scene_visual_prompt(project: dict, index: int) -> str:
+    scene = project["output"]["scenes"][index - 1]
+    prompts = project["output"].get("storyboard_prompts", [])
+    number = scene.get("scene", index)
+    record = next((item for item in prompts if isinstance(item, dict)
+                   and str(item.get("scene")) == str(number)), {})
+    subject = str(scene.get("image_prompt") or scene.get("visual_prompt") or record.get("prompt") or scene.get("visual_description") or "").strip()
+    if not subject:
+        subject = str(scene.get("dialogue_or_narration") or scene.get("narration") or "").strip()
+    if not subject:
+        raise ValueError(f"Scene {index} का visual subject उपलब्ध नहीं है।")
+    return (subject + " Documentary visual, scene-specific composition, historically grounded "
+            "details where relevant, no text, no subtitles, no logo, no watermark.")[:3000]
+
+
+def _future_paid_auto_image(prompt: str, width: int, height: int) -> tuple[bytes, str] | None:
+    """Paid image API is opt-in only; disabling zero-cost mode alone never enables billing."""
+    if os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() != "false":
+        return None
+    if os.getenv("ENABLE_PAID_MEDIA_GENERATION", "false").strip().lower() != "true":
+        return None
+    if not os.getenv("OPENAI_API_KEY") or not os.getenv("MEDIA_GENERATION_TOKEN"):
+        return None
+    from .policy import paid_upgrades_allowed
+    if not paid_upgrades_allowed():
+        return None
+    try:
+        from openai import OpenAI
+        client = OpenAI(api_key=os.environ["OPENAI_API_KEY"], timeout=120.0, max_retries=1)
+        response = client.images.generate(
+            model=os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1"),
+            prompt=prompt, size="1024x1536" if height > width else "1536x1024",
+            quality="medium", output_format="png",
+        )
+        import base64
+        encoded = response.data[0].b64_json
+        if not encoded:
+            return None
+        return base64.b64decode(encoded, validate=True), os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1")
+    except Exception:
+        # An unavailable/failed optional paid provider is never allowed to leave a scene blank.
+        return None
+
+
+def _generate_auto_scene_image(project: dict, index: int, request: Request,
+                               aspect: str, audio_duration: float) -> dict:
+    prompt = _auto_scene_visual_prompt(project, index)
+    width, height = {
+        "portrait": (768, 1360), "landscape": (1360, 768), "square": (1024, 1024),
+    }[aspect]
+    raw = None
+    provenance = None
+    provider = None
+    source = None
+    notice = None
+
+    paid = _future_paid_auto_image(prompt, width, height)
+    if paid is not None:
+        raw, provider = paid
+        source = "openai_image_api"
+        notice = "Owner-authorized OpenAI image API output; review usage and billing."
+    else:
+        try:
+            raw, provenance = image_generator.fetch_documentary_image(prompt)
+            provider = "Wikimedia Commons (licensed real photograph)"
+            source = "wikimedia"
+            notice = "Wikimedia Commons की वास्तविक फोटो; AI-generated नहीं। License और attribution metadata देखें।"
+        except Exception:
+            # Wikimedia miss, offline state, timeout or provider error: deterministic local fallback.
+            raw = image_generator.generate_procedural_scene_bytes(prompt, width, height)
+            provider = "SINTU Procedural Art (offline)"
+            source = "procedural"
+            notice = "Offline procedural illustration; generative-AI image नहीं। Wikimedia अनुपलब्ध होने पर automatic fallback।"
+
+    image_id, image, path = image_generator._save_generated_image(raw)
+    metadata = {
+        "image_id": image_id, "provider": provider, "source": source,
+        "prompt": prompt, "scene": index, "aspect": aspect,
+        "width": image.width, "height": image.height, "format": "JPEG",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "auto_produced": True, "audio_duration_seconds": audio_duration,
+        "ai_generated_by_sintu": source == "openai_image_api",
+        "notice": notice,
+    }
+    if provenance is not None:
+        metadata["license_provenance"] = provenance
+    try:
+        image_generator._write_image_sidecar(path, metadata)
+        asset_id = _save_asset(_owner(request), project["id"], index, "image", path, metadata)
+    except Exception:
+        path.unlink(missing_ok=True)
+        path.with_suffix(".source.json").unlink(missing_ok=True)
+        raise
+    return {
+        "scene": index, "asset_id": asset_id,
+        "url": f"/api/phase2/assets/{asset_id}",
+        "download_url": f"/api/phase2/assets/{asset_id}?download=1",
+        "provider": provider, "source": source,
+        "width": image.width, "height": image.height,
+        "audio_duration_seconds": audio_duration,
+        "license_provenance": provenance,
+        "ai_generated_by_sintu": metadata["ai_generated_by_sintu"],
+        "notice": notice,
+    }
+
+
+def _srt_timestamp(seconds: float) -> str:
+    millis = max(0, int(round(seconds * 1000)))
+    hours, remainder = divmod(millis, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    secs, ms = divmod(remainder, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{ms:03d}"
+
+
+def build_scene_srt(scenes: list[dict]) -> str:
+    """Legacy scene-duration formatter; generated Phase 2 voice flows use Edge WordBoundary SRT."""
+    entries = []
+    cursor = 0.0
+    for index, scene in enumerate(scenes, 1):
+        text = str(scene.get("dialogue_or_narration") or scene.get("narration") or "").strip()
+        if not text:
+            continue
+        duration = scene.get("duration_seconds", 8)
+        try:
+            duration = max(2.0, min(600.0, float(duration)))
+        except (TypeError, ValueError):
+            duration = 8.0
+        entries.append(f"{len(entries) + 1}\n{_srt_timestamp(cursor)} --> {_srt_timestamp(cursor + duration)}\n{text}")
+        cursor += duration
+    if not entries:
+        raise ValueError("किसी भी scene में dialogue_or_narration नहीं मिला।")
+    return "\n\n".join(entries) + "\n"
+
+
+def _safe_store(path: Path, base: Path):
+    resolved = path.resolve()
+    if path.is_symlink() or not resolved.is_relative_to(base.resolve()) or not resolved.is_file():
+        raise HTTPException(status_code=404, detail="Media file नहीं मिली।")
+    return resolved
+
+
+def _save_asset(owner: str, project_id: str, scene_number: int, asset_type: str, path: Path, metadata: dict) -> str:
+    asset_id = uuid.uuid4().hex
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO phase2_assets(id,owner_username,project_id,scene_number,asset_type,path,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            (asset_id, owner, project_id, scene_number, asset_type, str(path), json.dumps(metadata, ensure_ascii=False), datetime.now(timezone.utc).isoformat()),
+        )
+    return asset_id
+
+
+def _scene_text(scene: dict) -> str:
+    text = str(scene.get("dialogue_or_narration") or scene.get("narration") or "").strip()
+    if not text or len(text) > 4000:
+        raise HTTPException(status_code=422, detail="हर scene का dialogue 1 से 4000 characters का होना चाहिए।")
+    return text
+
+
+def _generate_edge_mp3_with_boundaries(text: str, voice: str, rate: str, output: Path) -> tuple[int, list[dict]]:
+    """Stream Edge TTS MP3 and WordBoundary events together for accurate subtitle timing."""
+    try:
+        import edge_tts
+    except ImportError:
+        raise HTTPException(status_code=503, detail="edge-tts इंस्टॉल नहीं है। requirements.txt install करें।") from None
+
+    boundaries = []
+    last_error = None
+
+    async def run():
+        communicate = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary")
+        with output.open("wb") as stream:
+            async for chunk in communicate.stream():
+                if chunk.get("type") == "audio":
+                    data = chunk.get("data", b"")
+                    if data:
+                        stream.write(data)
+                elif chunk.get("type") == "WordBoundary":
+                    # Edge timestamps use 100-nanosecond ticks relative to this MP3.
+                    start = max(0.0, float(chunk.get("offset", 0)) / 10_000_000)
+                    span = max(0.0, float(chunk.get("duration", 0)) / 10_000_000)
+                    word = str(chunk.get("text", "")).strip()
+                    if word:
+                        boundaries.append({
+                            "text": word, "start_seconds": start,
+                            "end_seconds": start + max(span, 0.08),
+                        })
+
+    # Edge TTS can transiently close its websocket or stall on mobile networks.
+    # Retry each scene independently; each attempt has a hard wall-clock timeout.
+    for attempt in range(1, 4):
+        boundaries.clear()
+        output.unlink(missing_ok=True)
+        try:
+            asyncio.run(asyncio.wait_for(run(), timeout=75))
+            last_error = None
+            break
+        except Exception as exc:
+            last_error = exc
+            output.unlink(missing_ok=True)
+            if attempt < 3:
+                import time
+                time.sleep(1.0 * attempt)
+
+    if last_error is not None:
+        reason = str(last_error).strip().replace("\\n", " ")[:240] or type(last_error).__name__
+        raise HTTPException(
+            status_code=502,
+            detail=f"Edge TTS Scene audio असफल: {type(last_error).__name__}: {reason}. 3 प्रयास और 75 सेकंड timeout के बाद भी MP3 नहीं बनी; इंटरनेट/Microsoft TTS जाँचें।",
+        ) from None
+
+    try:
+        size = output.stat().st_size
+        with output.open("rb") as stream:
+            header = stream.read(4)
+    except OSError:
+        output.unlink(missing_ok=True)
+        raise HTTPException(status_code=502, detail="Edge TTS ने MP3 file नहीं बनाई। Storage की जगह और अनुमति जाँचें।") from None
+    if size < 44 or size > MAX_AUDIO_BYTES or not (header.startswith(b"ID3") or (len(header) >= 2 and header[0] == 0xFF and header[1] & 0xE0 == 0xE0)):
+        output.unlink(missing_ok=True)
+        raise HTTPException(status_code=502, detail="Edge TTS की MP3 file जाँच में असफल हुई। दोबारा प्रयास करें।")
+    return size, boundaries
+
+
+def _generate_edge_mp3(text: str, voice: str, rate: str, output: Path):
+    """Backward-compatible MP3 helper; timing-aware routes use WordBoundary."""
+    return _generate_edge_mp3_with_boundaries(text, voice, rate, output)[0]
+
+
+
+# Standalone media assets use a reserved project key; ownership is still enforced
+# on every read/write and the sentinel is never exposed as a Phase 1 project.
+STANDALONE_PROJECT_ID = "0" * 32
+
+
+class StandaloneVoiceRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    voice: str = Field(default="pratham", min_length=3, max_length=20)
+    rate: str = Field(default="+0%", pattern=r"^[+-](?:[0-9]|[1-9][0-9]|100)%$")
+    duration_seconds: float = Field(default=8.0, ge=2.0, le=600.0)
+
+
+class StandaloneImageRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=3000)
+    aspect: str = Field(default="portrait", pattern=r"^(portrait|landscape|square)$")
+
+
+def _standalone_image_asset(raw: bytes, request: Request, metadata: dict):
+    ensure_schema()
+    try:
+        image_id, image, path = image_generator._save_generated_image(raw)
+        metadata = {
+            **metadata, "image_id": image_id, "width": image.width,
+            "height": image.height, "format": "JPEG",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "ai_generated_by_sintu": False,
+        }
+        image_generator._write_image_sidecar(path, metadata)
+        asset_id = _save_asset(_owner(request), STANDALONE_PROJECT_ID, 0, "image", path, metadata)
+    except image_generator.ImageGenerationFailed as exc:
+        raise HTTPException(status_code=415, detail=f"Image मान्य नहीं है: {exc}") from None
+    except OSError:
+        raise HTTPException(status_code=503, detail="Image सुरक्षित नहीं हो सकी। Storage की जगह और अनुमति जाँचें।") from None
+    return {
+        "asset_id": asset_id, "url": f"/api/phase2/assets/{asset_id}",
+        "download_url": f"/api/phase2/assets/{asset_id}?download=1",
+        "provider": metadata.get("provider"), "width": image.width, "height": image.height,
+        "ai_generated_by_sintu": metadata.get("ai_generated_by_sintu", False),
+        "notice": metadata.get("notice", "Image सुरक्षित हो गई।"),
+    }
+
+
+@router.post("/standalone/voice")
+def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
+    """Create standalone Hindi voice MP3 and WordBoundary-synchronized SRT."""
+    ensure_schema()
+    key = payload.voice.strip().casefold()
+    if key not in VOICE_MAP:
+        raise HTTPException(status_code=400, detail="केवल Pratham (पुरुष) या Priyamvada (महिला) चुनें।")
+    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
+    try:
+        size, boundaries = _generate_edge_mp3_with_boundaries(
+            payload.text.strip(), VOICE_MAP[key], payload.rate, audio_path
+        )
+        boundary_duration = max((word["end_seconds"] for word in boundaries), default=None)
+        duration, duration_method = _audio_duration_seconds(audio_path, boundary_duration)
+        prepared = [{
+            "scene": 1, "text": payload.text.strip(), "duration_seconds": duration,
+            "duration_method": duration_method, "word_boundaries": boundaries,
+        }]
+        srt_text = _build_audio_synced_srt(prepared)
+    except HTTPException:
+        audio_path.unlink(missing_ok=True)
+        raise
+    except (OSError, ValueError):
+        audio_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=502, detail="Hindi Voice/SRT तैयार नहीं हो पाया। Text और storage जाँचें।") from None
+    voice_alias = "Pratham" if key in {"pratham", "male"} else "Priyamvada"
+    audio_metadata = {
+        "voice_alias": voice_alias, "voice_id": VOICE_MAP[key],
+        "provider": "Microsoft Edge TTS online", "model": "Neural Hindi",
+        "size_bytes": size, "rate": payload.rate, "standalone": True,
+        "duration_seconds": duration, "duration_method": duration_method,
+        "word_boundary_count": len(boundaries),
+    }
+    audio_id = _save_asset(_owner(request), STANDALONE_PROJECT_ID, 1, "audio", audio_path, audio_metadata)
+    srt_path = AUDIO_DIR / f"{uuid.uuid4().hex}.srt"
+    srt_path.write_text(srt_text, encoding="utf-8")
+    subtitle_id = _save_asset(_owner(request), STANDALONE_PROJECT_ID, 0, "subtitle", srt_path, {
+        "format": "SRT", "timing": "Edge TTS WordBoundary timestamps with actual MP3 duration",
+        "provider": "SINTU local subtitle formatter", "standalone": True,
+    })
+    return {
+        "voice": key, "voice_alias": voice_alias, "voice_id": VOICE_MAP[key],
+        "provider": "Microsoft Edge TTS online",
+        "audio": [{"scene": 1, "asset_id": audio_id,
+            "url": f"/api/phase2/assets/{audio_id}",
+            "download_url": f"/api/phase2/assets/{audio_id}?download=1", **audio_metadata}],
+        "subtitle": {"asset_id": subtitle_id, "url": f"/api/phase2/assets/{subtitle_id}",
+            "download_url": f"/api/phase2/assets/{subtitle_id}?download=1",
+            "timing": "WordBoundary-synchronized captions; actual MP3 duration"},
+        "notice": "Edge TTS ऑनलाइन है। SRT वास्तविक MP3 duration और WordBoundary timestamps से synchronized है।",
+    }
+
+
+
+@router.post("/standalone/images/upload")
+async def upload_standalone_image(request: Request):
+    """Save a user-provided image without requiring a Phase 1 scene."""
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise HTTPException(status_code=415, detail="केवल JPG, PNG या WEBP image upload करें।")
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_UPLOAD_IMAGE_BYTES:
+                raise HTTPException(status_code=413, detail="Image 15 MB से छोटी होनी चाहिए।")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Upload size header गलत है।") from None
+    chunks, total = [], 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > MAX_UPLOAD_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Image 15 MB से छोटी होनी चाहिए।")
+        chunks.append(chunk)
+    raw = b"".join(chunks)
+    if not raw:
+        raise HTTPException(status_code=400, detail="Upload खाली है।")
+    return _standalone_image_asset(raw, request, {
+        "provider": "User-uploaded image", "source": "manual_upload",
+        "standalone": True, "notice": "आपकी image सुरक्षित हुई; इसे SINTU ने AI-generate नहीं किया।",
+    })
+
+
+@router.post("/standalone/images/{provider}")
+def generate_standalone_image(provider: str, payload: StandaloneImageRequest, request: Request):
+    """Generate a Wikimedia documentary photo or offline procedural illustration."""
+    if provider not in {"wikimedia", "procedural"}:
+        raise HTTPException(status_code=400, detail="Image विकल्प Manual Upload, Wikimedia या Procedural में से चुनें।")
+    prompt = payload.prompt.strip()
+    width, height = {
+        "portrait": (768, 1360), "landscape": (1360, 768), "square": (1024, 1024),
+    }[payload.aspect]
+    provenance = None
+    try:
+        if provider == "wikimedia":
+            raw, provenance = image_generator.fetch_documentary_image(prompt)
+            provider_label = "Wikimedia Commons (licensed real photograph)"
+            notice = "यह Wikimedia Commons की वास्तविक फोटो है, AI-generated image नहीं। License और attribution देखें।"
+        else:
+            raw = image_generator.generate_procedural_scene_bytes(prompt, width, height)
+            provider_label = "SINTU Procedural Art (offline)"
+            notice = "यह offline procedural illustration है, generative-AI image नहीं।"
+    except image_generator.CommonsImageUnavailable as exc:
+        raise HTTPException(status_code=503, detail=f"Wikimedia से image नहीं मिली: {exc}") from None
+    except (ValueError, OSError, image_generator.ImageGenerationFailed) as exc:
+        raise HTTPException(status_code=502, detail=f"Image नहीं बन पाई: {exc}") from None
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Image provider में समस्या ({type(exc).__name__})। दोबारा प्रयास करें।") from None
+    metadata = {
+        "provider": provider_label, "source": provider,
+        "prompt": prompt, "aspect": payload.aspect, "standalone": True,
+        "notice": notice,
+    }
+    if provenance is not None:
+        metadata["license_provenance"] = provenance
+    return _standalone_image_asset(raw, request, metadata)
+
+
+
+@router.get("/projects")
+def projects(request: Request):
+    return phase1_studio.list_projects(request)
+
+
+@router.get("/projects/{project_id}")
+def load_project(project_id: str, request: Request):
+    project = _project(project_id, request)
+    return {
+        "id": project["id"], "topic": project["topic"], "language": project["language"],
+        "scenes": project["output"]["scenes"],
+        "character_bible": project["output"].get("character_bible", []),
+        "storyboard_prompts": project["output"].get("storyboard_prompts", []),
+        "voice": {"pratham": "hi-IN-MadhurNeural", "priyamvada": "hi-IN-SwaraNeural"},
+    }
+
+
+@router.post("/projects/{project_id}/voice")
+def create_project_voice(project_id: str, payload: VoiceRequest, request: Request):
+    ensure_schema()
+    project = _project(project_id, request)
+    key = payload.voice.strip().casefold()
+    if key not in VOICE_MAP:
+        raise HTTPException(status_code=400, detail="Voice Pratham (male) या Priyamvada (female) चुनें।")
+    voice_id = VOICE_MAP[key]
+    scenes = project["output"]["scenes"]
+    if not scenes or len(scenes) > MAX_SCENES:
+        raise HTTPException(status_code=400, detail=f"Scenes की संख्या 1 से {MAX_SCENES} होनी चाहिए।")
+    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    generated = []
+    try:
+        for index, scene in enumerate(scenes, 1):
+            text = _scene_text(scene)
+            audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
+            size, boundaries = _generate_edge_mp3_with_boundaries(text, voice_id, payload.rate, audio_path)
+            boundary_duration = max((word["end_seconds"] for word in boundaries), default=None)
+            duration, duration_method = _audio_duration_seconds(audio_path, boundary_duration)
+            generated.append({
+                "scene": index, "path": audio_path, "text": text,
+                "duration_seconds": duration, "duration_method": duration_method,
+                "word_boundaries": boundaries, "size_bytes": size,
+            })
+    except Exception as exc:
+        for item in generated:
+            item["path"].unlink(missing_ok=True)
+        if "audio_path" in locals():
+            audio_path.unlink(missing_ok=True)
+        if isinstance(exc, HTTPException):
+            raise HTTPException(status_code=exc.status_code, detail=f"Scene {locals().get('index', '?')} audio: {exc.detail}") from None
+        reason = str(exc).strip().replace("\\n", " ")[:240] or type(exc).__name__
+        raise HTTPException(status_code=502, detail=f"Scene {locals().get('index', '?')} audio generation failed ({type(exc).__name__}): {reason}") from None
+
+    owner = _owner(request)
+    audio_assets = []
+    for item in generated:
+        metadata = {
+            "voice_alias": "Pratham" if key in {"pratham", "male"} else "Priyamvada",
+            "voice_id": voice_id, "provider": "Microsoft Edge TTS online",
+            "model": "Neural Hindi", "scene": item["scene"],
+            "size_bytes": item["size_bytes"], "rate": payload.rate,
+            "duration_seconds": item["duration_seconds"],
+            "duration_method": item["duration_method"],
+            "word_boundary_count": len(item["word_boundaries"]),
+        }
+        asset_id = _save_asset(owner, project_id, item["scene"], "audio", item["path"], metadata)
+        audio_assets.append({
+            "scene": item["scene"], "asset_id": asset_id,
+            "url": f"/api/phase2/assets/{asset_id}",
+            "download_url": f"/api/phase2/assets/{asset_id}?download=1", **metadata,
+        })
+
+    srt_path = AUDIO_DIR / f"{uuid.uuid4().hex}.srt"
+    srt_path.write_text(_build_audio_synced_srt(generated), encoding="utf-8")
+    srt_id = _save_asset(owner, project_id, 0, "subtitle", srt_path, {
+        "format": "SRT", "timing": "Edge TTS WordBoundary offsets grouped into readable cues; MP3 duration is the scene timeline",
+        "provider": "SINTU local subtitle formatter",
+    })
+    return {"project_id": project_id, "voice": key, "voice_id": voice_id,
+        "provider": "Microsoft Edge TTS online", "audio": audio_assets,
+        "subtitle": {"asset_id": srt_id, "url": f"/api/phase2/assets/{srt_id}",
+            "download_url": f"/api/phase2/assets/{srt_id}?download=1",
+            "timing": "WordBoundary-synchronized cues; scene offsets follow actual MP3 duration."},
+        "notice": "Hindi MP3 और SRT तैयार हैं। SRT Edge TTS WordBoundary timestamps और वास्तविक MP3 duration से synchronized है।"}
+
+
+@router.post("/projects/{project_id}/auto-produce")
+def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: Request):
+    """Generate every scene's Hindi narration/SRT first, then auto-attach a fallback-safe image."""
+    ensure_schema()
+    project = _project(project_id, request)
+    key = payload.voice.strip().casefold()
+    if key not in VOICE_MAP:
+        raise HTTPException(status_code=400, detail="केवल Pratham (पुरुष) या Priyamvada (महिला) चुनें।")
+    scenes = project["output"]["scenes"]
+    if not scenes or len(scenes) > MAX_SCENES:
+        raise HTTPException(status_code=400, detail=f"Scenes की संख्या 1 से {MAX_SCENES} होनी चाहिए।")
+
+    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    prepared = []
+    try:
+        # Phase A: complete all narration files before starting any image request.
+        for index, scene in enumerate(scenes, 1):
+            text = _scene_text(scene)
+            audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
+            size, boundaries = _generate_edge_mp3_with_boundaries(text, VOICE_MAP[key], payload.rate, audio_path)
+            boundary_duration = max((word["end_seconds"] for word in boundaries), default=None)
+            duration, duration_method = _audio_duration_seconds(audio_path, boundary_duration)
+            prepared.append({
+                "scene": index, "path": audio_path, "text": text,
+                "duration_seconds": duration, "duration_method": duration_method,
+                "word_boundaries": boundaries, "size_bytes": size,
+            })
+    except Exception as exc:
+        for item in prepared:
+            item["path"].unlink(missing_ok=True)
+        if "audio_path" in locals():
+            audio_path.unlink(missing_ok=True)
+        if isinstance(exc, HTTPException):
+            raise HTTPException(status_code=exc.status_code, detail=f"Scene {locals().get('index', '?')} audio: {exc.detail}") from None
+        reason = str(exc).strip().replace("\\n", " ")[:240] or type(exc).__name__
+        raise HTTPException(status_code=502, detail=f"Scene {locals().get('index', '?')} audio generation failed ({type(exc).__name__}): {reason}") from None
+
+    owner = _owner(request)
+    audio_assets = []
+    for item in prepared:
+        metadata = {
+            "voice_alias": "Pratham" if key in {"pratham", "male"} else "Priyamvada",
+            "voice_id": VOICE_MAP[key], "provider": "Microsoft Edge TTS online",
+            "model": "Neural Hindi", "scene": item["scene"],
+            "size_bytes": item["size_bytes"], "rate": payload.rate,
+            "duration_seconds": item["duration_seconds"],
+            "duration_method": item["duration_method"],
+            "word_boundary_count": len(item["word_boundaries"]),
+        }
+        asset_id = _save_asset(owner, project_id, item["scene"], "audio", item["path"], metadata)
+        audio_assets.append({
+            "scene": item["scene"], "asset_id": asset_id,
+            "url": f"/api/phase2/assets/{asset_id}",
+            "download_url": f"/api/phase2/assets/{asset_id}?download=1", **metadata,
+        })
+
+    srt_path = AUDIO_DIR / f"{uuid.uuid4().hex}.srt"
+    srt_path.write_text(_build_audio_synced_srt(prepared), encoding="utf-8")
+    subtitle_id = _save_asset(owner, project_id, 0, "subtitle", srt_path, {
+        "format": "SRT", "timing": "Edge TTS WordBoundary offsets grouped into readable cues; MP3 duration is the scene timeline",
+        "provider": "SINTU local subtitle formatter",
+    })
+
+    # Phase B: each scene gets a Wikimedia attempt and an offline procedural fallback.
+    images = []
+    try:
+        for item in prepared:
+            images.append(_generate_auto_scene_image(
+                project, item["scene"], request, payload.aspect, item["duration_seconds"]
+            ))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Auto image generation Scene {len(images) + 1} पर असफल हुई ({type(exc).__name__})। पहले बने audio/SRT सुरक्षित हैं; कोई scene सफल output में छिपाया नहीं गया।",
+        ) from None
+
+    return {
+        "project_id": project_id, "mode": "zero_cost_auto",
+        "voice": key, "voice_id": VOICE_MAP[key],
+        "provider": "Microsoft Edge TTS online",
+        "audio": audio_assets,
+        "subtitle": {
+            "asset_id": subtitle_id, "url": f"/api/phase2/assets/{subtitle_id}",
+            "download_url": f"/api/phase2/assets/{subtitle_id}?download=1",
+            "timing": "WordBoundary-synchronized cues; scene offsets follow actual MP3 duration.",
+        },
+        "images": images,
+        "notice": "पहले सभी Hindi MP3 और WordBoundary-synchronized SRT बने, फिर हर loaded scene की image अपने आप attach हुई। Edge TTS/Wikimedia के लिए internet जरूरी है; Wikimedia न मिलने पर offline Procedural Art लगा।",
+    }
+
+
+def _scene_prompt_package(project: dict, index: int) -> dict:
+    scenes = project["output"]["scenes"]
+    if index < 1 or index > len(scenes):
+        raise HTTPException(status_code=404, detail="Scene नहीं मिला।")
+    scene = scenes[index - 1]
+    prompts = project["output"].get("storyboard_prompts", [])
+    scene_number = scene.get("scene", index)
+    prompt_record = next((p for p in prompts if isinstance(p, dict) and str(p.get("scene")) == str(scene_number)), {})
+    base_prompt = str(scene.get("image_prompt") or scene.get("visual_prompt") or prompt_record.get("prompt") or scene.get("visual_description") or "").strip()
+    if not base_prompt:
+        raise HTTPException(status_code=409, detail="इस scene का visual prompt उपलब्ध नहीं है।")
+    characters = project["output"].get("character_bible", [])
+    character_lock = " ".join(
+        str(c.get("image_appearance_en") or c.get("appearance", "")) + " "
+        + str(c.get("visual_continuity_en") or c.get("continuity_rules", ""))
+        for c in characters if isinstance(c, dict)
+    ).strip()
+    style_lock = (
+        "Consistent cinematic documentary visual language, realistic lighting, "
+        "coherent color grade, same character identity, face, age, hairstyle and costume "
+        "across every scene. "
+    )
+    full_prompt = (
+        style_lock + "Character continuity: " + character_lock +
+        " Scene: " + base_prompt +
+        " No text, letters, subtitles, logos or watermarks."
+    ).strip()
+    return {"scene": index, "scene_number": scene_number, "prompt": full_prompt[:3000],
+            "character_consistency": bool(character_lock), "style_consistency": True}
+
+
+@router.get("/projects/{project_id}/scenes/{scene_index}/prompt")
+def get_scene_image_prompt(project_id: str, scene_index: int, request: Request):
+    project = _project(project_id, request)
+    return _scene_prompt_package(project, scene_index)
+
+
+@router.post("/projects/{project_id}/scenes/{scene_index}/upload-image")
+async def upload_scene_image(project_id: str, scene_index: int, request: Request):
+    """Import an image created in ChatGPT/Gemini mobile apps; never calls an image API."""
+    ensure_schema()
+    project = _project(project_id, request)
+    if scene_index < 1 or scene_index > len(project["output"]["scenes"]):
+        raise HTTPException(status_code=404, detail="Scene नहीं मिला।")
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {"image/jpeg", "image/png", "image/webp"}:
+        raise HTTPException(status_code=415, detail="केवल JPG, PNG या WEBP image upload करें।")
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_UPLOAD_IMAGE_BYTES:
+                raise HTTPException(status_code=413, detail="Image 15 MB से छोटी होनी चाहिए।")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length.") from None
+    chunks = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > MAX_UPLOAD_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Image 15 MB से छोटी होनी चाहिए।")
+        chunks.append(chunk)
+    raw = b"".join(chunks)
+    if not raw:
+        raise HTTPException(status_code=400, detail="Upload खाली है।")
+    try:
+        image_id, image, path = image_generator._save_generated_image(raw)
+    except image_generator.ImageGenerationFailed as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from None
+    metadata = {
+        "image_id": image_id, "provider": "User-uploaded image from ChatGPT/Gemini or device",
+        "source": "manual_app_bridge_upload", "scene": scene_index,
+        "width": image.width, "height": image.height, "format": "JPEG",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "ai_generated_by_sintu": False,
+    }
+    try:
+        image_generator._write_image_sidecar(path, metadata)
+        asset_id = _save_asset(_owner(request), project_id, scene_index, "image", path, metadata)
+    except Exception:
+        path.unlink(missing_ok=True)
+        path.with_suffix(".source.json").unlink(missing_ok=True)
+        raise
+    return {"scene": scene_index, "asset_id": asset_id,
+            "url": f"/api/phase2/assets/{asset_id}",
+            "download_url": f"/api/phase2/assets/{asset_id}?download=1",
+            "provider": metadata["provider"], "ai_generated_by_sintu": False,
+            "width": image.width, "height": image.height}
+
+
+@router.get("/projects/{project_id}/assets")
+def list_project_image_assets(project_id: str, request: Request):
+    """Return saved scene images so previews survive reloads."""
+    _project(project_id, request)
+    ensure_schema()
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT id,scene_number,path,metadata_json,created_at FROM phase2_assets "
+            "WHERE owner_username=? AND project_id=? AND asset_type='image' ORDER BY scene_number,created_at",
+            (_owner(request), project_id),
+        ).fetchall()
+    assets = []
+    for row in rows:
+        _safe_store(Path(row["path"]), image_generator.IMAGE_DIR)
+        try:
+            metadata = json.loads(row["metadata_json"] or "{}")
+        except (TypeError, ValueError):
+            metadata = {}
+        assets.append({
+            "scene": row["scene_number"], "asset_id": row["id"],
+            "url": f"/api/phase2/assets/{row['id']}",
+            "download_url": f"/api/phase2/assets/{row['id']}?download=1",
+            "provider": metadata.get("provider", "Saved scene image"),
+            "width": metadata.get("width"), "height": metadata.get("height"),
+            "created_at": row["created_at"],
+        })
+    return {"project_id": project_id, "images": assets}
+
+
+@router.get("/image-providers")
+def image_provider_status():
+    """Report only providers verified as zero-cost; never make a billable probe call."""
+    local = comfyui_client.image_workflow_status()
+    return {
+        "zero_cost_mode": os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true",
+        "default_provider": "wikimedia_then_procedural",
+        "automatic_provider": "wikimedia_then_procedural",
+        "providers": [
+            {"id": "comfyui_local", "label": "ComfyUI Local AI (Optional)", "status": "available" if local.get("available") else "not_ready",
+             "zero_cost": True, "automatic": False, "optional": True, "reason": local.get("reason") or "Local model and workflow required."},
+            {"id": "gemini_image_api", "label": "Gemini API Image", "status": "locked",
+             "zero_cost": False, "automatic": False, "reason": "Official API pricing currently lists no free tier for image-generation models."},
+            {"id": "huggingface_inference", "label": "Hugging Face Inference", "status": "locked",
+             "zero_cost": False, "automatic": False, "reason": "Free users currently have no included Inference Providers credits; pay-as-you-go can bill."},
+            {"id": "pollinations", "label": "Pollinations API", "status": "locked",
+             "zero_cost": False, "automatic": False, "reason": "Current API flow requires a secret key; free quota and zero-billing entitlement are not verified."},
+            {"id": "chatgpt_app_upload", "label": "ChatGPT/Gemini App Upload", "status": "manual",
+             "zero_cost": True, "automatic": False, "default": True, "reason": "Generate in the mobile app yourself, then upload the resulting image to the selected scene."},
+            {"id": "openai_paid_image", "label": "OpenAI Paid Image API", "status": "locked",
+             "zero_cost": False, "automatic": False, "reason": "Blocked while SINTU_ZERO_COST_MODE=true; no automatic paid fallback."}
+        ],
+        "notice": "One-Click Auto uses Wikimedia Commons first and offline procedural art as fallback. Manual app upload remains optional; ComfyUI is optional. Hugging Face Inference Providers are not called in zero-cost mode. Paid image API requires zero-cost mode off plus separate explicit Owner/admin gates."
+    }
+
+
+@router.post("/projects/{project_id}/images")
+def create_project_images(project_id: str, request: Request):
+    ensure_schema()
+    project = _project(project_id, request)
+    status = comfyui_client.image_workflow_status()
+    if not status.get("available"):
+        raise HTTPException(status_code=503, detail="Local ComfyUI AI अभी तैयार नहीं है। कोई external/paid API या procedural image इस्तेमाल नहीं हुई। ComfyUI server और SDXL/SD1.5 workflow/model तैयार करें।")
+    scenes = project["output"]["scenes"]
+    prompts = project["output"].get("storyboard_prompts", [])
+    characters = project["output"].get("character_bible", [])
+    character_lock = " ".join(str(c.get("appearance", "")) + " " + str(c.get("continuity_rules", "")) for c in characters if isinstance(c, dict))
+    style_lock = "Consistent cinematic documentary visual language, realistic lighting, coherent color grade, same character identity and costume across all scenes. "
+    IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    results = []
+    for index, scene in enumerate(scenes, 1):
+        prompt_package = _scene_prompt_package(project, index)
+        full_prompt = prompt_package["prompt"]
+        prompt_record = next((p for p in prompts if isinstance(p, dict) and str(p.get("scene")) == str(scene.get("scene", index))), {})
+        if not full_prompt:
+            continue
+        width, height = (768, 1360) if str(prompt_record.get("aspect_ratio", "9:16")) in {"9:16", "portrait"} else (1360, 768)
+        try:
+            raw = comfyui_client.generate_image_bytes(full_prompt, width, height)
+            image_id, image, path = image_generator._save_generated_image(raw)
+            metadata = {"image_id": image_id, "provider": "ComfyUI local generative AI",
+                "scene": index, "prompt": full_prompt, "width": image.width, "height": image.height,
+                "format": "JPEG", "created_at": datetime.now(timezone.utc).isoformat(),
+                "consistency": "Shared character appearance and style prompt appended to each scene."}
+            image_generator._write_image_sidecar(path, metadata)
+            asset_id = _save_asset(_owner(request), project_id, index, "image", path, metadata)
+            results.append({"scene": index, "asset_id": asset_id,
+                "url": f"/api/phase2/assets/{asset_id}", "download_url": f"/api/phase2/assets/{asset_id}?download=1",
+                "provider": metadata["provider"], "width": image.width, "height": image.height})
+        except comfyui_client.ComfyUIUnavailable as exc:
+            raise HTTPException(status_code=503, detail="ComfyUI generation failed: " + str(exc)) from None
+        except image_generator.ImageGenerationFailed as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from None
+    return {"project_id": project_id, "provider": "ComfyUI local generative AI", "images": results,
+        "notice": "ये वास्तविक local AI images हैं। Character consistency prompt-based है, biometric/LoRA identity guarantee नहीं।"}
+
+
+@router.get("/assets/{asset_id}")
+def get_asset(asset_id: str, request: Request, download: int = 0):
+    if not re.fullmatch(r"[a-f0-9]{32}", asset_id):
+        raise HTTPException(status_code=400, detail="Invalid media asset ID.")
+    ensure_schema()
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM phase2_assets WHERE id=? AND owner_username=?", (asset_id, _owner(request))).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Media asset not found.")
+    kind = row["asset_type"]
+    base = AUDIO_DIR if kind in {"audio", "subtitle"} else image_generator.IMAGE_DIR
+    path = _safe_store(Path(row["path"]), base)
+    mime = "audio/mpeg" if kind == "audio" else "application/x-subrip; charset=utf-8" if kind == "subtitle" else "image/jpeg"
+    suffix = path.suffix.lower()
+    filename = f"sintu-{kind}-scene-{row['scene_number']}{suffix}"
+    return FileResponse(path, media_type=mime, filename=filename if download else None)
+
+
+@router.get("/capabilities")
+def capabilities():
+    try:
+        import edge_tts  # noqa: F401
+        edge_ready = True
+    except ImportError:
+        edge_ready = False
+    image = comfyui_client.image_workflow_status()
+    return {"edge_tts_installed": edge_ready, "edge_tts_online": True,
+        "voices": {"pratham": "hi-IN-MadhurNeural", "priyamvada": "hi-IN-SwaraNeural"},
+        "local_ai_image_available": bool(image.get("available")),
+        "image_engine": "ComfyUI local AI" if image.get("available") else None,
+        "paid_api_fallback": False, "image_notice": image.get("reason") or "Images require a ready local ComfyUI workflow."}

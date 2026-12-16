@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="/static/phase1.css">
 </head>
 <body>
-<header><a href="/">← Main Studio</a><div><strong>SINTU AI YOUTUBE STUDIO</strong><span>Phase 1 · Script & Scene Studio</span></div><span id="apiState" role="status">API जाँच रहे हैं…</span></header>
+<header><nav><a href="/">← Main Studio</a> · <a href="/phase2">Phase 2 →</a></nav><div><strong>SINTU AI YOUTUBE STUDIO</strong><span>Phase 1 · Script & Scene Studio</span></div><span id="apiState" role="status">API जाँच रहे हैं…</span></header>
 <main>
 <section class="intro"><p class="eyebrow">HINDI-FIRST CREATOR WORKSPACE</p><h1>अपने विचार को पूरी कहानी और दृश्य योजना में बदलें।</h1><p>PLAN · CREATE · REFINE — AI text package, SQLite save और JSON/Markdown export.</p></section>
 <section class="panel">
@@ -28,7 +28,7 @@
 </form>
 </section>
 <section class="panel"><div class="section-head"><h2>मेरे सेव किए प्रोजेक्ट</h2><button id="refreshProjects" class="secondary" type="button">Refresh</button></div><div id="projects" class="project-list">लोड हो रहा है…</div></section>
-<section class="panel" id="outputPanel" hidden><div class="section-head"><div><h2 id="outputTitle">Generated Package</h2><p id="provenance" class="hint"></p></div><div class="actions"><button id="downloadJson" class="secondary" type="button">JSON Export</button><button id="downloadMd" class="secondary" type="button">Markdown Export</button></div></div><p class="notice">यह Phase 1 का text-only output है। इससे image, voice, audio या video generate नहीं हुआ है; live research भी नहीं किया गया है।</p><div id="output"></div></section>
+<section class="panel" id="outputPanel" hidden><div class="section-head"><div><h2 id="outputTitle">Generated Package</h2><p id="provenance" class="hint"></p></div><div class="actions"><button id="downloadJson" class="secondary" type="button">JSON Export</button><button id="downloadMd" class="secondary" type="button">Markdown Export</button></div></div><p class="notice">यह Phase 1 का text-only output है। इससे image, voice, audio या video generate नहीं हुआ है; live research भी नहीं किया गया है।</p><div id="output"></div><p><a id="phase2Link" class="phase2-link" href="/phase2">इस प्रोजेक्ट को Phase 2 में खोलें →</a></p></section>
 </main>
 <script src="/static/phase1.js" defer></script>
 </body></html>

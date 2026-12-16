@@ -11,7 +11,7 @@ def valid_output():
     return {
         "research_outline": [{"question": "कौन से तथ्य सत्यापित करने हैं?", "notes": "प्राथमिक स्रोत देखें", "verification_needed": True}],
         "script": "यह हिंदी में एक नमूना narration है।",
-        "scenes": [{"scene": 1, "duration_seconds": 8, "purpose": "परिचय", "visual_description": "दृश्य विवरण", "dialogue_or_narration": "नमस्ते", "transition": "cut", "story_beat": "hook"}],
+        "scenes": [{"scene": 1, "duration_seconds": 8, "purpose": "परिचय", "visual_description": "दृश्य विवरण", "image_prompt": "Detailed English documentary image prompt for the scene.", "visual_prompt": "English-only visual composition and lighting prompt.", "dialogue_or_narration": "नमस्ते", "transition": "cut", "story_beat": "hook"}],
         "character_bible": [{"name": "कथावाचक", "role": "narrator", "appearance": "लागू नहीं", "personality": "स्पष्ट", "continuity_rules": "एक जैसा स्वर"}],
         "storyboard_prompts": [{"scene": 1, "prompt": "cinematic scene prompt", "negative_prompt": "text", "aspect_ratio": "16:9"}],
         "camera_direction": [{"scene": 1, "shot": "wide", "movement": "slow dolly", "lens_or_framing": "wide", "reason": "establish location"}],
@@ -41,6 +41,27 @@ def test_parse_output_accepts_complete_structured_package():
 def test_parse_output_rejects_invalid_or_incomplete_payload(raw):
     with pytest.raises(Exception):
         phase1_studio._parse_output(raw)
+
+
+@pytest.mark.parametrize("character_bible", [None, [], {}, {"Host": {"role": "host", "appearance": "Neutral presenter"}}, {"name": "Guide", "role": "narrator"}])
+def test_parse_output_normalizes_empty_or_dict_character_bible(character_bible):
+    output = valid_output()
+    output["character_bible"] = character_bible
+    parsed = phase1_studio._parse_output(json.dumps(output, ensure_ascii=False))
+    assert isinstance(parsed["character_bible"], list)
+    assert parsed["character_bible"]
+    assert all(isinstance(item, dict) for item in parsed["character_bible"])
+    assert parsed["character_bible"][0]["name"]
+
+
+def test_documentary_prompt_requires_non_empty_character_list():
+    payload = phase1_studio.GenerateInput(
+        topic="जलवायु परिवर्तन", video_format="documentary",
+        language="hindi", tone="educational", mode="CREATE", provider="local"
+    )
+    prompt = phase1_studio._prompt(payload)
+    assert "non-empty JSON list/array" in prompt
+    assert "Narrator or Host" in prompt
 
 
 def test_parse_output_rejects_empty_scene_sections():
@@ -123,3 +144,17 @@ def test_projects_are_isolated_by_request_user(monkeypatch, tmp_path):
         "tone": "engaging", "mode": "CREATE", "provider": "local"
     }).json()
     assert client.get("/api/phase1/projects/" + created["id"], headers={"x-test-user": "bob"}).status_code == 404
+
+
+def test_hindi_script_requires_english_visual_prompts_and_historical_fact_guard():
+    payload = phase1_studio.GenerateInput(
+        topic="कुतुब मीनार और दिल्ली का इतिहास", video_format="documentary",
+        language="hindi", tone="serious", mode="CREATE", provider="local"
+    )
+    prompt = phase1_studio._prompt(payload)
+    assert "story, script" in prompt
+    assert "image_prompt and visual_prompt MUST be detailed, clear" in prompt
+    assert "ENGLISH ONLY" in prompt
+    assert "historical proper nouns" in prompt
+    assert "FACT GUARD" in prompt
+    assert "Never rename, corrupt spelling" in prompt

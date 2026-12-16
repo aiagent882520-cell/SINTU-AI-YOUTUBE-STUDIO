@@ -39,6 +39,8 @@ def test_feature_route_registry_maps_known_paths_and_fails_closed():
     assert access_control.feature_for_path("/api/offline-media") == "media_library"
     assert access_control.feature_for_path("/api/earnings/records") == "earnings"
     assert access_control.feature_for_path("/phase1") == "ai_assistant"
+    assert access_control.feature_for_path("/phase2") == "video_editor"
+    assert access_control.feature_for_path("/api/phase2/image-providers") == "video_editor"
     assert access_control.feature_for_path("/api/phase1/generate") == "ai_assistant"
     assert access_control.feature_for_path("/api/not-yet-classified") is None
     assert access_control.feature_for_path("/api/admin/users") is None

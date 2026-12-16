@@ -2,7 +2,7 @@
 # Termux process watchdog. Restarts only SINTU processes whose command lines match.
 set -Eeuo pipefail
 DEFAULT_APP_DIR="$HOME/SINTU-AI-YOUTUBE-STUDIO"
-if [ -d "$HOME/SINTU-AI-YOUTUBE-STUDIO-CLEAN/.git" ]; then
+if [ ! -d "$DEFAULT_APP_DIR/.git" ] && [ -d "$HOME/SINTU-AI-YOUTUBE-STUDIO-CLEAN/.git" ]; then
   DEFAULT_APP_DIR="$HOME/SINTU-AI-YOUTUBE-STUDIO-CLEAN"
 fi
 APP_DIR="${SINTU_APP_DIR:-$DEFAULT_APP_DIR}"
