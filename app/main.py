@@ -51,6 +51,7 @@ from .provider_registry import list_providers, provider_summary
 from .production_factory_orchestrator import build_pipeline_plan
 from . import principal_ai_council, principal_knowledge_graph
 from . import access_control
+from .phase1_studio import router as phase1_studio_router
 from .video_renderer import render_storyboard, render_ai_clips, render_mixed_timeline, verify_publishable_mp4, create_video_frame_thumbnail, RendererUnavailable, RenderFailed, OUTPUT_DIR
 from .format_rendering import all_format_render_profiles, format_render_profile
 from .voice_generator import generate_voiceover, voice_status, VoiceUnavailable, VoiceGenerationFailed, AUDIO_DIR
@@ -109,6 +110,7 @@ app = FastAPI(
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 app.include_router(earning_router)
 app.include_router(termux_bridge_router)
+app.include_router(phase1_studio_router)
 
 
 # Application firewall: IP allowlist, API request throttling and browser CSRF checks.
@@ -918,7 +920,7 @@ def _set_app_setting(key: str, value: str):
 
 
 class ProviderSettingsInput(BaseModel):
-    selected_provider: str = Field(pattern=r"^(auto|local|openai|gemini|deepseek|claude)$")
+    selected_provider: str = Field(pattern=r"^(auto|local|openai|gemini|groq|deepseek|claude)$")
 
 
 class PrincipalKnowledgeNodeInput(BaseModel):
@@ -954,13 +956,13 @@ class PrincipalAIOwnerApprovalInput(BaseModel):
 
 @app.get("/api/admin/provider-settings")
 def admin_provider_settings():
-    selected = _get_app_setting("selected_provider", os.getenv("AI_PROVIDER", "local").lower())
+    selected = _get_app_setting("selected_provider", os.getenv("AI_PROVIDER", "auto").lower())
     status = provider_status(selected)
     return {
         "selected_provider": status["selected"],
         "providers": {
             key: {"configured": value["configured"], "model": value["model"]}
-            for key, value in status.items() if key in {"local", "openai", "gemini", "deepseek", "claude"}
+            for key, value in status.items() if key in {"local", "openai", "gemini", "groq", "deepseek", "claude"}
         },
         "secret_policy": "API keys are read only from server environment variables and are never accepted or returned by this dashboard."
     }
@@ -969,10 +971,12 @@ def admin_provider_settings():
 @app.patch("/api/admin/provider-settings")
 def update_admin_provider_settings(payload: ProviderSettingsInput):
     status = provider_status(payload.selected_provider)
-    if payload.selected_provider in {"openai", "gemini", "deepseek", "claude"} and not paid_upgrades_allowed():
-        raise HTTPException(status_code=403, detail="Paid upgrade locked until SINTU earns revenue and the user explicitly approves it.")
-    if payload.selected_provider in {"openai", "gemini", "deepseek", "claude"} and not status[payload.selected_provider]["configured"]:
+    if payload.selected_provider in {"openai", "deepseek", "claude"} and not paid_upgrades_allowed():
+        raise HTTPException(status_code=403, detail="Zero-cost mode is enabled; paid AI providers are blocked.")
+    if payload.selected_provider in {"openai", "deepseek", "claude"} and not status[payload.selected_provider]["configured"]:
         raise HTTPException(status_code=400, detail=f"{payload.selected_provider} API key server par configured nahi hai.")
+    if payload.selected_provider in {"gemini", "groq"} and not status[payload.selected_provider]["configured"]:
+        raise HTTPException(status_code=400, detail=f"{payload.selected_provider} Free Tier API key server par configured nahi hai.")
     _set_app_setting("selected_provider", payload.selected_provider)
     return admin_provider_settings()
 
@@ -1402,6 +1406,10 @@ def download_admin_backup(backup_id: str):
 @app.get("/")
 def home():
     return FileResponse(STATIC / "index.html")
+
+@app.get("/phase1")
+def phase1_home():
+    return FileResponse(STATIC / "phase1.html")
 
 @app.get("/sw.js", include_in_schema=False)
 def service_worker():
@@ -2235,6 +2243,7 @@ def capabilities():
             "local": providers["local"]["configured"],
             "openai": providers["openai"]["configured"],
             "gemini": providers["gemini"]["configured"],
+            "groq": providers["groq"]["configured"],
             "deepseek": providers["deepseek"]["configured"],
             "claude": providers["claude"]["configured"],
         },
@@ -4826,7 +4835,10 @@ def ai_music_capabilities():
 def create_ai_music(payload: MusicGenerateInput, media_token: str = Header(default="", alias="X-Media-Token")):
     import hmac, os
     expected = os.getenv("MEDIA_GENERATION_TOKEN", "")
-    paid_selected = os.getenv("MUSIC_PROVIDER", "local").strip().lower() == "stability" and music_status().get("paid_available", False)
+    stability_selected = os.getenv("MUSIC_PROVIDER", "local").strip().lower() == "stability"
+    if stability_selected and os.getenv("ENABLE_PAID_MEDIA_GENERATION", "").strip().lower() == "true" and not paid_upgrades_allowed():
+        raise HTTPException(status_code=403, detail="Zero-cost mode blocks paid music generation.")
+    paid_selected = stability_selected and music_status().get("paid_available", False)
     if paid_selected and (not expected or not hmac.compare_digest(media_token, expected)):
         raise HTTPException(status_code=403, detail="Valid media access token required for the optional paid music provider.")
     try:
@@ -5134,6 +5146,9 @@ def create_ai_video(payload: AIVideoInput, media_token: str = Header(default="",
     import hmac, os
     # Local ComfyUI is the preferred free path; only an actually enabled paid provider needs this token.
     media_status = video_status()
+    if (os.getenv("ENABLE_PAID_MEDIA_GENERATION", "").strip().lower() == "true"
+            and os.getenv("GEMINI_API_KEY") and not paid_upgrades_allowed()):
+        raise HTTPException(status_code=403, detail="Zero-cost mode blocks paid video generation.")
     if not media_status.get("local_available") and media_status.get("paid_available"):
         expected = os.getenv("MEDIA_GENERATION_TOKEN", "")
         if not expected or not hmac.compare_digest(media_token, expected):

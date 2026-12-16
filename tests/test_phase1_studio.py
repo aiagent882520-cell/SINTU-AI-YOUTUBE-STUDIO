@@ -1,0 +1,125 @@
+import json
+
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+from app import phase1_studio
+
+
+def valid_output():
+    return {
+        "research_outline": [{"question": "कौन से तथ्य सत्यापित करने हैं?", "notes": "प्राथमिक स्रोत देखें", "verification_needed": True}],
+        "script": "यह हिंदी में एक नमूना narration है।",
+        "scenes": [{"scene": 1, "duration_seconds": 8, "purpose": "परिचय", "visual_description": "दृश्य विवरण", "dialogue_or_narration": "नमस्ते", "transition": "cut", "story_beat": "hook"}],
+        "character_bible": [{"name": "कथावाचक", "role": "narrator", "appearance": "लागू नहीं", "personality": "स्पष्ट", "continuity_rules": "एक जैसा स्वर"}],
+        "storyboard_prompts": [{"scene": 1, "prompt": "cinematic scene prompt", "negative_prompt": "text", "aspect_ratio": "16:9"}],
+        "camera_direction": [{"scene": 1, "shot": "wide", "movement": "slow dolly", "lens_or_framing": "wide", "reason": "establish location"}],
+        "seo": {"title": "नमूना शीर्षक", "description": "विवरण", "tags": ["हिंदी"], "chapters": [{"time": "00:00", "title": "शुरुआत"}], "thumbnail_prompt": "thumbnail concept"},
+    }
+
+
+def make_client():
+    app = FastAPI()
+    app.include_router(phase1_studio.router)
+
+    @app.middleware("http")
+    async def test_identity(request: Request, call_next):
+        request.state.user = {"username": request.headers.get("x-test-user", "owner-a")}
+        return await call_next(request)
+
+    return TestClient(app)
+
+
+def test_parse_output_accepts_complete_structured_package():
+    parsed = phase1_studio._parse_output(json.dumps(valid_output(), ensure_ascii=False))
+    assert parsed["scenes"][0]["scene"] == 1
+    assert parsed["seo"]["title"] == "नमूना शीर्षक"
+
+
+@pytest.mark.parametrize("raw", ["not json", "{}", '["wrong root"]'])
+def test_parse_output_rejects_invalid_or_incomplete_payload(raw):
+    with pytest.raises(Exception):
+        phase1_studio._parse_output(raw)
+
+
+def test_parse_output_rejects_empty_scene_sections():
+    output = valid_output()
+    output["scenes"] = []
+    with pytest.raises(Exception):
+        phase1_studio._parse_output(json.dumps(output, ensure_ascii=False))
+
+
+def test_refine_requires_previous_output_and_instruction(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    client = make_client()
+    base = {
+        "topic": "भारत का इतिहास", "video_format": "documentary",
+        "language": "hindi", "tone": "serious", "mode": "REFINE", "provider": "local"
+    }
+    response = client.post("/api/phase1/generate", json=base)
+    assert response.status_code == 400
+    base["previous_output"] = valid_output()
+    response = client.post("/api/phase1/generate", json=base)
+    assert response.status_code == 400
+    assert "सुधार" in response.json()["detail"]
+
+
+def test_prompt_contains_hindi_mode_and_no_fake_media_claims():
+    payload = phase1_studio.GenerateInput(
+        topic="भारत का इतिहास", video_format="documentary",
+        language="hindi", tone="serious", mode="PLAN", provider="local"
+    )
+    prompt = phase1_studio._prompt(payload)
+    assert "स्वाभाविक हिंदी (देवनागरी)" in prompt
+    assert "research outline" in prompt
+    assert "Return ONLY one valid JSON object" in prompt
+
+
+def test_generate_persists_sqlite_and_exports_json_markdown(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    output = valid_output()
+    calls = {}
+
+    def fake_generate(prompt, workflow, provider):
+        calls["provider"] = provider
+        return {"provider": provider, "model": "test-local", "output": json.dumps(output, ensure_ascii=False)}
+
+    monkeypatch.setattr(phase1_studio, "generate_text", fake_generate)
+    client = make_client()
+    response = client.post("/api/phase1/generate", json={
+        "topic": "भारत का इतिहास", "video_format": "documentary",
+        "language": "hindi", "tone": "serious", "mode": "CREATE", "provider": "local"
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["saved"] is True
+    assert data["provider"] == "local"
+    assert data["media_generated"] is False
+    assert calls["provider"] == "local"
+
+    loaded = client.get("/api/phase1/projects/" + data["id"])
+    assert loaded.status_code == 200
+    assert loaded.json()["output"]["script"] == output["script"]
+
+    exported = client.get("/api/phase1/projects/" + data["id"] + "/export.json")
+    assert exported.status_code == 200
+    assert exported.json()["output"]["seo"]["title"] == "नमूना शीर्षक"
+
+    markdown = client.get("/api/phase1/projects/" + data["id"] + "/export.md")
+    assert markdown.status_code == 200
+    assert "# भारत का इतिहास" in markdown.text
+    assert "Images, voice, audio and video have not been generated" in markdown.text
+
+
+def test_projects_are_isolated_by_request_user(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(phase1_studio, "generate_text", lambda *args: {
+        "provider": "local", "model": "test", "output": json.dumps(valid_output(), ensure_ascii=False)
+    })
+    client = make_client()
+    created = client.post("/api/phase1/generate", headers={"x-test-user": "alice"}, json={
+        "topic": "साझा नहीं", "video_format": "short", "language": "hindi",
+        "tone": "engaging", "mode": "CREATE", "provider": "local"
+    }).json()
+    assert client.get("/api/phase1/projects/" + created["id"], headers={"x-test-user": "bob"}).status_code == 404

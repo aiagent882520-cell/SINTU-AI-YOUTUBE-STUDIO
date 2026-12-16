@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101827"><title>SINTU AI — Phase 1 Script & Scene Studio</title>
+<link rel="stylesheet" href="/static/phase1.css">
+</head>
+<body>
+<header><a href="/">← Main Studio</a><div><strong>SINTU AI YOUTUBE STUDIO</strong><span>Phase 1 · Script & Scene Studio</span></div><span id="apiState" role="status">API जाँच रहे हैं…</span></header>
+<main>
+<section class="intro"><p class="eyebrow">HINDI-FIRST CREATOR WORKSPACE</p><h1>अपने विचार को पूरी कहानी और दृश्य योजना में बदलें।</h1><p>PLAN · CREATE · REFINE — AI text package, SQLite save और JSON/Markdown export.</p></section>
+<section class="panel">
+<h2>नया प्रोजेक्ट</h2>
+<form id="studioForm">
+<label for="topic">वीडियो का विषय / कहानी</label><textarea id="topic" minlength="3" maxlength="4000" required placeholder="उदाहरण: प्राचीन भारत के जल प्रबंधन की अनसुनी तकनीक पर documentary"></textarea>
+<div class="fields">
+<div><label for="format">वीडियो फॉर्मेट</label><select id="format"><option value="short">Short</option><option value="long">Long Video</option><option value="documentary">Documentary</option><option value="film">Film</option><option value="series">Series</option></select></div>
+<div><label for="language">Output भाषा</label><select id="language"><option value="hindi">Hindi-first (देवनागरी)</option><option value="english">English</option></select></div>
+<div><label for="tone">Tone</label><select id="tone"><option value="engaging">Engaging</option><option value="cinematic">Cinematic</option><option value="educational">Educational</option><option value="documentary">Serious documentary</option><option value="emotional">Emotional</option><option value="mystery">Mystery / Suspense</option><option value="professional">Professional</option></select></div>
+<div><label for="provider">AI Brain — Zero-Cost</label><select id="provider"><option value="auto">FREE Auto (Gemini → Groq → Local)</option><option value="gemini">Google Gemini Free Tier</option><option value="groq">Groq Free Tier</option><option value="local">Local AI (₹0, बिना API key)</option></select></div>
+</div>
+<div class="fields">
+<div><label for="mode">काम करने का तरीका</label><select id="mode"><option>PLAN</option><option selected>CREATE</option><option>REFINE</option></select></div>
+<div><label for="refinement">REFINE निर्देश (वैकल्पिक)</label><input id="refinement" maxlength="4000" placeholder="कहानी और मजबूत करें, scene 3 बदलें…"></div>
+</div>
+<p class="hint">Gemini और Groq की keys केवल server के सुरक्षित .env / Secrets में रखें—इस पेज में कभी नहीं। FREE Auto पहले Gemini, फिर Groq और अंत में Local AI आजमाता है। Free quota खत्म होने पर अगला free विकल्प चलेगा; कोई paid API call नहीं होगी।</p>
+<button id="generate" type="submit">AI से प्रोजेक्ट तैयार करें</button><p id="notice" role="status" aria-live="polite"></p>
+</form>
+</section>
+<section class="panel"><div class="section-head"><h2>मेरे सेव किए प्रोजेक्ट</h2><button id="refreshProjects" class="secondary" type="button">Refresh</button></div><div id="projects" class="project-list">लोड हो रहा है…</div></section>
+<section class="panel" id="outputPanel" hidden><div class="section-head"><div><h2 id="outputTitle">Generated Package</h2><p id="provenance" class="hint"></p></div><div class="actions"><button id="downloadJson" class="secondary" type="button">JSON Export</button><button id="downloadMd" class="secondary" type="button">Markdown Export</button></div></div><p class="notice">यह Phase 1 का text-only output है। इससे image, voice, audio या video generate नहीं हुआ है; live research भी नहीं किया गया है।</p><div id="output"></div></section>
+</main>
+<script src="/static/phase1.js" defer></script>
+</body></html>

@@ -14,3 +14,17 @@ generated_videos/
 generated_images/
 generated_music/
 generated_ai_videos/
+
+# Local configuration, credentials, runtime databases and logs
+.env.local
+.env.*.local
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.log
+*.pem
+*.key
+*.secret
+.sintu/
+instance/

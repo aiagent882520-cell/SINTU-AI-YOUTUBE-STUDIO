@@ -1,0 +1,241 @@
+"""Phase 1 Hindi-first script and scene studio.
+
+This module creates text-only production packages. It does not generate images,
+audio, video, perform live research, or publish content.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+
+from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text
+
+router = APIRouter(prefix="/api/phase1", tags=["Phase 1 Script & Scene Studio"])
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _db_path() -> Path:
+    base = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
+    base.mkdir(parents=True, exist_ok=True)
+    return base / "sintu_studio.db"
+
+
+def _connect():
+    conn = sqlite3.connect(_db_path())
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def ensure_schema():
+    with _connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS phase1_projects (
+                id TEXT PRIMARY KEY,
+                owner_username TEXT NOT NULL,
+                topic TEXT NOT NULL,
+                video_format TEXT NOT NULL,
+                language TEXT NOT NULL,
+                tone TEXT NOT NULL,
+                mode TEXT NOT NULL,
+                output_json TEXT NOT NULL DEFAULT '{}',
+                provider TEXT,
+                model TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_phase1_projects_owner ON phase1_projects(owner_username, updated_at DESC)")
+
+
+def _owner(request: Request) -> str:
+    user = getattr(request.state, "user", None) or {}
+    return str(user.get("username") or "local")[:120]
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class ProjectInput(BaseModel):
+    topic: str = Field(min_length=3, max_length=4000)
+    video_format: Literal["short", "long", "documentary", "film", "series"]
+    language: Literal["hindi", "english"] = "hindi"
+    tone: str = Field(default="engaging", min_length=2, max_length=80)
+
+
+class GenerateInput(ProjectInput):
+    mode: Literal["PLAN", "CREATE", "REFINE"] = "CREATE"
+    provider: Literal["auto", "local", "gemini", "groq"] = "auto"
+    refinement: str = Field(default="", max_length=4000)
+    previous_output: dict = Field(default_factory=dict)
+
+
+REQUIRED_OUTPUT_KEYS = {
+    "research_outline", "script", "scenes", "character_bible",
+    "storyboard_prompts", "camera_direction", "seo"
+}
+
+
+def _parse_output(raw: str) -> dict:
+    value = raw.strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", value, re.IGNORECASE)
+    if fenced:
+        value = fenced.group(1)
+    try:
+        result = json.loads(value)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=502, detail="AI ने valid structured JSON नहीं दिया। कोई नकली output save नहीं किया गया; फिर से प्रयास करें।") from None
+    if not isinstance(result, dict) or not REQUIRED_OUTPUT_KEYS.issubset(result):
+        raise HTTPException(status_code=502, detail="AI output में जरूरी sections अधूरे हैं। Output save नहीं किया गया।")
+    for key in ("research_outline", "scenes", "character_bible", "storyboard_prompts", "camera_direction"):
+        if not isinstance(result[key], list) or not result[key]:
+            raise HTTPException(status_code=502, detail="AI output में " + key + " खाली है या list format में नहीं है।")
+    if not all(isinstance(item, dict) for item in result["scenes"]):
+        raise HTTPException(status_code=502, detail="AI output के scene records सही object format में नहीं हैं।")
+    if not isinstance(result["script"], str) or not result["script"].strip():
+        raise HTTPException(status_code=502, detail="AI output में script खाली है।")
+    if not isinstance(result["seo"], dict):
+        raise HTTPException(status_code=502, detail="AI output में SEO section गलत है।")
+    for key in ("title", "description", "tags", "chapters", "thumbnail_prompt"):
+        if key not in result["seo"]:
+            raise HTTPException(status_code=502, detail="AI output में SEO का " + key + " section नहीं है।")
+    if not isinstance(result["seo"]["tags"], list) or not isinstance(result["seo"]["chapters"], list):
+        raise HTTPException(status_code=502, detail="AI output में SEO tags और chapters list होनी चाहिए।")
+    return result
+
+
+def _prompt(payload: GenerateInput) -> str:
+    language = "स्वाभाविक हिंदी (देवनागरी)" if payload.language == "hindi" else "clear natural English"
+    mode_instructions = {
+        "PLAN": "Create a planning-first but complete structured package. Mark unverified facts and research tasks clearly.",
+        "CREATE": "Create a complete production-ready first draft with detailed scenes and practical camera direction.",
+        "REFINE": "Improve the supplied previous package according to the refinement request. Preserve correct details and return the full revised package.",
+    }[payload.mode]
+    return f"""You are the Hindi-first SINTU AI YOUTUBE STUDIO script and scene architect.
+Return ONLY one valid JSON object. No markdown fences, no text outside JSON.
+Use {language} for all user-facing creative content. Tone: {payload.tone}.
+Topic: {payload.topic}
+Video format: {payload.video_format}
+Mode: {payload.mode}
+Task: {mode_instructions}
+Refinement request: {payload.refinement or "No extra refinement request."}
+Previous package (if any): {json.dumps(payload.previous_output, ensure_ascii=False)[:18000]}
+Research must be a research outline, not fabricated live research. Never invent sources, citations, current facts, or statistics. Clearly flag claims needing verification.
+For short, long, documentary, film, and series, choose a sensible scene count and pacing. For documentary, distinguish established background from claims requiring source verification.
+Return this exact JSON shape:
+{{
+ "research_outline":[{{"question":"...","notes":"...","verification_needed":true}}],
+ "script":"Full narration/dialogue script",
+ "scenes":[{{"scene":1,"duration_seconds":10,"purpose":"...","visual_description":"...","dialogue_or_narration":"...","transition":"...","story_beat":"..."}}],
+ "character_bible":[{{"name":"...","role":"...","appearance":"...","personality":"...","continuity_rules":"..."}}],
+ "storyboard_prompts":[{{"scene":1,"prompt":"...","negative_prompt":"...","aspect_ratio":"16:9"}}],
+ "camera_direction":[{{"scene":1,"shot":"...","movement":"...","lens_or_framing":"...","reason":"..."}}],
+ "seo":{{"title":"...","description":"...","tags":["..."],"chapters":[{{"time":"00:00","title":"..."}}],"thumbnail_prompt":"..."}}
+}}
+The storyboard prompts are text prompts only. Do not claim images, voice, audio, or video were generated.
+"""
+
+
+@router.get("/projects")
+def list_projects(request: Request):
+    ensure_schema()
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT id,topic,video_format,language,tone,mode,provider,model,created_at,updated_at FROM phase1_projects WHERE owner_username=? ORDER BY updated_at DESC LIMIT 100",
+            (_owner(request),),
+        ).fetchall()
+    return {"projects": [dict(row) for row in rows], "storage": "sqlite"}
+
+
+@router.post("/projects", status_code=201)
+def create_project(payload: ProjectInput, request: Request):
+    ensure_schema()
+    project_id = secrets.token_hex(16)
+    now = _now()
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO phase1_projects(id,owner_username,topic,video_format,language,tone,mode,output_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'{}',?,?)",
+            (project_id, _owner(request), payload.topic.strip(), payload.video_format,
+             payload.language, payload.tone.strip(), "CREATE", now, now),
+        )
+    return {"id": project_id, "saved": True, "storage": "sqlite"}
+
+
+@router.get("/projects/{project_id}")
+def get_project(project_id: str, request: Request):
+    if not re.fullmatch(r"[a-f0-9]{32}", project_id):
+        raise HTTPException(status_code=400, detail="Invalid project ID.")
+    ensure_schema()
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM phase1_projects WHERE id=? AND owner_username=?", (project_id, _owner(request))).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    result = dict(row)
+    result["output"] = json.loads(result.pop("output_json"))
+    return result
+
+
+@router.post("/generate")
+def generate(payload: GenerateInput, request: Request):
+    ensure_schema()
+    if payload.mode == "REFINE" and not payload.previous_output:
+        raise HTTPException(status_code=400, detail="REFINE के लिए previous_output जरूरी है। पहले saved project खोलें।")
+    if payload.mode == "REFINE" and not payload.refinement.strip():
+        raise HTTPException(status_code=400, detail="REFINE mode में बताएं कि क्या सुधारना है।")
+    project_id = secrets.token_hex(16)
+    now = _now()
+    try:
+        result = generate_text(_prompt(payload), "content", payload.provider)
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    output = _parse_output(result["output"])
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO phase1_projects(id,owner_username,topic,video_format,language,tone,mode,output_json,provider,model,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (project_id, _owner(request), payload.topic.strip(), payload.video_format,
+             payload.language, payload.tone.strip(), payload.mode, json.dumps(output, ensure_ascii=False),
+             result["provider"], result["model"], now, now),
+        )
+    return {"id": project_id, "saved": True, "mode": payload.mode,
+            "provider": result["provider"], "model": result["model"],
+            "output": output, "media_generated": False, "live_research_performed": False}
+
+
+@router.get("/projects/{project_id}/export.json")
+def export_json(project_id: str, request: Request):
+    project = get_project(project_id, request)
+    return project
+
+
+@router.get("/projects/{project_id}/export.md", response_class=PlainTextResponse)
+def export_markdown(project_id: str, request: Request):
+    project = get_project(project_id, request)
+    output = project["output"]
+    sections = [
+        "# " + project["topic"],
+        f"**Format:** {project['video_format']}  ",
+        f"**Language:** {project['language']}  ",
+        f"**Tone:** {project['tone']}  ",
+        f"**AI provider/model:** {project.get('provider') or 'Not generated'} / {project.get('model') or '—'}",
+        "\n## Research outline\n" + json.dumps(output.get("research_outline", []), ensure_ascii=False, indent=2),
+        "\n## Script\n" + output.get("script", ""),
+        "\n## Scenes\n" + json.dumps(output.get("scenes", []), ensure_ascii=False, indent=2),
+        "\n## Character Bible\n" + json.dumps(output.get("character_bible", []), ensure_ascii=False, indent=2),
+        "\n## Storyboard prompts\n" + json.dumps(output.get("storyboard_prompts", []), ensure_ascii=False, indent=2),
+        "\n## Camera direction\n" + json.dumps(output.get("camera_direction", []), ensure_ascii=False, indent=2),
+        "\n## YouTube SEO\n" + json.dumps(output.get("seo", {}), ensure_ascii=False, indent=2),
+        "\n> Text-only production package. Images, voice, audio and video have not been generated.",
+    ]
+    return "\n\n".join(sections) + "\n"

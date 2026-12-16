@@ -10,9 +10,13 @@ import urllib.request
 from dotenv import load_dotenv
 
 from .agent_orchestrator import workflow_team, orchestration_summary
-from .policy import paid_upgrades_allowed
+from .policy import paid_upgrades_allowed, zero_cost_mode_enabled
 
 load_dotenv()
+
+# Strict allowlist: Phase 1 may call only models currently priced as Free by Google.
+GEMINI_FREE_MODELS = {"gemini-2.5-flash", "gemini-2.5-flash-lite"}
+GROQ_FREE_MODELS = {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"}
 
 SYSTEM_INSTRUCTIONS = (
     "You are SINTU AI STUDIO's production assistant. Create complete, practical "
@@ -185,8 +189,8 @@ def _generate_openai_compatible(user_input: str, backend: dict) -> str:
     return content.strip()
 
 def provider_status(selected_override=None):
-    selected = (selected_override or os.getenv("AI_PROVIDER", "local")).strip().lower()
-    if selected not in {"auto", "local", "openai", "gemini", "deepseek", "claude"}:
+    selected = (selected_override or os.getenv("AI_PROVIDER", "auto")).strip().lower()
+    if selected not in {"auto", "local", "openai", "gemini", "groq", "deepseek", "claude"}:
         selected = "auto"
     local_status = _active_local_backend()
     compatible_status = _local_openai_compatible_status()
@@ -216,6 +220,10 @@ def provider_status(selected_override=None):
             "configured": bool(os.getenv("GEMINI_API_KEY")),
             "model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
         },
+        "groq": {
+            "configured": bool(os.getenv("GROQ_API_KEY")),
+            "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
+        },
         "deepseek": {
             "configured": bool(os.getenv("DEEPSEEK_API_KEY")),
             "model": os.getenv("DEEPSEEK_MODEL", "deepseek-flash"),
@@ -226,22 +234,62 @@ def provider_status(selected_override=None):
         },
     }
 
-def _selected_provider(selected_override=None):
-    selected = (selected_override or os.getenv("AI_PROVIDER", "local")).strip().lower()
+def _provider_candidates(selected_override=None):
+    selected = (selected_override or os.getenv("AI_PROVIDER", "auto")).strip().lower()
     status = provider_status(selected)
-    if selected in {"auto", "local"}:
-        # Free-first: auto always selects the local model. Paid providers are never auto-enabled.
-        return "local"
-    if selected not in ("openai", "gemini", "deepseek", "claude"):
-        raise ProviderRequestError("AI_PROVIDER must be auto, local, openai, gemini, deepseek, or claude.")
+    if selected == "auto":
+        # Free-only failover order: Gemini -> Groq -> a READY local backend.
+        # Do not append local merely because it is the final fallback: that
+        # hid hosted-provider errors when Ollama was not running.
+        candidates = []
+        unavailable = []
+        gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+        groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+        if status["gemini"]["configured"]:
+            if gemini_model in GEMINI_FREE_MODELS:
+                candidates.append("gemini")
+            else:
+                unavailable.append("Gemini model is not on the zero-cost allowlist: " + gemini_model)
+        if status["groq"]["configured"]:
+            if groq_model in GROQ_FREE_MODELS:
+                candidates.append("groq")
+            else:
+                unavailable.append("Groq model is not on the zero-cost allowlist: " + groq_model)
+        if status["local"]["model_available"]:
+            candidates.append("local")
+        if not candidates:
+            detail = " ".join(unavailable)
+            raise ProviderNotConfigured(
+                "No configured free AI provider is ready. Add a valid Gemini Free Tier key "
+                "or Groq Free Tier key, or start a supported local model."
+                + ((" " + detail) if detail else "")
+                + " Paid APIs remain blocked."
+            )
+        return candidates
+    if selected in {"local", "gemini", "groq"}:
+        if selected == "gemini" and os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() not in GEMINI_FREE_MODELS:
+            raise ProviderNotConfigured("Gemini model is not allowlisted for zero-cost mode.")
+        if selected == "groq" and os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip() not in GROQ_FREE_MODELS:
+            raise ProviderNotConfigured("Groq model is not allowlisted for zero-cost mode.")
+        if selected != "local" and not status[selected]["configured"]:
+            raise ProviderNotConfigured(f"{selected} Free Tier API key is not configured.")
+        return [selected]
+    if selected not in ("openai", "deepseek", "claude"):
+        raise ProviderRequestError("AI_PROVIDER must be auto, local, gemini, groq, openai, deepseek, or claude.")
+    if zero_cost_mode_enabled():
+        raise ProviderNotConfigured("Zero-cost mode is enabled. Paid AI providers are blocked.")
     if not paid_upgrades_allowed():
-        raise ProviderNotConfigured("Paid upgrade locked: SINTU must earn revenue first and the user must explicitly approve paid upgrades.")
+        raise ProviderNotConfigured("Paid upgrade locked: revenue confirmation and explicit Owner approval are required.")
     if not status[selected]["configured"]:
-        raise ProviderNotConfigured(f"{selected} selected hai, lekin uski API key server par set nahi hai.")
-    return selected
+        raise ProviderNotConfigured(f"{selected} API key server par set nahi hai.")
+    return [selected]
+
+
+def _selected_provider(selected_override=None):
+    return _provider_candidates(selected_override)[0]
 
 def generate_text(prompt: str, workflow: str, provider_override=None) -> dict:
-    provider = _selected_provider(provider_override)
+    candidates = _provider_candidates(provider_override)
     workflow_key = (workflow or "content").strip().lower()
     guide = WORKFLOW_GUIDES.get(workflow_key, WORKFLOW_GUIDES["content"])
     user_input = (
@@ -260,28 +308,47 @@ def generate_text(prompt: str, workflow: str, provider_override=None) -> dict:
         f"User topic / prompt / script:\n{prompt.strip()}\n\n"
         "Follow the workflow requirements while honoring the user topic, language, audience, duration and constraints. If a detail is missing, make a sensible clearly stated assumption instead of blocking."
     )
-    try:
-        if provider == "local":
-            output = _generate_local(user_input)
-        elif provider == "openai":
-            from openai import OpenAI
-            client = OpenAI(api_key=os.environ["OPENAI_API_KEY"], timeout=60.0, max_retries=1)
-            response = client.responses.create(
-                model=os.getenv("OPENAI_MODEL", "gpt-5.5"),
-                instructions=SYSTEM_INSTRUCTIONS,
-                input=user_input,
-            )
-            output = response.output_text
-        elif provider == "gemini":
-            output = _generate_gemini(user_input)
-        elif provider == "deepseek":
-            output = _generate_deepseek(user_input)
-        else:
-            output = _generate_claude(user_input)
-    except (ProviderNotConfigured, ProviderRequestError):
-        raise
-    except Exception as exc:
-        raise ProviderRequestError(f"AI provider request failed ({type(exc).__name__}). Check model, key, quota, and network.") from None
+    last_error = None
+    output = ""
+    provider = candidates[0]
+    for provider in candidates:
+        try:
+            if provider == "local":
+                output = _generate_local(user_input)
+            elif provider == "gemini":
+                output = _generate_gemini(user_input)
+            elif provider == "groq":
+                output = _generate_groq(user_input)
+            elif provider == "openai":
+                if not paid_upgrades_allowed():
+                    raise ProviderNotConfigured("Zero-cost mode blocks all OpenAI API calls.")
+                from openai import OpenAI
+                client = OpenAI(api_key=os.environ["OPENAI_API_KEY"], timeout=60.0, max_retries=1)
+                response = client.responses.create(
+                    model=os.getenv("OPENAI_MODEL", "gpt-5.5"),
+                    instructions=SYSTEM_INSTRUCTIONS,
+                    input=user_input,
+                )
+                output = response.output_text
+            elif provider == "deepseek":
+                output = _generate_deepseek(user_input)
+            else:
+                output = _generate_claude(user_input)
+            if output and output.strip():
+                break
+            raise ProviderRequestError(f"{provider} returned an empty response.")
+        except (ProviderNotConfigured, ProviderRequestError) as exc:
+            last_error = exc
+            if len(candidates) == 1:
+                raise
+        except Exception as exc:
+            last_error = ProviderRequestError(f"{provider} request failed ({type(exc).__name__}).")
+            if len(candidates) == 1:
+                raise last_error from None
+    else:
+        if last_error:
+            raise last_error
+        raise ProviderRequestError("No free AI provider is available.")
     if not output or not output.strip():
         raise ProviderRequestError("AI provider returned an empty response.")
     return {"provider": provider, "model": provider_status()[provider]["model"], "output": output.strip()}
@@ -348,6 +415,45 @@ def _generate_gemini(user_input: str) -> str:
     parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
     return "\n".join(part.get("text", "") for part in parts if part.get("text"))
 
+
+
+def _generate_groq(user_input: str) -> str:
+    """Call Groq's OpenAI-compatible API using an allowlisted Free-tier model."""
+    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+    if model not in GROQ_FREE_MODELS:
+        raise ProviderNotConfigured("Configured Groq model is not allowlisted for zero-cost mode.")
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": SYSTEM_INSTRUCTIONS},
+            {"role": "user", "content": user_input},
+        ],
+        "temperature": 0.7,
+        "max_tokens": 8192,
+    }
+    request = urllib.request.Request(
+        "https://api.groq.com/openai/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + os.environ["GROQ_API_KEY"],
+            "User-Agent": "Mozilla/5.0",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise ProviderRequestError(f"Groq Free API returned HTTP {exc.code}. Check key and Free-tier quota.") from None
+    except (urllib.error.URLError, TimeoutError):
+        raise ProviderRequestError("Groq Free API connection timed out or network is unavailable.") from None
+    choices = data.get("choices", [])
+    message = choices[0].get("message", {}) if choices and isinstance(choices[0], dict) else {}
+    output = message.get("content", "")
+    if not isinstance(output, str) or not output.strip():
+        raise ProviderRequestError("Groq Free API returned an empty response.")
+    return output.strip()
 
 
 def _generate_claude(user_input: str) -> str:
