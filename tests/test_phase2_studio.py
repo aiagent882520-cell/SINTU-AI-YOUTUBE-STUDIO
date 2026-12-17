@@ -612,3 +612,69 @@ def test_edge_tts_failure_returns_json_safe_reason_after_three_attempts(monkeypa
     assert calls["count"] == 3
     assert exc.value.status_code == 502
     assert "upstream websocket unavailable" in exc.value.detail
+
+
+def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
+    monkeypatch.setattr(phase2_studio, "VIDEO_DIR", tmp_path / "videos")
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    phase2_studio.ensure_schema()
+    phase2_studio.AUDIO_DIR.mkdir(parents=True)
+    phase2_studio.image_generator.IMAGE_DIR.mkdir(parents=True)
+    for scene in (1, 2):
+        audio = phase2_studio.AUDIO_DIR / f"scene-{scene}.mp3"
+        audio.write_bytes(b"ID3" + b"x" * 80)
+        image = phase2_studio.image_generator.IMAGE_DIR / f"scene-{scene}.jpg"
+        Image.new("RGB", (160, 90), "navy").save(image, format="JPEG")
+        phase2_studio._save_asset("phase2-owner", project_id, scene, "audio", audio,
+                                  {"duration_seconds": 1.25})
+        phase2_studio._save_asset("phase2-owner", project_id, scene, "image", image, {})
+    subtitle = phase2_studio.AUDIO_DIR / "captions.srt"
+    subtitle.write_text("1\\n00:00:00,000 --> 00:00:02,500\\nहिंदी परीक्षण\\n", encoding="utf-8")
+    phase2_studio._save_asset("phase2-owner", project_id, 0, "subtitle", subtitle, {"format": "SRT"})
+
+    monkeypatch.setattr(
+        phase2_studio.subprocess, "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0,
+            stdout='{"format":{"duration":"2.5","format_name":"mov,mp4,m4a,3gp,3g2,mj2"}}',
+            stderr="",
+        ),
+    )
+    commands = []
+
+    def fake_render(command, timeout=900):
+        commands.append(command)
+        Path(command[-1]).write_bytes(b"m" * 2048)
+
+    from pathlib import Path
+    monkeypatch.setattr(phase2_studio, "_run_render_command", fake_render)
+
+    response = c.post(f"/api/phase2/projects/{project_id}/render", json={"aspect": "landscape"})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["renderer"] == "FFmpeg"
+    assert data["render_label"] == "FFmpeg rendered video"
+    assert (data["width"], data["height"]) == (1280, 720)
+    assert len([cmd for cmd in commands if "zoompan" in " ".join(cmd)]) == 2
+    assert any("subtitles=filename=" in " ".join(cmd) for cmd in commands)
+    assert c.get(data["url"]).status_code == 200
+    assert c.get(data["url"], headers={"x-test-user": "other"}).status_code == 404
+
+
+def test_phase4_render_rejects_missing_scene_media(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(
+        phase2_studio.subprocess, "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="", stderr=""),
+    )
+    response = c.post(f"/api/phase2/projects/{project_id}/render", json={"aspect": "portrait"})
+    assert response.status_code == 409
+    assert "पहले Phase 2" in response.json()["detail"]
