@@ -21,6 +21,7 @@ _ROUTE_FEATURES = (
     ("/phase1", "ai_assistant"),
     ("/phase2", "video_editor"),
     ("/api/phase2", "video_editor"),
+    ("/api/phase3/admin", "dashboard"),
     ("/api/phase1", "ai_assistant"),
     ("/api/admin/provider-settings", "ai_settings"),
     ("/api/admin/integrations", "integrations"),
