@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
 AUDIO_DIR = DATA_DIR / "generated_audio" / "phase2"
 IMAGE_DIR = DATA_DIR / "generated_images" / "phase2"
+VIDEO_DIR = DATA_DIR / "generated_videos" / "phase4"
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 MAX_UPLOAD_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_SCENES = 80
@@ -98,6 +100,10 @@ class AutoProduceRequest(BaseModel):
     voice: str = Field(default="pratham", min_length=3, max_length=20)
     rate: str = Field(default="+0%", pattern=r"^[+-](?:[0-9]|[1-9][0-9]|100)%$")
     aspect: str = Field(default="portrait", pattern=r"^(portrait|landscape|square)$")
+
+
+class RenderVideoRequest(BaseModel):
+    aspect: str = Field(default="landscape", pattern=r"^(portrait|landscape)$")
 
 
 def _audio_duration_seconds(path: Path, boundary_duration: float | None = None) -> tuple[float, str]:
@@ -906,6 +912,178 @@ def create_project_images(project_id: str, request: Request):
         "notice": "ये वास्तविक local AI images हैं। Character consistency prompt-based है, biometric/LoRA identity guarantee नहीं।"}
 
 
+
+def _latest_project_assets(project_id: str, owner: str, asset_type: str) -> dict[int, dict]:
+    """Return the newest owner-scoped asset for each scene."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT id,scene_number,path,metadata_json,created_at FROM phase2_assets "
+            "WHERE owner_username=? AND project_id=? AND asset_type=? ORDER BY created_at DESC",
+            (owner, project_id, asset_type),
+        ).fetchall()
+    latest = {}
+    for row in rows:
+        number = int(row["scene_number"])
+        if number not in latest:
+            try:
+                metadata = json.loads(row["metadata_json"] or "{}")
+            except (TypeError, ValueError):
+                metadata = {}
+            latest[number] = {"id": row["id"], "path": row["path"], "metadata": metadata}
+    return latest
+
+
+def _escape_subtitle_filter_path(path: Path) -> str:
+    value = str(path.resolve()).replace("\\", "\\\\")
+    for char in (":", "'", ",", "[", "]"):
+        value = value.replace(char, "\\" + char)
+    return value
+
+
+def _run_render_command(command: list[str], timeout: int = 900):
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+    except FileNotFoundError:
+        raise HTTPException(status_code=503, detail="FFmpeg/FFprobe उपलब्ध नहीं है। Termux में pkg install ffmpeg करें।") from None
+    except subprocess.TimeoutExpired:
+        raise HTTPException(status_code=504, detail="FFmpeg render 15 मिनट में पूरा नहीं हुआ। Scenes कम करके फिर प्रयास करें।") from None
+    if result.returncode != 0:
+        reason = (result.stderr or result.stdout or "unknown FFmpeg error").strip()[-1200:]
+        raise HTTPException(status_code=502, detail=f"FFmpeg render असफल हुआ: {reason}")
+
+
+@router.post("/projects/{project_id}/render")
+def render_final_video(project_id: str, payload: RenderVideoRequest, request: Request):
+    """Render owner-scoped Phase 2 MP3 + still images + SRT into a real FFmpeg MP4."""
+    ensure_schema()
+    project = _project(project_id, request)
+    scenes = project["output"]["scenes"]
+    if not scenes or len(scenes) > MAX_SCENES:
+        raise HTTPException(status_code=400, detail=f"Scenes की संख्या 1 से {MAX_SCENES} होनी चाहिए।")
+    ffmpeg = os.getenv("SINTU_FFMPEG_BIN", "ffmpeg")
+    ffprobe = os.getenv("SINTU_FFPROBE_BIN", "ffprobe")
+    try:
+        probe = subprocess.run([ffmpeg, "-version"], capture_output=True, text=True, timeout=8, check=False)
+    except (OSError, subprocess.SubprocessError):
+        raise HTTPException(status_code=503, detail="FFmpeg उपलब्ध नहीं है। Termux में pkg install ffmpeg करें।") from None
+    if probe.returncode != 0:
+        raise HTTPException(status_code=503, detail="FFmpeg executable शुरू नहीं हुआ। Termux package जाँचें।")
+
+    owner = _owner(request)
+    audio_assets = _latest_project_assets(project_id, owner, "audio")
+    image_assets = _latest_project_assets(project_id, owner, "image")
+    subtitle_assets = _latest_project_assets(project_id, owner, "subtitle")
+    missing_audio = [i for i in range(1, len(scenes) + 1) if i not in audio_assets]
+    missing_images = [i for i in range(1, len(scenes) + 1) if i not in image_assets]
+    if missing_audio or missing_images or not subtitle_assets:
+        details = []
+        if missing_audio:
+            details.append("MP3 नहीं: " + ", ".join(map(str, missing_audio)))
+        if missing_images:
+            details.append("Image नहीं: " + ", ".join(map(str, missing_images)))
+        if not subtitle_assets:
+            details.append("SRT नहीं")
+        raise HTTPException(status_code=409, detail="पहले Phase 2 में 1-Click Auto पूरा करें। " + " · ".join(details))
+
+    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    VIDEO_DIR.mkdir(parents=True, exist_ok=True)
+    width, height = (1280, 720) if payload.aspect == "landscape" else (720, 1280)
+    fps = 24
+    output_path = VIDEO_DIR / f"sintu-phase4-{uuid.uuid4().hex}.mp4"
+    try:
+        with tempfile.TemporaryDirectory(prefix="render-", dir=str(VIDEO_DIR)) as workdir:
+            work = Path(workdir)
+            concat_lines = []
+            total_duration = 0.0
+            for index in range(1, len(scenes) + 1):
+                audio = _safe_store(Path(audio_assets[index]["path"]), AUDIO_DIR)
+                image = _safe_store(Path(image_assets[index]["path"]), image_generator.IMAGE_DIR)
+                try:
+                    duration = float(audio_assets[index]["metadata"].get("duration_seconds") or 0)
+                except (TypeError, ValueError):
+                    duration = 0.0
+                if duration <= 0 or duration > 3600:
+                    duration, _ = _audio_duration_seconds(audio)
+                total_duration += duration
+                frames = max(1, int(round(duration * fps)))
+                scene_mp4 = work / f"scene-{index:03d}.mp4"
+                zoom = (
+                    f"scale={width*2}:{height*2}:force_original_aspect_ratio=increase,"
+                    f"crop={width*2}:{height*2},"
+                    f"zoompan=z='min(zoom+0.0008,1.12)':"
+                    f"x='iw/2-(iw/zoom/2)+sin(on/45)*iw*0.008':"
+                    f"y='ih/2-(ih/zoom/2)+cos(on/55)*ih*0.006':"
+                    f"d={frames}:s={width}x{height}:fps={fps},format=yuv420p"
+                )
+                _run_render_command([
+                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                    "-loop", "1", "-framerate", str(fps), "-i", str(image),
+                    "-i", str(audio), "-vf", zoom, "-map", "0:v:0", "-map", "1:a:0",
+                    "-t", f"{duration:.3f}", "-r", str(fps), "-c:v", "libx264",
+                    "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+                    "-shortest", "-movflags", "+faststart", str(scene_mp4),
+                ], timeout=600)
+                concat_lines.append("file '" + str(scene_mp4).replace("'", "'\\''") + "'")
+            concat_file = work / "concat.txt"
+            concat_file.write_text("\n".join(concat_lines) + "\n", encoding="utf-8")
+            joined = work / "joined.mp4"
+            _run_render_command([
+                ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                "-f", "concat", "-safe", "0", "-i", str(concat_file),
+                "-c", "copy", str(joined),
+            ], timeout=300)
+            subtitle = _safe_store(Path(next(iter(subtitle_assets.values()))["path"]), AUDIO_DIR)
+            srt_copy = work / "captions.srt"
+            srt_copy.write_bytes(subtitle.read_bytes())
+            subtitle_filter = "subtitles=filename='" + _escape_subtitle_filter_path(srt_copy) + "'"
+            _run_render_command([
+                ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(joined),
+                "-vf", subtitle_filter, "-map", "0:v:0", "-map", "0:a:0",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart",
+                str(output_path),
+            ], timeout=900)
+        if not output_path.is_file() or output_path.stat().st_size < 1024:
+            raise HTTPException(status_code=502, detail="FFmpeg ने valid MP4 output नहीं बनाया।")
+        verify = subprocess.run([
+            ffprobe, "-v", "error", "-show_entries", "format=duration,format_name",
+            "-of", "json", str(output_path),
+        ], capture_output=True, text=True, timeout=20, check=False)
+        if verify.returncode != 0:
+            raise HTTPException(status_code=502, detail="बनी MP4 FFprobe validation में असफल हुई।")
+        info = json.loads(verify.stdout or "{}")
+        actual_duration = float(info.get("format", {}).get("duration") or 0)
+        if actual_duration <= 0 or "mp4" not in str(info.get("format", {}).get("format_name", "")):
+            raise HTTPException(status_code=502, detail="Output container MP4 नहीं है या duration invalid है।")
+        metadata = {
+            "renderer": "FFmpeg", "render_label": "FFmpeg rendered video",
+            "aspect": payload.aspect, "width": width, "height": height, "fps": fps,
+            "duration_seconds": actual_duration, "expected_audio_seconds": round(total_duration, 3),
+            "audio_video_sync": "per-scene MP3 muxed with its scene image; scene duration measured from MP3",
+            "motion": "Ken Burns zoom/pan on every still image", "subtitles": "SRT burned into video",
+            "codec": "H.264 yuv420p + AAC 48 kHz stereo", "size_bytes": output_path.stat().st_size,
+        }
+        video_id = _save_asset(owner, project_id, 0, "video", output_path, metadata)
+    except HTTPException:
+        output_path.unlink(missing_ok=True)
+        raise
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+        output_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=502, detail=f"Video render नहीं बन पाया ({type(exc).__name__}): {str(exc)[:300]}") from None
+
+    return {
+        "project_id": project_id, "asset_id": video_id,
+        "url": f"/api/phase2/assets/{video_id}",
+        "download_url": f"/api/phase2/assets/{video_id}?download=1",
+        "renderer": "FFmpeg", "render_label": "FFmpeg rendered video",
+        "aspect": payload.aspect, "width": width, "height": height,
+        "duration_seconds": actual_duration, "size_bytes": metadata["size_bytes"],
+        "codec": metadata["codec"], "motion": metadata["motion"],
+        "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, Ken Burns zoom/pan motion और SRT subtitles शामिल हैं।",
+    }
+
+
 @router.get("/assets/{asset_id}")
 def get_asset(asset_id: str, request: Request, download: int = 0):
     if not re.fullmatch(r"[a-f0-9]{32}", asset_id):
@@ -916,9 +1094,9 @@ def get_asset(asset_id: str, request: Request, download: int = 0):
     if not row:
         raise HTTPException(status_code=404, detail="Media asset not found.")
     kind = row["asset_type"]
-    base = AUDIO_DIR if kind in {"audio", "subtitle"} else image_generator.IMAGE_DIR
+    base = AUDIO_DIR if kind in {"audio", "subtitle"} else VIDEO_DIR if kind == "video" else image_generator.IMAGE_DIR
     path = _safe_store(Path(row["path"]), base)
-    mime = "audio/mpeg" if kind == "audio" else "application/x-subrip; charset=utf-8" if kind == "subtitle" else "image/jpeg"
+    mime = "audio/mpeg" if kind == "audio" else "application/x-subrip; charset=utf-8" if kind == "subtitle" else "video/mp4" if kind == "video" else "image/jpeg"
     suffix = path.suffix.lower()
     filename = f"sintu-{kind}-scene-{row['scene_number']}{suffix}"
     return FileResponse(path, media_type=mime, filename=filename if download else None)
