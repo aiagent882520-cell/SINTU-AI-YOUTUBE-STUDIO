@@ -554,6 +554,7 @@ def load_project(project_id: str, request: Request):
     project = _project(project_id, request)
     return {
         "id": project["id"], "topic": project["topic"], "language": project["language"],
+        "script": project["output"].get("script", ""),
         "scenes": project["output"]["scenes"],
         "character_bible": project["output"].get("character_bible", []),
         "storyboard_prompts": project["output"].get("storyboard_prompts", []),
