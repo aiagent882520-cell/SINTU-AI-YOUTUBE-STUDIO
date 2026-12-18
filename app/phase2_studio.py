@@ -1166,7 +1166,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             subtitle = _safe_store(Path(next(iter(subtitle_assets.values()))["path"]), AUDIO_DIR)
             srt_copy = work / "captions.srt"
             srt_copy.write_bytes(subtitle.read_bytes())
-            subtitle_filter = "subtitles=filename='" + _escape_subtitle_filter_path(srt_copy) + "'"
+            subtitle_filter = "subtitles=filename='" + _escape_subtitle_filter_path(srt_copy) + "':force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
             actual_render_duration = max(0.1, total_duration - crossfade_seconds * (len(scene_clips) - 1))
             ambience_value = os.getenv("SINTU_DOCUMENTARY_AMBIENCE_FILE", "").strip()
             ambience_path = Path(ambience_value).expanduser() if ambience_value else None
@@ -1311,6 +1311,13 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
                 visual_style=payload.visual_style,
             ), fake_request,
         )
+        non_ai_images = [item.get("scene") for item in auto_result.get("images", [])
+                         if not item.get("ai_generated_by_sintu")]
+        if non_ai_images:
+            raise HTTPException(
+                status_code=503,
+                detail="Complete Auto Film में असली AI image जरूरी है। Cloudflare FLUX free quota/credentials उपलब्ध नहीं; non-AI fallback scenes " + ", ".join(map(str, non_ai_images)) + " को final MP4 में शामिल नहीं किया गया।",
+            )
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(progress=55, message="Voice, SRT और उपलब्ध zero-cost scene images तैयार। अब FFmpeg render शुरू।")
         _RENDER_LOCAL.job_id = job_id
