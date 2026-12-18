@@ -32,11 +32,15 @@ def make_client():
 
 
 
-def valid_documentary_output():
+def valid_documentary_output(style="2d"):
     output = valid_output()
-    prompt = (
+    style_prefix = (
         "hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, "
-        "sixteenth century stone monument exterior in its verified Indian city, aerial drone camera framing, "
+        if style == "2d" else
+        "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, "
+    )
+    prompt = (
+        style_prefix + "sixteenth century stone monument exterior in its verified Indian city, aerial drone camera framing, "
         "golden sunrise atmosphere, detailed pillars and carvings, historically grounded landscape, no text, no logos."
     )
     output["scenes"] = [
@@ -210,7 +214,7 @@ def test_documentary_research_is_required_before_ai_script(monkeypatch, tmp_path
         "commons_candidates": [],
     })
     monkeypatch.setattr(phase1_studio, "generate_text", lambda prompt, workflow, provider: (
-        calls.append(prompt) or {"provider": provider, "model": "test", "output": json.dumps(valid_documentary_output(), ensure_ascii=False)}
+        calls.append(prompt) or {"provider": provider, "model": "test", "output": json.dumps(valid_documentary_output("3d"), ensure_ascii=False)}
     ))
     response = make_client().post("/api/phase1/generate", json={
         "topic": "कुतुब मीनार", "video_format": "documentary",
