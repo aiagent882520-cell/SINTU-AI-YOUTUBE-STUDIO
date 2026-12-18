@@ -830,8 +830,8 @@ def _scene_prompt_package(project: dict, index: int) -> dict:
     ).strip()
     visual_style = project["output"].get("visual_style", "2d")
     style_lock = (
-        ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9. " if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9. ")
-        + "Keep visual identity and color grading coherent. Prioritize the real subject, exterior architecture, aerial context, pillars and carvings. No random close-up faces, no unrelated monks, no invented domes or mismatched architecture. "
+        ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos. " if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos. ")
+        + "Keep the same character identity and costume across every scene; preserve consistent visual identity and color grading. Prioritize the real subject, exterior architecture, aerial context, pillars and carvings. No random close-up faces, no unrelated monks, no invented domes or mismatched architecture. "
     )
     full_prompt = (
         style_lock + "Character continuity: " + character_lock +
