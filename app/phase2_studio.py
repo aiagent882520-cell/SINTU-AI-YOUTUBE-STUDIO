@@ -7,6 +7,7 @@ separate explicit Owner/admin gates when zero-cost mode is disabled.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -14,6 +15,8 @@ import sqlite3
 import subprocess
 import tempfile
 import uuid
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -204,6 +207,41 @@ def _future_paid_auto_image(prompt: str, width: int, height: int) -> tuple[bytes
         return None
 
 
+
+def _cloudflare_workers_ai_image(prompt: str) -> tuple[bytes, str] | None:
+    """Call Cloudflare FLUX.1 schnell only when both credentials are configured."""
+    account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    api_token = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+    if not account_id or not api_token:
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", account_id):
+        return None
+    endpoint = (
+        "https://api.cloudflare.com/client/v4/accounts/"
+        + account_id
+        + "/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    )
+    body = json.dumps({"prompt": prompt[:2048], "steps": 4}).encode("utf-8")
+    req = urllib.request.Request(
+        endpoint, data=body, method="POST",
+        headers={"Authorization": "Bearer " + api_token,
+                 "Content-Type": "application/json", "Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=120) as response:
+            payload = json.loads(response.read(30 * 1024 * 1024).decode("utf-8"))
+        encoded = (payload.get("result") or {}).get("image")
+        if payload.get("success") is not True or not isinstance(encoded, str) or not encoded:
+            return None
+        raw = base64.b64decode(encoded, validate=True)
+        if len(raw) < 128 or len(raw) > 20 * 1024 * 1024:
+            return None
+        return raw, "@cf/black-forest-labs/flux-1-schnell"
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError,
+            ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return None
+
+
 def _generate_auto_scene_image(project: dict, index: int, request: Request,
                                aspect: str, audio_duration: float) -> dict:
     prompt = _auto_scene_visual_prompt(project, index)
@@ -216,23 +254,29 @@ def _generate_auto_scene_image(project: dict, index: int, request: Request,
     source = None
     notice = None
 
-    paid = _future_paid_auto_image(prompt, width, height)
-    if paid is not None:
-        raw, provider = paid
-        source = "openai_image_api"
-        notice = "Owner-authorized OpenAI image API output; review usage and billing."
+    cloudflare = _cloudflare_workers_ai_image(prompt)
+    if cloudflare is not None:
+        raw, model = cloudflare
+        provider = "Cloudflare Workers AI (Flux Schnell)"
+        source = "cloudflare_workers_ai_flux_schnell"
+        notice = "असली AI image Cloudflare Workers AI FLUX.1 schnell से बनी।"
     else:
-        try:
-            raw, provenance = image_generator.fetch_documentary_image(prompt)
-            provider = "Wikimedia Commons (licensed real photograph)"
-            source = "wikimedia"
-            notice = "Wikimedia Commons की वास्तविक फोटो; AI-generated नहीं। License और attribution metadata देखें।"
-        except Exception:
-            # Wikimedia miss, offline state, timeout or provider error: deterministic local fallback.
-            raw = image_generator.generate_procedural_scene_bytes(prompt, width, height)
-            provider = "SINTU Procedural Art (offline)"
-            source = "procedural"
-            notice = "Offline procedural illustration; generative-AI image नहीं। Wikimedia अनुपलब्ध होने पर automatic fallback।"
+        paid = _future_paid_auto_image(prompt, width, height)
+        if paid is not None:
+            raw, provider = paid
+            source = "openai_image_api"
+            notice = "Owner-authorized OpenAI image API output; review usage and billing."
+        else:
+            try:
+                raw, provenance = image_generator.fetch_documentary_image(prompt)
+                provider = "Wikimedia Commons (licensed real photograph)"
+                source = "wikimedia"
+                notice = "Wikimedia Commons की वास्तविक फोटो; AI-generated नहीं। License और attribution metadata देखें।"
+            except Exception:
+                raw = image_generator.generate_procedural_scene_bytes(prompt, width, height)
+                provider = "SINTU Procedural Art (offline)"
+                source = "procedural"
+                notice = "Offline procedural illustration; generative-AI image नहीं। Wikimedia अनुपलब्ध होने पर automatic fallback।"
 
     image_id, image, path = image_generator._save_generated_image(raw)
     metadata = {
@@ -241,7 +285,7 @@ def _generate_auto_scene_image(project: dict, index: int, request: Request,
         "width": image.width, "height": image.height, "format": "JPEG",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "auto_produced": True, "audio_duration_seconds": audio_duration,
-        "ai_generated_by_sintu": source == "openai_image_api",
+        "ai_generated_by_sintu": source in {"openai_image_api", "cloudflare_workers_ai_flux_schnell"},
         "notice": notice,
     }
     if provenance is not None:
@@ -851,9 +895,13 @@ def image_provider_status():
     local = comfyui_client.image_workflow_status()
     return {
         "zero_cost_mode": os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true",
-        "default_provider": "wikimedia_then_procedural",
-        "automatic_provider": "wikimedia_then_procedural",
+        "default_provider": "cloudflare_workers_ai_flux_schnell",
+        "automatic_provider": "cloudflare_workers_ai_flux_schnell_then_wikimedia_then_procedural",
         "providers": [
+            {"id": "cloudflare_workers_ai_flux_schnell", "label": "Cloudflare Workers AI (Free Tier) · FLUX Schnell",
+             "status": "configured" if os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() and os.getenv("CLOUDFLARE_API_TOKEN", "").strip() else "needs_setup",
+             "zero_cost": True, "automatic": True, "optional": False,
+             "reason": "FLUX.1 schnell auto-priority. Workers Free includes 10,000 Neurons/day; configure Account ID + API Token in .env."},
             {"id": "comfyui_local", "label": "ComfyUI Local AI (Optional)", "status": "available" if local.get("available") else "not_ready",
              "zero_cost": True, "automatic": False, "optional": True, "reason": local.get("reason") or "Local model and workflow required."},
             {"id": "gemini_image_api", "label": "Gemini API Image", "status": "locked",
@@ -867,7 +915,7 @@ def image_provider_status():
             {"id": "openai_paid_image", "label": "OpenAI Paid Image API", "status": "locked",
              "zero_cost": False, "automatic": False, "reason": "Blocked while SINTU_ZERO_COST_MODE=true; no automatic paid fallback."}
         ],
-        "notice": "One-Click Auto uses Wikimedia Commons first and offline procedural art as fallback. Manual app upload remains optional; ComfyUI is optional. Hugging Face Inference Providers are not called in zero-cost mode. Paid image API requires zero-cost mode off plus separate explicit Owner/admin gates."
+        "notice": "One-Click Auto tries Cloudflare Workers AI FLUX.1 schnell first when configured, then Wikimedia Commons, then offline procedural art. In SINTU_ZERO_COST_MODE=true Cloudflare is allowed; all other paid APIs remain locked. Workers Free includes 10,000 Neurons/day; keep the account on Workers Free for strict ₹0."
     }
 
 
