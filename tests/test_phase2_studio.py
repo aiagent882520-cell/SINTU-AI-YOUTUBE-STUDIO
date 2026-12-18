@@ -828,7 +828,9 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
     assert response.status_code == 200, response.text
     assert any("xfade=transition=fade" in " ".join(command) for command in commands)
     assert any("acrossfade=" in " ".join(command) for command in commands)
-    assert any("anoisesrc=color=pink" in " ".join(command) for command in commands)
+    assert any("aevalsrc=0.20*sin(2*PI*55*t)" in " ".join(command) for command in commands)
+    assert any("volume=0.126" in " ".join(command) for command in commands)
+    assert "auto-generated -18 dB cinematic ambient drone" in response.json()["notice"]
     assert any("volume=0.126" in " ".join(command) for command in commands)
     assert response.json()["renderer"] == "FFmpeg"
 
