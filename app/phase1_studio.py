@@ -165,6 +165,21 @@ def _prompt(payload: GenerateInput) -> str:
         "CREATE": "Create a complete production-ready first draft with detailed scenes and practical camera direction.",
         "REFINE": "Improve the supplied previous package according to the refinement request. Preserve correct details and return the full revised package.",
     }[payload.mode]
+    documentary_instructions = ""
+    if payload.video_format == "documentary":
+        documentary_instructions = """
+DOCUMENTARY VIDEO PRESET — ADVANCED MULTI-SCENE STORYBOARD ENGINE (MANDATORY):
+- Generate exactly 12 sequential scenes (never fewer than 10 and never more than 12) that tell one complete documentary story: suspenseful hook, geographic context, historical setting, origins, people/culture, evidence and architecture, investigation, mystery/turning point, consequences, present-day relevance, and memorable conclusion.
+- STRICT VISUAL VARIETY: every scene must use a different camera angle/framing AND a different physical location or clearly distinct viewpoint from the immediately previous scene. Never repeat an interior, doorway, aerial composition, camera position, or near-identical frame in consecutive scenes.
+- Use a varied shot progression across the 12 scenes: extreme-wide aerial/drone exterior establishing view; grand exterior/entrance with surrounding landscape and people; atmospheric historical reconstruction with period-accurate people/culture; architectural macro/detail close-up; interior/sanctum only when historically relevant; elevated oblique/site-plan view; ground-level tracking/crowd/environment shot; evidence/artifact investigation close-up; dramatic mystery/turning-point composition; regional landscape/context wide shot; present-day exterior/cultural continuity; outro wide sunset/sunrise montage. Adapt locations and facts to the actual topic; do not force a temple interior or invent a monument.
+- Every scene's image_prompt and visual_prompt must each contain 25–40 or more meaningful English words (target 35–55 words), explicitly specifying subject, distinct location, camera angle/framing, lighting/time of day, atmosphere/environment/people, historical period accuracy, and composition. Avoid short generic phrases and avoid reusing the same prompt structure verbatim.
+- Every scene must have a unique camera_direction shot and movement; alternate aerial, wide, eye-level, low-angle, macro, over-shoulder, elevated and tracking perspectives. State a purposeful cinematic movement such as slow push-in, pull-back, lateral pan, crane rise, or orbit.
+- Open with a 15–25 second suspenseful but fact-responsible hook. Build deep historical/contextual narrative: chronology, geography, causes, people and institutions, technology/material culture, consequences, competing interpretations and uncertainties. Separate established facts from hypotheses and flag claims requiring source verification.
+- Structure a compelling arc: hook, context, investigation/evidence, turning point, consequences and memorable conclusion. Avoid repetitive generic filler.
+- Write every scene's dialogue_or_narration for Pratham's clear Hindi male voice-over: natural spoken Devanagari, pronounceable names, short breath-friendly sentences, purposeful pauses, dramatic emphasis, and no spoken stage directions.
+- Every English visual prompt must end with this exact style suffix: cinematic 2D documentary film still, ultra-detailed realistic historical illustration, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos.
+- Label reconstructions as illustrative reconstruction, never archival evidence. Give each scene a curiosity bridge/transition. Never fabricate quotations, dates, primary sources, historical locations, or evidence.
+"""
     return f"""You are the Hindi-first SINTU AI YOUTUBE STUDIO script and scene architect.
 Return ONLY one valid JSON object. No markdown fences, no text outside JSON.
 Use {language} for all user-facing creative content. Tone: {payload.tone}.
@@ -172,6 +187,7 @@ Topic: {payload.topic}
 Video format: {payload.video_format}
 Mode: {payload.mode}
 Task: {mode_instructions}
+{documentary_instructions}
 Refinement request: {payload.refinement or "No extra refinement request."}
 Previous package (if any): {json.dumps(payload.previous_output, ensure_ascii=False)[:18000]}
 Research must be a research outline, not fabricated live research. Never invent sources, citations, current facts, or statistics. Clearly flag claims needing verification.

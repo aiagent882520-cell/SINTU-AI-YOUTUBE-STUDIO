@@ -158,3 +158,22 @@ def test_hindi_script_requires_english_visual_prompts_and_historical_fact_guard(
     assert "historical proper nouns" in prompt
     assert "FACT GUARD" in prompt
     assert "Never rename, corrupt spelling" in prompt
+
+
+def test_documentary_preset_prompt_has_suspense_history_pratham_and_visual_contract():
+    payload = phase1_studio.GenerateInput(
+        topic="सिंधु घाटी सभ्यता के पतन का रहस्य", video_format="documentary",
+        language="hindi", tone="documentary", mode="CREATE", provider="local"
+    )
+    prompt = phase1_studio._prompt(payload)
+    assert "DOCUMENTARY VIDEO PRESET — ADVANCED MULTI-SCENE STORYBOARD ENGINE (MANDATORY)" in prompt
+    assert "15–25 second suspenseful" in prompt
+    assert "deep historical/contextual narrative" in prompt
+    assert "Pratham's clear Hindi male voice-over" in prompt
+    assert "Every scene's image_prompt and visual_prompt must each contain 25–40 or more meaningful English words" in prompt
+    assert "never archival evidence" in prompt
+    assert "exactly 12 sequential scenes" in prompt
+    assert "STRICT VISUAL VARIETY" in prompt
+    assert "different camera angle/framing" in prompt
+    assert "25–40 or more meaningful English words" in prompt
+    assert "cinematic 2D documentary film still" in prompt
