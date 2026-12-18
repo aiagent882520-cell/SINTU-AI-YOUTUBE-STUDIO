@@ -25,7 +25,7 @@
 <div><label for="refinement">REFINE निर्देश (वैकल्पिक)</label><input id="refinement" maxlength="4000" placeholder="कहानी और मजबूत करें, scene 3 बदलें…"></div>
 </div>
 <p class="hint">Gemini और Groq की keys केवल server के सुरक्षित .env / Secrets में रखें—इस पेज में कभी नहीं। FREE Auto पहले Gemini, फिर Groq और अंत में Local AI आजमाता है। Free quota खत्म होने पर अगला free विकल्प चलेगा; कोई paid API call नहीं होगी।</p>
-<button id="generate" type="submit">AI से प्रोजेक्ट तैयार करें</button><p id="notice" role="status" aria-live="polite"></p>
+<button id="generate" type="submit">AI से प्रोजेक्ट तैयार करें</button> <button id="autoFilm" type="button">🎬 Complete Auto Film (Topic → MP4)</button><p id="notice" role="status" aria-live="polite"></p><div id="autoFilmResult" class="output-card" hidden></div>
 </form>
 </section>
 <section class="panel"><div class="section-head"><h2>मेरे सेव किए प्रोजेक्ट</h2><button id="refreshProjects" class="secondary" type="button">Refresh</button></div><div id="projects" class="project-list">लोड हो रहा है…</div></section>
