@@ -797,10 +797,10 @@ def _scene_prompt_package(project: dict, index: int) -> dict:
         + str(c.get("visual_continuity_en") or c.get("continuity_rules", ""))
         for c in characters if isinstance(c, dict)
     ).strip()
+    visual_style = project["output"].get("visual_style", "2d")
     style_lock = (
-        "Consistent cinematic documentary visual language, realistic lighting, "
-        "coherent color grade, same character identity, face, age, hairstyle and costume "
-        "across every scene. "
+        ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9. " if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9. ")
+        + "Keep visual identity and color grading coherent. Prioritize the real subject, exterior architecture, aerial context, pillars and carvings. No random close-up faces, no unrelated monks, no invented domes or mismatched architecture. "
     )
     full_prompt = (
         style_lock + "Character continuity: " + character_lock +
@@ -1172,7 +1172,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                     "-filter_complex", f"[0:v]{subtitle_filter}[v];[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];[1:a]lowpass=f=220,volume=0.126[amb];[main][amb]amix=inputs=2:duration=first:dropout_transition=2[a]",
                     "-map", "[v]", "-map", "[a]", 
                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-                    "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
                     str(output_path),
                 ], timeout=900)
         if not output_path.is_file() or output_path.stat().st_size < 1024:
