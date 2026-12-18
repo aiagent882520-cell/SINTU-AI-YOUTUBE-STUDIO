@@ -63,6 +63,50 @@ else
   say "llama-server binary already installed."
 fi
 
+MODEL_FILE="$HOME/.sintu/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+AI_STATUS="$("$PYTHON" - "$ROOT" <<'PY'
+import os, sys, json
+from pathlib import Path
+from dotenv import load_dotenv
+root = Path(sys.argv[1])
+load_dotenv(root / ".env", override=False)
+gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+gemini_free = bool(os.getenv("GEMINI_API_KEY", "").strip()) and gemini_model in {"gemini-2.5-flash", "gemini-2.5-flash-lite"}
+groq_free = bool(os.getenv("GROQ_API_KEY", "").strip()) and groq_model in {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"}
+zero_cost = os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() in {"1", "true", "yes", "on"}
+print(json.dumps({"zero_cost_mode": zero_cost, "gemini_free_ready": gemini_free, "groq_free_ready": groq_free}))
+PY
+)"
+say "Free text AI readiness (no keys shown): $AI_STATUS"
+if [ -s "$MODEL_FILE" ] && [ "$RAM_KB" -ge 900000 ] && command -v llama-server >/dev/null 2>&1; then
+  if command -v curl >/dev/null 2>&1 && curl -fsS http://127.0.0.1:8080/v1/models >/dev/null 2>&1; then
+    say "Local llama.cpp AI server is already responding on 127.0.0.1:8080."
+  elif ! printf '%s' "$AI_STATUS" | grep -q '"gemini_free_ready": true\|"groq_free_ready": true'; then
+    if command -v curl >/dev/null 2>&1 || pkg install -y curl; then
+      mkdir -p "$HOME/.sintu/logs"
+      say "Starting the existing verified 0.5B local model on loopback (no model download)."
+      nohup bash "$ROOT/scripts/start_local_ai_termux.sh" > "$HOME/.sintu/logs/local-ai.log" 2>&1 < /dev/null &
+      for attempt in $(seq 1 20); do
+        if curl -fsS http://127.0.0.1:8080/v1/models >/dev/null 2>&1; then
+          say "Local llama.cpp server is READY at http://127.0.0.1:8080/v1."
+          break
+        fi
+        sleep 1
+      done
+      if ! curl -fsS http://127.0.0.1:8080/v1/models >/dev/null 2>&1; then
+        say "WARNING: local AI did not become ready; inspect ~/.sintu/logs/local-ai.log."
+      fi
+    else
+      say "curl unavailable; local AI server was not started."
+    fi
+  else
+    say "A configured Gemini/Groq Free model is available; local AI was not started to conserve phone RAM."
+  fi
+else
+  say "Existing local Qwen model not found or RAM below 900 MB; local AI server not started."
+fi
+
 say "AI model download intentionally skipped: current free RAM is below the conservative 1.5 GiB threshold."
 say "ComfyUI and Stable Diffusion installation skipped: Android/Termux compatibility and memory are insufficient."
 say "No render or public upload was started during dependency setup."
