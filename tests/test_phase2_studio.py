@@ -882,6 +882,59 @@ def test_background_render_job_returns_progress_and_owner_scoped_result(monkeypa
 
 
 
+def test_auto_film_accepts_only_reusable_license_wikimedia_fallback(monkeypatch):
+    from types import SimpleNamespace
+
+    jobs = {}
+    monkeypatch.setattr(phase2_studio, "_RENDER_JOBS", jobs)
+    monkeypatch.setattr(phase2_studio.phase1_studio, "generate", lambda *args: {
+        "id": "b" * 32, "research_source_count": 5,
+        "output": {"scenes": [{"scene": 1}]},
+    })
+    monkeypatch.setattr(phase2_studio, "auto_produce_project", lambda *args: {
+        "images": [{
+            "scene": 1, "source": "wikimedia", "ai_generated_by_sintu": False,
+            "license_provenance": {
+                "license": "CC BY 4.0",
+                "source_url": "https://commons.wikimedia.org/wiki/File:Example.jpg",
+                "file_url": "https://upload.wikimedia.org/example.jpg",
+            },
+        }],
+        "audio": [{"scene": 1}], "subtitle": {"format": "SRT"},
+    })
+    monkeypatch.setattr(phase2_studio, "render_final_video", lambda *args: {
+        "asset_id": "c" * 32, "url": "/final.mp4",
+    })
+    job_id = "d" * 32
+    owner = "e2e-test-owner"
+    jobs[job_id] = {"job_id": job_id, "owner": owner, "status": "queued", "progress": 0}
+    payload = phase2_studio.AutoFilmRequest(topic="प्राचीन मंदिर", provider="auto", voice="pratham")
+    phase2_studio._run_auto_film_job(job_id, payload, owner)
+    assert jobs[job_id]["status"] == "completed"
+    assert jobs[job_id]["result"]["video"]["url"] == "/final.mp4"
+
+
+def test_auto_film_rejects_procedural_image_fallback(monkeypatch):
+    jobs = {}
+    monkeypatch.setattr(phase2_studio, "_RENDER_JOBS", jobs)
+    monkeypatch.setattr(phase2_studio.phase1_studio, "generate", lambda *args: {
+        "id": "f" * 32, "research_source_count": 5,
+        "output": {"scenes": [{"scene": 1}]},
+    })
+    monkeypatch.setattr(phase2_studio, "auto_produce_project", lambda *args: {
+        "images": [{"scene": 1, "source": "procedural", "ai_generated_by_sintu": False}],
+        "audio": [{"scene": 1}], "subtitle": {"format": "SRT"},
+    })
+    monkeypatch.setattr(phase2_studio, "render_final_video", lambda *args: pytest.fail("must not render unlicensed procedural fallback"))
+    job_id = "1" * 32
+    owner = "e2e-test-owner"
+    jobs[job_id] = {"job_id": job_id, "owner": owner, "status": "queued", "progress": 0}
+    payload = phase2_studio.AutoFilmRequest(topic="प्राचीन मंदिर", provider="auto", voice="pratham")
+    phase2_studio._run_auto_film_job(job_id, payload, owner)
+    assert jobs[job_id]["status"] == "failed"
+    assert "reusable-license Wikimedia" in jobs[job_id]["error"]
+
+
 def test_complete_auto_film_job_chains_research_media_and_render(monkeypatch, tmp_path):
     import time
     from types import SimpleNamespace
