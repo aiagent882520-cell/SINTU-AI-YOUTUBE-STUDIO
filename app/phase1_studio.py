@@ -1,7 +1,7 @@
-"""Phase 1 Hindi-first script and scene studio.
+"""Phase 1 Hindi-first documentary research, script and scene studio.
 
-This module creates text-only production packages. It does not generate images,
-audio, video, perform live research, or publish content.
+Documentary topics are researched before script generation; media production is
+handled by Phase 2. Research references are retained with explicit limitations.
 """
 from __future__ import annotations
 
