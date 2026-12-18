@@ -1342,12 +1342,24 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
                 visual_style=payload.visual_style,
             ), fake_request,
         )
-        non_ai_images = [item.get("scene") for item in auto_result.get("images", [])
-                         if not item.get("ai_generated_by_sintu")]
-        if non_ai_images:
+        rejected_images = []
+        for item in auto_result.get("images", []):
+            if item.get("ai_generated_by_sintu"):
+                continue
+            provenance = item.get("license_provenance")
+            reusable_commons = (
+                item.get("source") == "wikimedia"
+                and isinstance(provenance, dict)
+                and bool(provenance.get("license"))
+                and bool(provenance.get("source_url"))
+                and bool(provenance.get("file_url"))
+            )
+            if not reusable_commons:
+                rejected_images.append(item.get("scene"))
+        if rejected_images:
             raise HTTPException(
                 status_code=503,
-                detail="Complete Auto Film में असली AI image जरूरी है। Cloudflare FLUX free quota/credentials उपलब्ध नहीं; non-AI fallback scenes " + ", ".join(map(str, non_ai_images)) + " को final MP4 में शामिल नहीं किया गया।",
+                detail="Complete Auto Film में हर scene के लिए Cloudflare FLUX AI या स्पष्ट reusable-license Wikimedia फोटो जरूरी है। बिना license/provenance वाले scenes " + ", ".join(map(str, rejected_images)) + " final MP4 में शामिल नहीं हुए।",
             )
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(progress=55, message="Voice, SRT और उपलब्ध zero-cost scene images तैयार। अब FFmpeg render शुरू।")
