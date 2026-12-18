@@ -1196,7 +1196,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                     f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];"
                     f"[1:a]volume=0.126,atrim=duration={actual_render_duration:.3f},"
                     f"asetpts=PTS-STARTPTS[amb];"
-                    f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2,"
+                    f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,"
                     f"afade=t=in:st=0:d=1,afade=t=out:st={fade_out_start:.3f}:d=1[a]"
                 )
                 _run_render_command([
@@ -1219,7 +1219,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                     f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,lowpass=f=180,"
                     f"volume=0.126,afade=t=in:st=0:d=2,"
                     f"afade=t=out:st={max(0.0, actual_render_duration - 2.0):.3f}:d=2[amb];"
-                    f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2[a]",
+                    f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[a]",
                     "-map", "[v]", "-map", "[a]", 
                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
