@@ -126,16 +126,16 @@ Example:
 
 Allowed actions (exactly): `git_status`, `git_pull_ff_only`, `run_tests`, `main_worktree_tests`, `compile_check`, `automation_self_test`, `health_audit`, `operational_readiness`, `live_preflight`, `engine_probe`, `safe_optional_install`, `restart_services`, `media_repair`, `media_forensics`, `media_forensics_legacy`, `watchdog_recovery_test`, `offline_video_e2e`, `full_self_test`, `full_studio_e2e`, `phase2_documentary_e2e`.
 
-The first line of the issue body must be one single-line JSON object with `action` required and no keys other than `action`, `topic`, and `test_path`. Optional explanatory Markdown may follow on later lines; do not put prose before the JSON line. `test_path` is optional only for
+The first line of the issue body must be one single-line JSON object with `action` required and no keys other than `action`, `topic`, `test_path`, and `visual_style`. Optional explanatory Markdown may follow on later lines; do not put prose before the JSON line. `test_path` is optional only for
 `run_tests` and must name an existing Python file directly inside `tests/`;
 without it, the full pytest suite runs. `main_worktree_tests` accepts no extra fields and runs against a dedicated clean worktree, preserving local changes in the user's primary checkout. `topic` is optional only for
-`offline_video_e2e`, `full_self_test`, and `full_studio_e2e`, and must contain
-1–300 characters. Every other action accepts no additional fields. For example,
+`offline_video_e2e`, `full_self_test`, `full_studio_e2e`, and `phase2_documentary_e2e`, and must contain
+1–300 characters. `visual_style` is accepted only for `phase2_documentary_e2e` and must be `2d` or `3d`. Every other action accepts no additional fields. For example,
 `full_project_task`, `priority`, `goals`, and `constraints` are not supported.
 
 `SINTU_AUTOMATION_ONLY` defaults to `true`. In this mode,
 `offline_video_e2e`, `full_self_test`, `full_studio_e2e`, and `media_repair` are
-rejected. `media_repair` invokes `repair_media.py --apply`: it backs up then
+rejected. `phase2_documentary_e2e` is a separately allowlisted local acceptance run: it creates local media only and never uploads or publishes. `media_repair` invokes `repair_media.py --apply`: it backs up then
 replaces existing MP4 files, so it remains blocked by default and must never be
 queued without explicit owner authorization and a reviewed backup plan.
 
