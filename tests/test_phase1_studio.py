@@ -31,6 +31,22 @@ def make_client():
     return TestClient(app)
 
 
+
+def valid_documentary_output():
+    output = valid_output()
+    prompt = (
+        "hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, "
+        "sixteenth century stone monument exterior in its verified Indian city, aerial drone camera framing, "
+        "golden sunrise atmosphere, detailed pillars and carvings, historically grounded landscape, no text, no logos."
+    )
+    output["scenes"] = [
+        {**output["scenes"][0], "scene": i, "image_prompt": prompt,
+         "visual_prompt": prompt, "source_ids": ["wiki-1"]}
+        for i in range(1, 13)
+    ]
+    return output
+
+
 def test_parse_output_accepts_complete_structured_package():
     parsed = phase1_studio._parse_output(json.dumps(valid_output(), ensure_ascii=False))
     assert parsed["scenes"][0]["scene"] == 1
@@ -99,7 +115,7 @@ def test_prompt_contains_hindi_mode_and_no_fake_media_claims():
 
 def test_generate_persists_sqlite_and_exports_json_markdown(monkeypatch, tmp_path):
     monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
-    output = valid_output()
+    output = valid_documentary_output()
     calls = {}
 
     def fake_generate(prompt, workflow, provider):
@@ -194,7 +210,7 @@ def test_documentary_research_is_required_before_ai_script(monkeypatch, tmp_path
         "commons_candidates": [],
     })
     monkeypatch.setattr(phase1_studio, "generate_text", lambda prompt, workflow, provider: (
-        calls.append(prompt) or {"provider": provider, "model": "test", "output": json.dumps(valid_output(), ensure_ascii=False)}
+        calls.append(prompt) or {"provider": provider, "model": "test", "output": json.dumps(valid_documentary_output(), ensure_ascii=False)}
     ))
     response = make_client().post("/api/phase1/generate", json={
         "topic": "कुतुब मीनार", "video_format": "documentary",
