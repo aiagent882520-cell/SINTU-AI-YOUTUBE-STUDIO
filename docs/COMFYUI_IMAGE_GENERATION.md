@@ -92,3 +92,22 @@ The default SINTU configuration includes `workflows/comfyui/sd15_image_api.json`
 The bundled default supports prompt, negative prompt, portrait/landscape/square dimensions, random seed, KSampler inference and local SaveImage output. Model weights are deliberately not included because of size and model-specific licensing. A real inference still requires ComfyUI and a compatible checkpoint to be installed and running.
 
 For the bundled workflow, keep `COMFYUI_IMAGE_WORKFLOW_PATH=` blank and set `COMFYUI_IMAGE_CHECKPOINT=` blank for auto-selection, or use the exact model filename. Set `SINTU_IMAGE_GENERATION_MODE=ai` to require generative AI and reject procedural fallback. Diagnostics expose the selected checkpoint and fail closed when no checkpoint is installed.
+
+
+## Direct live ComfyUI image acceptance
+
+After the local ComfyUI server and checkpoint are configured, run one isolated
+real inference before attempting a full documentary:
+
+```bash
+python scripts/live_e2e.py --generate-image --topic "प्राचीन भारतीय किले का सिनेमाई दृश्य"
+```
+
+This is an explicit live operation, not part of ordinary offline CI. It first
+requires the ComfyUI workflow to be reachable and valid, then generates one
+scene image and independently decodes the saved JPEG. Acceptance requires
+the exact `ComfyUI (local AI)` provider, 1360x768 dimensions, a non-empty
+image file, and a matching provenance sidecar. Procedural art and Wikimedia
+photographs are rejected. The report includes the local file path and byte
+count. No upload, publication, paid provider, or remote ComfyUI endpoint is
+used.
