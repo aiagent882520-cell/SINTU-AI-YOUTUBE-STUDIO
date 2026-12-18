@@ -209,7 +209,7 @@ def test_documentary_research_is_required_before_ai_script(monkeypatch, tmp_path
     calls = []
     monkeypatch.setattr(phase1_studio, "research_topic", lambda topic: {
         "topic": topic, "research_status": "sources_found_secondary_review_required",
-        "sources": [{"id": "wiki-12", "title": "Qutb Minar", "url": "https://en.wikipedia.org/wiki/Qutb_Minar",
+        "sources": [{"id": "wiki-1", "title": "Qutb Minar", "url": "https://en.wikipedia.org/wiki/Qutb_Minar",
                      "extract": "Qutb Minar is in Delhi."}],
         "commons_candidates": [],
     })
