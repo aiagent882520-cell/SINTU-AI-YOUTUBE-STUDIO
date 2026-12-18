@@ -160,6 +160,32 @@ def _parse_output(raw: str) -> dict:
     return result
 
 
+def _validate_documentary_output(output: dict, research: dict, visual_style: str) -> None:
+    scenes = output.get("scenes") or []
+    if len(scenes) != 12:
+        raise HTTPException(status_code=502, detail=f"Documentary fact/scene gate: exactly 12 scenes required; AI returned {len(scenes)}. Output save नहीं हुआ।")
+    source_ids = {
+        str(source.get("id")) for source in (research.get("sources") or [])
+        if isinstance(source, dict) and source.get("id")
+    }
+    if not source_ids:
+        raise HTTPException(status_code=503, detail="Documentary fact gate: research source IDs उपलब्ध नहीं हैं।")
+    required_style = (
+        "hand-crafted 2D cinematic documentary film illustration"
+        if visual_style == "2d" else "photorealistic 3D CGI documentary render"
+    )
+    for index, scene in enumerate(scenes, 1):
+        for field in ("image_prompt", "visual_prompt"):
+            prompt = str(scene.get(field) or "").strip()
+            if len(re.findall(r"\\b[\\w'-]+\\b", prompt)) < 25:
+                raise HTTPException(status_code=502, detail=f"Documentary scene {index}: {field} में कम से कम 25 English words चाहिए। Output save नहीं हुआ।")
+            if required_style not in prompt:
+                raise HTTPException(status_code=502, detail=f"Documentary scene {index}: {field} में चुना हुआ {visual_style.upper()} style नहीं है। Output save नहीं हुआ।")
+        cited = scene.get("source_ids")
+        if not isinstance(cited, list) or not cited or not any(str(item) in source_ids for item in cited):
+            raise HTTPException(status_code=502, detail=f"Documentary scene {index}: valid research source_ids नहीं मिले। Unsupported scene save नहीं हुआ।")
+
+
 def _prompt(payload: GenerateInput, research: dict | None = None) -> str:
     language = "स्वाभाविक हिंदी (देवनागरी)" if payload.language == "hindi" else "clear natural English"
     mode_instructions = {
@@ -204,7 +230,7 @@ Return this exact JSON shape:
 {{
  "research_outline":[{{"question":"...","notes":"...","verification_needed":true}}],
  "script":"Full narration/dialogue script",
- "scenes":[{{"scene":1,"duration_seconds":10,"purpose":"...","visual_description":"...","image_prompt":"Detailed English-only image prompt...","visual_prompt":"Detailed English-only visual prompt...","dialogue_or_narration":"...","transition":"...","story_beat":"..."}}],
+ "scenes":[{{"scene":1,"duration_seconds":10,"purpose":"...","visual_description":"...","image_prompt":"Detailed English-only image prompt...","visual_prompt":"Detailed English-only visual prompt...","source_ids":["wiki-123"],"dialogue_or_narration":"...","transition":"...","story_beat":"..."}}],
  "character_bible":[{{"name":"...","role":"...","appearance":"...","personality":"...","continuity_rules":"..."}}],
  "storyboard_prompts":[{{"scene":1,"prompt":"...","negative_prompt":"...","aspect_ratio":"16:9"}}],
  "camera_direction":[{{"scene":1,"shot":"...","movement":"...","lens_or_framing":"...","reason":"..."}}],
@@ -282,6 +308,8 @@ def generate(payload: GenerateInput, request: Request):
     except ProviderRequestError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     output = _parse_output(result["output"])
+    if payload.video_format == "documentary":
+        _validate_documentary_output(output, research or {}, payload.visual_style)
     output["visual_style"] = payload.visual_style
     output["research"] = research or {"research_status": "not_required", "sources": []}
     output["research_performed_before_script"] = bool(research and research.get("sources"))
