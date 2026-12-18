@@ -8,7 +8,7 @@
 <body>
 <header><nav><a href="/">← Main Studio</a> · <a href="/phase2">Phase 2 →</a></nav><div><strong>SINTU AI YOUTUBE STUDIO</strong><span>Phase 1 · Script & Scene Studio</span></div><span id="apiState" role="status">API जाँच रहे हैं…</span></header>
 <main>
-<section class="intro"><p class="eyebrow">HINDI-FIRST CREATOR WORKSPACE</p><h1>अपने विचार को पूरी कहानी और दृश्य योजना में बदलें।</h1><p>PLAN · CREATE · REFINE — AI text package, SQLite save और JSON/Markdown export.</p></section>
+<section class="intro"><p class="eyebrow">HINDI-FIRST CREATOR WORKSPACE</p><h1>अपने विचार को पूरी कहानी और दृश्य योजना में बदलें।</h1><p>PLAN · CREATE · REFINE — पहले Wikipedia research, फिर original script और 2D/3D storyboard.</p></section>
 <section class="panel">
 <h2>नया प्रोजेक्ट</h2>
 <form id="studioForm">
@@ -16,6 +16,7 @@
 <div class="fields">
 <div><label for="format">वीडियो फॉर्मेट</label><select id="format"><option value="short">Short</option><option value="long">Long Video</option><option value="documentary">Documentary Video Preset (₹0)</option><option value="film">Film</option><option value="series">Series</option></select></div>
 <div><label for="language">Output भाषा</label><select id="language"><option value="hindi">Hindi-first (देवनागरी)</option><option value="english">English</option></select></div>
+<div><label for="visualStyle">Documentary Visual Style</label><select id="visualStyle"><option value="2d">2D Cinematic Documentary</option><option value="3d">3D Cinematic Documentary</option></select></div>
 <div><label for="tone">Tone</label><select id="tone"><option value="engaging">Engaging</option><option value="cinematic">Cinematic</option><option value="educational">Educational</option><option value="documentary">Serious documentary</option><option value="emotional">Emotional</option><option value="mystery">Mystery / Suspense</option><option value="professional">Professional</option></select></div>
 <div><label for="provider">AI Brain — Zero-Cost</label><select id="provider"><option value="auto">FREE Auto (Gemini → Groq → Local)</option><option value="gemini">Google Gemini Free Tier</option><option value="groq">Groq Free Tier</option><option value="local">Local AI (₹0, बिना API key)</option></select></div>
 </div>
@@ -28,7 +29,7 @@
 </form>
 </section>
 <section class="panel"><div class="section-head"><h2>मेरे सेव किए प्रोजेक्ट</h2><button id="refreshProjects" class="secondary" type="button">Refresh</button></div><div id="projects" class="project-list">लोड हो रहा है…</div></section>
-<section class="panel" id="outputPanel" hidden><div class="section-head"><div><h2 id="outputTitle">Generated Package</h2><p id="provenance" class="hint"></p></div><div class="actions"><button id="downloadJson" class="secondary" type="button">JSON Export</button><button id="downloadMd" class="secondary" type="button">Markdown Export</button></div></div><p class="notice">यह Phase 1 का text-only output है। इससे image, voice, audio या video generate नहीं हुआ है; live research भी नहीं किया गया है।</p><div id="output"></div><p><a id="phase2Link" class="phase2-link" href="/phase2">इस प्रोजेक्ट को Phase 2 में खोलें →</a></p></section>
+<section class="panel" id="outputPanel" hidden><div class="section-head"><div><h2 id="outputTitle">Generated Package</h2><p id="provenance" class="hint"></p></div><div class="actions"><button id="downloadJson" class="secondary" type="button">JSON Export</button><button id="downloadMd" class="secondary" type="button">Markdown Export</button></div></div><p class="notice">यहाँ research sources और script अलग दिखेंगे। Wikipedia secondary reference है—प्रकाशन से पहले विवादित तथ्य प्राथमिक/विशेषज्ञ स्रोत से जाँचें। Media generation Phase 2 में होगी।</p><div id="output"></div><p><a id="phase2Link" class="phase2-link" href="/phase2">इस प्रोजेक्ट को Phase 2 में खोलें →</a></p></section>
 </main>
 <script src="/static/phase1.js" defer></script>
 </body></html>
