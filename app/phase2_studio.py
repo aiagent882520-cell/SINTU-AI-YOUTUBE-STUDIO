@@ -117,6 +117,17 @@ class RenderVideoRequest(BaseModel):
     aspect: str = Field(default="landscape", pattern=r"^(portrait|landscape)$")
 
 
+class AutoFilmRequest(BaseModel):
+    topic: str = Field(min_length=3, max_length=4000)
+    language: str = Field(default="hindi", pattern=r"^(hindi|english)$")
+    tone: str = Field(default="documentary", min_length=2, max_length=80)
+    provider: str = Field(default="auto", pattern=r"^(auto|local|gemini|groq)$")
+    visual_style: str = Field(default="2d", pattern=r"^(2d|3d)$")
+    voice: str = Field(default="pratham", pattern=r"^(pratham|priyamvada)$")
+    rate: str = Field(default="+0%", pattern=r"^[+-](?:[0-9]|[1-9][0-9]|100)%$")
+    aspect: str = Field(default="landscape", pattern=r"^(landscape|portrait)$")
+
+
 def _audio_duration_seconds(path: Path, boundary_duration: float | None = None) -> tuple[float, str]:
     """Use encoded MP3 duration, or Edge WordBoundary span; never planned scene time."""
     try:
@@ -1016,7 +1027,9 @@ def _run_render_command(command: list[str], timeout: int = 900):
                 completed = int(job.get("completed_steps", 0)) + 1
                 total = max(1, int(job.get("total_steps", 1)))
                 job["completed_steps"] = completed
-                job["progress"] = min(95, 10 + int(85 * completed / total))
+                base = int(job.get("progress_base", 10))
+                span = int(job.get("progress_span", 85))
+                job["progress"] = min(95, base + int(span * completed / total))
                 job["message"] = f"FFmpeg चरण {completed}/{total} पूरे हुए।"
 
 
@@ -1228,12 +1241,12 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
 
 def _run_render_job(job_id: str, project_id: str, payload: RenderVideoRequest, owner: str):
     with _RENDER_JOBS_LOCK:
-        _RENDER_JOBS[job_id].update(status="running", progress=10, message="FFmpeg scene clips, motion, transitions और audio mix तैयार कर रहा है।")
+        _RENDER_JOBS[job_id].update(status="running", progress=10, progress_base=10, progress_span=85, message="FFmpeg scene clips, motion, transitions और audio mix तैयार कर रहा है।")
     fake_request = SimpleNamespace(state=SimpleNamespace(user={"username": owner}))
     try:
         project = _project(project_id, fake_request)
         _RENDER_LOCAL.job_id = job_id
-        _RENDER_LOCAL.total = len(project["output"]["scenes"]) * 2 + 3
+        _RENDER_LOCAL.total = len(project["output"]["scenes"]) + 2
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id]["total_steps"] = _RENDER_LOCAL.total
             _RENDER_JOBS[job_id]["completed_steps"] = 0
@@ -1276,6 +1289,86 @@ def get_render_job(project_id: str, job_id: str, request: Request):
         if not job or job.get("project_id") != project_id or job.get("owner") != _owner(request):
             raise HTTPException(status_code=404, detail="Render job नहीं मिला।")
         return {key: value for key, value in job.items() if key != "owner"}
+
+
+def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
+    fake_request = SimpleNamespace(state=SimpleNamespace(user={"username": owner}))
+    try:
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="running", progress=5, message="Step 0/1 · Wikipedia और Wikimedia research शुरू।")
+        generate_payload = phase1_studio.GenerateInput(
+            topic=payload.topic, video_format="documentary", language=payload.language,
+            tone=payload.tone, mode="CREATE", provider=payload.provider,
+            visual_style=payload.visual_style,
+        )
+        project_result = phase1_studio.generate(generate_payload, fake_request)
+        project_id = project_result["id"]
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(project_id=project_id, progress=25, message="Research sources मिले; original script और scene prompts सेव हुए।")
+        auto_result = auto_produce_project(
+            project_id, AutoProduceRequest(
+                voice=payload.voice, rate=payload.rate, aspect=payload.aspect,
+                visual_style=payload.visual_style,
+            ), fake_request,
+        )
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(progress=55, message="Voice, SRT और उपलब्ध zero-cost scene images तैयार। अब FFmpeg render शुरू।")
+        _RENDER_LOCAL.job_id = job_id
+        _RENDER_LOCAL.total = len(project_result["output"]["scenes"]) + 2
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id]["progress_base"] = 60
+            _RENDER_JOBS[job_id]["progress_span"] = 35
+            _RENDER_JOBS[job_id]["total_steps"] = _RENDER_LOCAL.total
+            _RENDER_JOBS[job_id]["completed_steps"] = 0
+        rendered = render_final_video(
+            project_id, RenderVideoRequest(aspect=payload.aspect), fake_request
+        )
+        result = {
+            "project_id": project_id,
+            "project_url": f"/phase2?project={project_id}",
+            "research_source_count": project_result.get("research_source_count", 0),
+            "visual_style": payload.visual_style,
+            "auto_produce": auto_result,
+            "video": rendered,
+        }
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="completed", progress=100, message="Complete Auto Film pipeline finished; MP4 passed FFprobe validation.", result=result)
+    except HTTPException as exc:
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="failed", progress=100, message=str(exc.detail), error=str(exc.detail))
+    except Exception as exc:
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="failed", progress=100, message=f"Auto Film failed ({type(exc).__name__}).", error=f"{type(exc).__name__}: {str(exc)[:300]}")
+    finally:
+        _RENDER_LOCAL.job_id = None
+        _RENDER_LOCAL.total = 0
+
+
+@router.post("/auto-film", status_code=202)
+def start_auto_film(payload: AutoFilmRequest, request: Request):
+    """One-topic pipeline: live research, original script, scene media and final MP4."""
+    job_id = uuid.uuid4().hex
+    owner = _owner(request)
+    with _RENDER_JOBS_LOCK:
+        _RENDER_JOBS[job_id] = {
+            "job_id": job_id, "project_id": None, "owner": owner,
+            "status": "queued", "progress": 0,
+            "message": "Complete Auto Film queue में जोड़ा गया।",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    _RENDER_EXECUTOR.submit(_run_auto_film_job, job_id, payload, owner)
+    return {"job_id": job_id, "status": "queued", "progress": 0, "message": "Complete Auto Film background job शुरू हुआ।"}
+
+
+@router.get("/auto-film/{job_id}")
+def get_auto_film_job(job_id: str, request: Request):
+    if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+        raise HTTPException(status_code=400, detail="Invalid Auto Film job ID.")
+    with _RENDER_JOBS_LOCK:
+        job = _RENDER_JOBS.get(job_id)
+        if not job or job.get("owner") != _owner(request):
+            raise HTTPException(status_code=404, detail="Auto Film job नहीं मिला।")
+        return {key: value for key, value in job.items() if key not in {"owner", "progress_base", "progress_span", "total_steps", "completed_steps"}}
 
 
 @router.get("/assets/{asset_id}")
