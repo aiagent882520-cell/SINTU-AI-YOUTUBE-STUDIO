@@ -166,11 +166,11 @@ def test_documentary_preset_prompt_has_suspense_history_pratham_and_visual_contr
         language="hindi", tone="documentary", mode="CREATE", provider="local"
     )
     prompt = phase1_studio._prompt(payload)
-    assert "DOCUMENTARY VIDEO PRESET (MANDATORY)" in prompt
+    assert "DOCUMENTARY VIDEO PRESET — ADVANCED MULTI-SCENE STORYBOARD ENGINE (MANDATORY)" in prompt
     assert "15–25 second suspenseful" in prompt
     assert "deep historical/contextual narrative" in prompt
     assert "Pratham's clear Hindi male voice-over" in prompt
-    assert "detailed ENGLISH documentary-photography prompts" in prompt
+    assert "Every scene's image_prompt and visual_prompt must each contain 25–40 or more meaningful English words" in prompt
     assert "never archival evidence" in prompt
     assert "exactly 12 sequential scenes" in prompt
     assert "STRICT VISUAL VARIETY" in prompt
