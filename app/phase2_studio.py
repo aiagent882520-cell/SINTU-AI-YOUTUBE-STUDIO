@@ -255,8 +255,9 @@ def _generate_auto_scene_image(project: dict, index: int, request: Request,
     notice = None
 
     cloudflare_prompt = (
-        prompt[:1750].rstrip()
-        + " cinematic documentary photography, dramatic lighting, ultra-detailed, 16:9, no text, no watermark"
+        prompt[:1500].rstrip()
+        + " cinematic 2D documentary film still, ultra-detailed realistic historical illustration, "
+        + "dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos"
     )
     cloudflare = _cloudflare_workers_ai_image(cloudflare_prompt)
     if cloudflare is not None:
@@ -265,22 +266,17 @@ def _generate_auto_scene_image(project: dict, index: int, request: Request,
         source = "cloudflare_workers_ai_flux_schnell"
         notice = "असली AI image Cloudflare Workers AI FLUX.1 schnell से बनी।"
     else:
-        paid = _future_paid_auto_image(prompt, width, height)
-        if paid is not None:
-            raw, provider = paid
-            source = "openai_image_api"
-            notice = "Owner-authorized OpenAI image API output; review usage and billing."
-        else:
-            try:
-                raw, provenance = image_generator.fetch_documentary_image(prompt)
-                provider = "Wikimedia Commons (licensed real photograph)"
-                source = "wikimedia"
-                notice = "Wikimedia Commons की वास्तविक फोटो; AI-generated नहीं। License और attribution metadata देखें।"
-            except Exception:
-                raw = image_generator.generate_procedural_scene_bytes(prompt, width, height)
-                provider = "SINTU Procedural Art (offline)"
-                source = "procedural"
-                notice = "Offline procedural illustration; generative-AI image नहीं। Wikimedia अनुपलब्ध होने पर automatic fallback।"
+        # Strict ₹0 automatic path: never fall through to a paid image API.
+        try:
+            raw, provenance = image_generator.fetch_documentary_image(prompt)
+            provider = "Wikimedia Commons (licensed real photograph)"
+            source = "wikimedia"
+            notice = "Wikimedia Commons की वास्तविक फोटो; AI-generated नहीं। License और attribution metadata देखें।"
+        except Exception:
+            raw = image_generator.generate_procedural_scene_bytes(prompt, width, height)
+            provider = "SINTU Procedural Art (offline)"
+            source = "procedural"
+            notice = "Offline procedural illustration; generative-AI image नहीं। Wikimedia अनुपलब्ध होने पर automatic fallback।"
 
     image_id, image, path = image_generator._save_generated_image(raw)
     metadata = {
@@ -1063,12 +1059,30 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 total_duration += duration
                 frames = max(1, int(round(duration * fps)))
                 scene_mp4 = work / f"scene-{index:03d}.mp4"
+                # Cycle distinct camera moves so adjacent stills do not share one motion.
+                motion_kind = (index - 1) % 4
+                center_x = "iw/2-(iw/zoom/2)"
+                center_y = "ih/2-(ih/zoom/2)"
+                if motion_kind == 0:
+                    motion_name = "slow zoom-in"
+                    zoom_expr, x_expr, y_expr = "min(zoom+0.0008,1.12)", center_x, center_y
+                elif motion_kind == 1:
+                    motion_name = "slow zoom-out"
+                    zoom_expr, x_expr, y_expr = "max(1.0,1.12-on*0.0008)", center_x, center_y
+                elif motion_kind == 2:
+                    motion_name = "slow pan right-to-left"
+                    zoom_expr = "1.10"
+                    x_expr = f"(iw-iw/zoom)*(1-on/{max(1, frames - 1)})"
+                    y_expr = center_y
+                else:
+                    motion_name = "slow pan left-to-right"
+                    zoom_expr = "1.10"
+                    x_expr = f"(iw-iw/zoom)*(on/{max(1, frames - 1)})"
+                    y_expr = center_y
                 zoom = (
                     f"scale={width*2}:{height*2}:force_original_aspect_ratio=increase,"
                     f"crop={width*2}:{height*2},"
-                    f"zoompan=z='min(zoom+0.0008,1.12)':"
-                    f"x='iw/2-(iw/zoom/2)+sin(on/45)*iw*0.008':"
-                    f"y='ih/2-(ih/zoom/2)+cos(on/55)*ih*0.006':"
+                    f"zoompan=z='{zoom_expr}':x='{x_expr}':y='{y_expr}':"
                     f"d={frames}:s={width}x{height}:fps={fps},format=yuv420p"
                 )
                 _run_render_command([
@@ -1170,7 +1184,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             "aspect": payload.aspect, "width": width, "height": height, "fps": fps,
             "duration_seconds": actual_duration, "expected_audio_seconds": round(total_duration, 3),
             "audio_video_sync": "per-scene MP3 muxed with its scene image; scene duration measured from MP3",
-            "motion": "Ken Burns zoom/pan on every still image", "transitions": "smooth FFmpeg xfade/acrossfade between scenes", "ambience": "optional low-volume ambience via SINTU_DOCUMENTARY_AMBIENCE_FILE", "subtitles": "SRT burned into video",
+            "motion": "alternating per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "transitions": "smooth FFmpeg xfade/acrossfade between scenes", "ambience": "optional low-volume ambience via SINTU_DOCUMENTARY_AMBIENCE_FILE", "subtitles": "SRT burned into video",
             "codec": "H.264 yuv420p + AAC 48 kHz stereo", "size_bytes": output_path.stat().st_size,
         }
         video_id = _save_asset(owner, project_id, 0, "video", output_path, metadata)
