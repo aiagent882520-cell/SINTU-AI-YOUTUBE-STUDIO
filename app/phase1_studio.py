@@ -170,7 +170,7 @@ def _prompt(payload: GenerateInput, research: dict | None = None) -> str:
     documentary_instructions = ""
     style_suffix = ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9" if payload.visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9")
     if payload.video_format == "documentary":
-        documentary_instructions = """
+        documentary_instructions = f"""
 DOCUMENTARY VIDEO PRESET — ADVANCED MULTI-SCENE STORYBOARD ENGINE (MANDATORY):
 - Generate exactly 12 sequential scenes (never fewer than 10 and never more than 12) that tell one complete documentary story: suspenseful hook, geographic context, historical setting, origins, people/culture, evidence and architecture, investigation, mystery/turning point, consequences, present-day relevance, and memorable conclusion.
 - STRICT VISUAL VARIETY: every scene must use a different camera angle/framing AND a different physical location or clearly distinct viewpoint from the immediately previous scene. Never repeat an interior, doorway, aerial composition, camera position, or near-identical frame in consecutive scenes.
