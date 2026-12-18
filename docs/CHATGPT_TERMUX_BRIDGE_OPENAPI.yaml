@@ -18,7 +18,7 @@ components:
       properties:
         action:
           type: string
-          enum: [git_status, git_pull_ff_only, run_tests, main_worktree_tests, compile_check, automation_self_test, health_audit, operational_readiness, live_preflight, engine_probe, safe_optional_install, restart_services, media_repair, media_forensics, media_forensics_legacy, watchdog_recovery_test, offline_video_e2e, full_self_test, full_studio_e2e]
+          enum: [git_status, git_pull_ff_only, run_tests, main_worktree_tests, compile_check, automation_self_test, health_audit, operational_readiness, live_preflight, engine_probe, safe_optional_install, restart_services, media_repair, media_forensics, media_forensics_legacy, watchdog_recovery_test, offline_video_e2e, full_self_test, full_studio_e2e, phase2_documentary_e2e]
         test_path:
           type: string
           maxLength: 160
@@ -26,7 +26,11 @@ components:
         topic:
           type: string
           maxLength: 300
-          description: Optional topic for offline_video_e2e, full_self_test, or full_studio_e2e only. Paused by default in automation-only mode.
+          description: Optional topic for offline_video_e2e, full_self_test, full_studio_e2e, or phase2_documentary_e2e. The Phase 2 action is local-only and does not publish.
+        visual_style:
+          type: string
+          enum: [2d, 3d]
+          description: Optional visual style for phase2_documentary_e2e only; defaults to 2d.
     Job:
       type: object
       properties:
