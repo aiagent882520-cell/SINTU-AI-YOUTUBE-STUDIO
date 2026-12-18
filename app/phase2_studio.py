@@ -101,6 +101,7 @@ class VoiceRequest(BaseModel):
 
 class AutoProduceRequest(BaseModel):
     voice: str = Field(default="pratham", min_length=3, max_length=20)
+    visual_style: str = Field(default="2d", pattern=r"^(2d|3d)$")
     rate: str = Field(default="+0%", pattern=r"^[+-](?:[0-9]|[1-9][0-9]|100)%$")
     aspect: str = Field(default="portrait", pattern=r"^(portrait|landscape|square)$")
 
@@ -243,7 +244,7 @@ def _cloudflare_workers_ai_image(prompt: str) -> tuple[bytes, str] | None:
 
 
 def _generate_auto_scene_image(project: dict, index: int, request: Request,
-                               aspect: str, audio_duration: float) -> dict:
+                               aspect: str, audio_duration: float, visual_style: str = "2d") -> dict:
     prompt = _auto_scene_visual_prompt(project, index)
     width, height = {
         "portrait": (768, 1360), "landscape": (1360, 768), "square": (1024, 1024),
@@ -254,11 +255,8 @@ def _generate_auto_scene_image(project: dict, index: int, request: Request,
     source = None
     notice = None
 
-    cloudflare_prompt = (
-        prompt[:1500].rstrip()
-        + " cinematic 2D documentary film still, ultra-detailed realistic historical illustration, "
-        + "dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos"
-    )
+    style_suffix = ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9" if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9")
+    cloudflare_prompt = (prompt[:1500].rstrip() + " " + style_suffix + ", no random close-up faces, no unrelated monks, no text, no watermark, no logos")
     cloudflare = _cloudflare_workers_ai_image(cloudflare_prompt)
     if cloudflare is not None:
         raw, model = cloudflare
@@ -281,7 +279,7 @@ def _generate_auto_scene_image(project: dict, index: int, request: Request,
     image_id, image, path = image_generator._save_generated_image(raw)
     metadata = {
         "image_id": image_id, "provider": provider, "source": source,
-        "prompt": prompt, "scene": index, "aspect": aspect,
+        "prompt": prompt, "visual_style": visual_style, "scene": index, "aspect": aspect,
         "width": image.width, "height": image.height, "format": "JPEG",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "auto_produced": True, "audio_duration_seconds": audio_duration,
@@ -607,6 +605,8 @@ def load_project(project_id: str, request: Request):
     project = _project(project_id, request)
     return {
         "id": project["id"], "topic": project["topic"], "language": project["language"],
+        "visual_style": project["output"].get("visual_style", "2d"),
+        "research": project["output"].get("research", {}),
         "script": project["output"].get("script", ""),
         "scenes": project["output"]["scenes"],
         "character_bible": project["output"].get("character_bible", []),
@@ -751,7 +751,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
     try:
         for item in prepared:
             images.append(_generate_auto_scene_image(
-                project, item["scene"], request, payload.aspect, item["duration_seconds"]
+                project, item["scene"], request, payload.aspect, item["duration_seconds"], payload.visual_style
             ))
     except Exception as exc:
         raise HTTPException(
@@ -1098,7 +1098,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 scene_durations.append(duration)
 
             joined = work / "joined.mp4"
-            crossfade_seconds = min(0.35, max(0.05, min(scene_durations) / 3.0))
+            crossfade_seconds = min(0.8, max(0.05, min(scene_durations) / 3.0))
             if len(scene_clips) == 1:
                 _run_render_command([
                     ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
@@ -1145,7 +1145,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 filter_graph = (
                     f"[0:v]{subtitle_filter}[v];"
                     f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];"
-                    f"[1:a]volume=0.08,atrim=duration={actual_render_duration:.3f},"
+                    f"[1:a]volume=0.126,atrim=duration={actual_render_duration:.3f},"
                     f"asetpts=PTS-STARTPTS[amb];"
                     f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2,"
                     f"afade=t=in:st=0:d=1,afade=t=out:st={fade_out_start:.3f}:d=1[a]"
@@ -1162,7 +1162,9 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             else:
                 _run_render_command([
                     ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(joined),
-                    "-vf", subtitle_filter, "-map", "0:v:0", "-map", "0:a:0",
+                    "-f", "lavfi", "-i", f"anoisesrc=color=pink:amplitude=0.018:sample_rate=48000:duration={actual_render_duration:.3f}",
+                    "-filter_complex", f"[0:v]{subtitle_filter}[v];[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];[1:a]lowpass=f=220,volume=0.126[amb];[main][amb]amix=inputs=2:duration=first:dropout_transition=2[a]",
+                    "-map", "[v]", "-map", "[a]", 
                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
                     "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart",
                     str(output_path),
@@ -1184,7 +1186,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             "aspect": payload.aspect, "width": width, "height": height, "fps": fps,
             "duration_seconds": actual_duration, "expected_audio_seconds": round(total_duration, 3),
             "audio_video_sync": "per-scene MP3 muxed with its scene image; scene duration measured from MP3",
-            "motion": "alternating per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "transitions": "smooth FFmpeg xfade/acrossfade between scenes", "ambience": "optional low-volume ambience via SINTU_DOCUMENTARY_AMBIENCE_FILE", "subtitles": "SRT burned into video",
+            "motion": "alternating per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "transitions": f"smooth FFmpeg xfade/acrossfade, target 0.8 seconds (actual {crossfade_seconds:.3f}s)", "ambience": "FFmpeg-generated pink-noise low-pass cinematic drone mixed at -18 dB unless a local ambience file is configured", "subtitles": "SRT burned into video",
             "codec": "H.264 yuv420p + AAC 48 kHz stereo", "size_bytes": output_path.stat().st_size,
         }
         video_id = _save_asset(owner, project_id, 0, "video", output_path, metadata)
