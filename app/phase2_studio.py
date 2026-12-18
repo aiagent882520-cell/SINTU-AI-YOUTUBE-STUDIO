@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from concurrent.futures import ThreadPoolExecutor
-from threading import Lock
+from threading import Lock, local
 from types import SimpleNamespace
 import json
 import os
@@ -42,6 +42,7 @@ MAX_SCENES = 80
 _RENDER_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sintu-render")
 _RENDER_JOBS: dict[str, dict] = {}
 _RENDER_JOBS_LOCK = Lock()
+_RENDER_LOCAL = local()
 VOICE_MAP = {
     "pratham": "hi-IN-MadhurNeural",
     "male": "hi-IN-MadhurNeural",
@@ -1007,6 +1008,16 @@ def _run_render_command(command: list[str], timeout: int = 900):
     if result.returncode != 0:
         reason = (result.stderr or result.stdout or "unknown FFmpeg error").strip()[-1200:]
         raise HTTPException(status_code=502, detail=f"FFmpeg render असफल हुआ: {reason}")
+    job_id = getattr(_RENDER_LOCAL, "job_id", None)
+    if job_id:
+        with _RENDER_JOBS_LOCK:
+            job = _RENDER_JOBS.get(job_id)
+            if job:
+                completed = int(job.get("completed_steps", 0)) + 1
+                total = max(1, int(job.get("total_steps", 1)))
+                job["completed_steps"] = completed
+                job["progress"] = min(95, 10 + int(85 * completed / total))
+                job["message"] = f"FFmpeg चरण {completed}/{total} पूरे हुए।"
 
 
 @router.post("/projects/{project_id}/render")
@@ -1220,6 +1231,12 @@ def _run_render_job(job_id: str, project_id: str, payload: RenderVideoRequest, o
         _RENDER_JOBS[job_id].update(status="running", progress=10, message="FFmpeg scene clips, motion, transitions और audio mix तैयार कर रहा है।")
     fake_request = SimpleNamespace(state=SimpleNamespace(user={"username": owner}))
     try:
+        project = _project(project_id, fake_request)
+        _RENDER_LOCAL.job_id = job_id
+        _RENDER_LOCAL.total = len(project["output"]["scenes"]) * 2 + 3
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id]["total_steps"] = _RENDER_LOCAL.total
+            _RENDER_JOBS[job_id]["completed_steps"] = 0
         result = render_final_video(project_id, payload, fake_request)
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(status="completed", progress=100, message="MP4 तैयार और FFprobe से validate हुई।", result=result)
@@ -1229,6 +1246,9 @@ def _run_render_job(job_id: str, project_id: str, payload: RenderVideoRequest, o
     except Exception as exc:
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(status="failed", progress=100, message=f"Render failed ({type(exc).__name__}).", error=f"{type(exc).__name__}: {str(exc)[:300]}")
+    finally:
+        _RENDER_LOCAL.job_id = None
+        _RENDER_LOCAL.total = 0
 
 
 @router.post("/projects/{project_id}/render-jobs", status_code=202)
