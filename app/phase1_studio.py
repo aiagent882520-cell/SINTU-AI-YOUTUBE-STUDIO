@@ -168,13 +168,17 @@ def _prompt(payload: GenerateInput) -> str:
     documentary_instructions = ""
     if payload.video_format == "documentary":
         documentary_instructions = """
-DOCUMENTARY VIDEO PRESET (MANDATORY):
-- Open with a 15–25 second suspenseful but fact-responsible hook: a vivid question, paradox, mystery, or consequence that the documentary will investigate. Do not invent a false claim.
-- Build deep historical/contextual narrative: chronology, geography, causes, people and institutions, technology and material culture, consequences, competing interpretations, and remaining uncertainties. Separate established facts from hypotheses; flag facts requiring source verification.
-- Structure a compelling arc: hook, context, investigation/evidence, turning point, consequences, and memorable conclusion. Avoid repetitive generic filler.
+DOCUMENTARY VIDEO PRESET — ADVANCED MULTI-SCENE STORYBOARD ENGINE (MANDATORY):
+- Generate exactly 12 sequential scenes (never fewer than 10 and never more than 12) that tell one complete documentary story: suspenseful hook, geographic context, historical setting, origins, people/culture, evidence and architecture, investigation, mystery/turning point, consequences, present-day relevance, and memorable conclusion.
+- STRICT VISUAL VARIETY: every scene must use a different camera angle/framing AND a different physical location or clearly distinct viewpoint from the immediately previous scene. Never repeat an interior, doorway, aerial composition, camera position, or near-identical frame in consecutive scenes.
+- Use a varied shot progression across the 12 scenes: extreme-wide aerial/drone exterior establishing view; grand exterior/entrance with surrounding landscape and people; atmospheric historical reconstruction with period-accurate people/culture; architectural macro/detail close-up; interior/sanctum only when historically relevant; elevated oblique/site-plan view; ground-level tracking/crowd/environment shot; evidence/artifact investigation close-up; dramatic mystery/turning-point composition; regional landscape/context wide shot; present-day exterior/cultural continuity; outro wide sunset/sunrise montage. Adapt locations and facts to the actual topic; do not force a temple interior or invent a monument.
+- Every scene's image_prompt and visual_prompt must each contain 25–40 or more meaningful English words (target 35–55 words), explicitly specifying subject, distinct location, camera angle/framing, lighting/time of day, atmosphere/environment/people, historical period accuracy, and composition. Avoid short generic phrases and avoid reusing the same prompt structure verbatim.
+- Every scene must have a unique camera_direction shot and movement; alternate aerial, wide, eye-level, low-angle, macro, over-shoulder, elevated and tracking perspectives. State a purposeful cinematic movement such as slow push-in, pull-back, lateral pan, crane rise, or orbit.
+- Open with a 15–25 second suspenseful but fact-responsible hook. Build deep historical/contextual narrative: chronology, geography, causes, people and institutions, technology/material culture, consequences, competing interpretations and uncertainties. Separate established facts from hypotheses and flag claims requiring source verification.
+- Structure a compelling arc: hook, context, investigation/evidence, turning point, consequences and memorable conclusion. Avoid repetitive generic filler.
 - Write every scene's dialogue_or_narration for Pratham's clear Hindi male voice-over: natural spoken Devanagari, pronounceable names, short breath-friendly sentences, purposeful pauses, dramatic emphasis, and no spoken stage directions.
-- Each scene's image_prompt and visual_prompt must be detailed ENGLISH documentary-photography prompts with historically grounded subject, period/context, camera angle, composition, lens/framing, cinematic naturalistic lighting, atmosphere, and 16:9 framing. Label reconstructions as illustrative reconstruction, never archival evidence.
-- Give each scene a curiosity bridge/transition. Never fabricate quotations, dates, primary sources, or historical evidence.
+- Every English visual prompt must end with this exact style suffix: cinematic 2D documentary film still, ultra-detailed realistic historical illustration, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos.
+- Label reconstructions as illustrative reconstruction, never archival evidence. Give each scene a curiosity bridge/transition. Never fabricate quotations, dates, primary sources, historical locations, or evidence.
 """
     return f"""You are the Hindi-first SINTU AI YOUTUBE STUDIO script and scene architect.
 Return ONLY one valid JSON object. No markdown fences, no text outside JSON.
