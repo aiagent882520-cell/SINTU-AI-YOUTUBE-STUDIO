@@ -317,11 +317,11 @@ def process_issue(github: GitHub, issue: dict) -> bool:
     try:
         body = parse_issue_payload(issue.get("body"))
         if not isinstance(body, dict) or set(body) - {"action", "topic", "test_path", "visual_style"}:
-            raise ValueError("Issue body must be JSON with only action, topic, and test_path fields.")
+            raise ValueError("Issue body must be JSON with only action, topic, test_path, and visual_style fields.")
         action = body.get("action")
         if not isinstance(action, str):
             raise ValueError("Missing string action.")
-        payload = {key: body[key] for key in ("topic", "test_path") if key in body}
+        payload = {key: body[key] for key in ("topic", "test_path", "visual_style") if key in body}
         command = command_for(action, payload)
         completed = subprocess.run(
             command, cwd=ROOT, text=True, stdout=subprocess.PIPE,
