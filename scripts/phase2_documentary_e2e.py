@@ -164,6 +164,7 @@ def main() -> int:
         if audio_stream.get("codec_name") != "aac" or audio_stream.get("sample_rate") != "48000":
             return _fail("Final audio stream is not AAC at 48 kHz.", report)
 
+        video_metadata = json.loads(video_rows[0]["metadata_json"] or "{}")
         report.update({
             "status": "PASS",
             "phase1": {
@@ -183,8 +184,8 @@ def main() -> int:
             "render": {
                 "status": "PASS", "renderer": "FFmpeg",
                 "motion": result["video"].get("motion"),
-                "transitions": result["video"].get("transitions"),
-                "ambience": result["video"].get("notice"),
+                "transitions": video_metadata.get("transitions"),
+                "ambience": video_metadata.get("ambience"),
                 "ffprobe": info,
                 "video_path": str(video_path),
                 "file_size_bytes": video_path.stat().st_size,
