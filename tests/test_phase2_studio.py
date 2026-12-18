@@ -760,3 +760,63 @@ def test_cloudflare_provider_is_first_and_allowed_in_zero_cost_mode(monkeypatch)
     assert states["cloudflare_workers_ai_flux_schnell"]["status"] == "configured"
     assert states["openai_paid_image"]["status"] == "locked"
     assert states["gemini_image_api"]["status"] == "locked"
+
+
+def test_documentary_cloudflare_prompt_appends_cinematic_style_suffix(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    buffer = BytesIO()
+    Image.new("RGB", (96, 96), "teal").save(buffer, format="PNG")
+    captured = {}
+    monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image",
+                        lambda prompt: (captured.setdefault("prompt", prompt) or buffer.getvalue(), "@cf/black-forest-labs/flux-1-schnell"))
+    # Ensure the test double returns valid image bytes while retaining the exact submitted prompt.
+    monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image",
+                        lambda prompt: (captured.update(prompt=prompt) or buffer.getvalue(), "@cf/black-forest-labs/flux-1-schnell"))
+    project = phase2_studio._project(project_id, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})))
+    result = phase2_studio._generate_auto_scene_image(
+        project, 1, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})),
+        "landscape", 6.0
+    )
+    assert "cinematic documentary photography, dramatic lighting, ultra-detailed, 16:9, no text, no watermark" in captured["prompt"]
+    assert result["source"] == "cloudflare_workers_ai_flux_schnell"
+
+
+def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
+    monkeypatch.setattr(phase2_studio, "VIDEO_DIR", tmp_path / "videos")
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    phase2_studio.ensure_schema()
+    phase2_studio.AUDIO_DIR.mkdir(parents=True)
+    phase2_studio.image_generator.IMAGE_DIR.mkdir(parents=True)
+    for scene in (1, 2):
+        audio = phase2_studio.AUDIO_DIR / f"xfade-{scene}.mp3"
+        audio.write_bytes(b"ID3" + b"x" * 80)
+        image = phase2_studio.image_generator.IMAGE_DIR / f"xfade-{scene}.jpg"
+        Image.new("RGB", (160, 90), "navy").save(image, format="JPEG")
+        phase2_studio._save_asset("phase2-owner", project_id, scene, "audio", audio, {"duration_seconds": 2.0})
+        phase2_studio._save_asset("phase2-owner", project_id, scene, "image", image, {})
+    subtitle = phase2_studio.AUDIO_DIR / "xfade.srt"
+    subtitle.write_text("1\\n00:00:00,000 --> 00:00:04,000\\nडॉक्यूमेंट्री परीक्षण\\n", encoding="utf-8")
+    phase2_studio._save_asset("phase2-owner", project_id, 0, "subtitle", subtitle, {"format": "SRT"})
+    commands = []
+    def fake_run(command, timeout=900):
+        commands.append(command)
+        Path(command[-1]).write_bytes(b"m" * 2048)
+    from pathlib import Path
+    monkeypatch.setattr(phase2_studio, "_run_render_command", fake_run)
+    monkeypatch.setattr(phase2_studio.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
+        returncode=0, stdout='{"format":{"duration":"3.65","format_name":"mp4"}}', stderr=""
+    ))
+    response = c.post(f"/api/phase2/projects/{project_id}/render", json={"aspect": "landscape"})
+    assert response.status_code == 200, response.text
+    assert any("xfade=transition=fade" in " ".join(command) for command in commands)
+    assert any("acrossfade=" in " ".join(command) for command in commands)
+    assert response.json()["renderer"] == "FFmpeg"
