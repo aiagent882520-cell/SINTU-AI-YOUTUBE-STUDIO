@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: SINTU Termux Bridge
   version: 1.0.0
-  description: Queue allowlisted jobs for the local Termux worker. No arbitrary shell execution. In automation-only mode, media repair and production E2E actions are paused.
+  description: Queue allowlisted jobs for the local Termux worker. No arbitrary shell execution. In automation-only mode, media repair and broad production E2E actions are paused; the scoped local Phase 2 acceptance action is allowed and never publishes.
 servers:
   - url: https://YOUR-HTTPS-TUNNEL-HOST
 components:
