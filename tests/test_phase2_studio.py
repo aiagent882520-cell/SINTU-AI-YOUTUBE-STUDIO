@@ -877,3 +877,41 @@ def test_background_render_job_returns_progress_and_owner_scoped_result(monkeypa
     assert state.json()["progress"] == 100
     assert state.json()["result"] == expected
     assert c.get(f"/api/phase2/projects/{project_id}/render-jobs/{job_id}", headers={"x-test-user": "other"}).status_code == 404
+
+
+
+def test_complete_auto_film_job_chains_research_media_and_render(monkeypatch, tmp_path):
+    import time
+    from types import SimpleNamespace
+
+    c = client(monkeypatch, tmp_path)
+    calls = []
+    project_id = "a" * 32
+    project_result = {
+        "id": project_id, "research_source_count": 2,
+        "output": {"scenes": [{"scene": 1}, {"scene": 2}]},
+    }
+    monkeypatch.setattr(phase2_studio.phase1_studio, "generate",
+                        lambda payload, request: (calls.append("research-script") or project_result))
+    monkeypatch.setattr(phase2_studio, "auto_produce_project",
+                        lambda pid, payload, request: (calls.append("voice-images") or {"images": [], "audio": []}))
+    monkeypatch.setattr(phase2_studio, "render_final_video",
+                        lambda pid, payload, request: (calls.append("render") or {"project_id": pid, "url": "/final.mp4"}))
+    started = c.post("/api/phase2/auto-film", json={
+        "topic": "कुतुब मीनार", "language": "hindi", "tone": "documentary",
+        "provider": "local", "visual_style": "3d", "voice": "pratham",
+        "rate": "+0%", "aspect": "landscape",
+    })
+    assert started.status_code == 202, started.text
+    job_id = started.json()["job_id"]
+    deadline = time.time() + 3
+    state = c.get(f"/api/phase2/auto-film/{job_id}")
+    while state.status_code == 200 and state.json()["status"] in {"queued", "running"} and time.time() < deadline:
+        time.sleep(0.02)
+        state = c.get(f"/api/phase2/auto-film/{job_id}")
+    assert state.status_code == 200
+    assert state.json()["status"] == "completed"
+    assert state.json()["result"]["visual_style"] == "3d"
+    assert state.json()["result"]["research_source_count"] == 2
+    assert calls == ["research-script", "voice-images", "render"]
+    assert c.get(f"/api/phase2/auto-film/{job_id}", headers={"x-test-user": "other"}).status_code == 404
