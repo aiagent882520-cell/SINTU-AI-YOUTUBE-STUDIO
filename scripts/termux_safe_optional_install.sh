@@ -46,7 +46,7 @@ if [ -n "$FONT_SOURCE" ]; then
   cp -f "$FONT_SOURCE" "$FONT_DIR/NotoSansDevanagari.ttf"
   command -v fc-cache >/dev/null 2>&1 && fc-cache -f "$FONT_DIR" >/dev/null 2>&1 || true
   say "Devanagari font copied from Android system: $FONT_SOURCE"
-elif command -v fc-match >/dev/null 2>&1 && fc-match -f '%{file}' 'Noto Sans Devanagari' 2>/dev/null | grep -q '/'; then
+elif command -v fc-match >/dev/null 2>&1 && fc-match -f '%{family}' 'Noto Sans Devanagari' 2>/dev/null | grep -qi 'Noto Sans Devanagari'; then
   say "Noto Sans Devanagari is already discoverable by fontconfig."
 else
   say "WARNING: Noto Sans Devanagari not found. Check: pkg search noto; install a Devanagari TTF before burning Hindi subtitles."
