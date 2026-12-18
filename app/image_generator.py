@@ -198,6 +198,7 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
     metadata = {
         "image_id": image_id,
         "provider": provider,
+        "generation_mode": generation_mode,
         "prompt": prompt,
         "kind": kind,
         "aspect": aspect,
@@ -207,8 +208,14 @@ def generate_image(prompt: str, kind: str = "scene", aspect: str = "portrait") -
         "created_at": datetime.now(timezone.utc).isoformat(),
         "notice": notice,
     }
-    if provider == "Wikimedia Commons (licensed real photograph)":
+    if provider == "ComfyUI (local AI)":
+        checkpoint = (status.get("local_diagnostics") or {}).get("selected_checkpoint")
+        if checkpoint:
+            metadata["checkpoint"] = checkpoint
+    elif provider == "Wikimedia Commons (licensed real photograph)":
         metadata["source"] = provenance
+    elif provider != "SINTU Procedural Art (offline)":
+        metadata["model"] = provider
     try:
         _write_image_sidecar(output, metadata)
     except (OSError, TypeError, ValueError):

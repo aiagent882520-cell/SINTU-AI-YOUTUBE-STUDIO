@@ -128,3 +128,41 @@ def test_image_generation_removes_asset_when_provenance_write_fails(tmp_path, mo
     assert list(tmp_path.glob("*.jpg")) == []
     assert list(tmp_path.glob("*.source.json")) == []
     assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_comfyui_image_provenance_records_generation_mode_and_checkpoint(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(image_generator, "IMAGE_DIR", tmp_path)
+    monkeypatch.setenv("SINTU_IMAGE_GENERATION_MODE", "ai")
+    monkeypatch.setattr(
+        image_generator,
+        "image_status",
+        lambda: {
+            "comfyui_available": True,
+            "local_available": True,
+            "enabled_by_admin": False,
+            "provider_configured": False,
+            "access_token_configured": False,
+            "model": "unused",
+            "local_diagnostics": {"selected_checkpoint": "sd15-test.safetensors"},
+        },
+    )
+
+    def generated_png(prompt, width, height):
+        buffer = BytesIO()
+        Image.new("RGB", (width, height), (80, 40, 120)).save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    monkeypatch.setattr(image_generator, "generate_image_bytes", generated_png)
+    result = image_generator.generate_image("A cinematic fort at dawn", aspect="square")
+
+    image_path = tmp_path / f"{result['image_id']}.jpg"
+    sidecar_path = image_path.with_suffix(".source.json")
+    assert image_path.is_file()
+    assert sidecar_path.is_file()
+    metadata = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    assert result["provider"] == "ComfyUI (local AI)"
+    assert metadata["provider"] == "ComfyUI (local AI)"
+    assert metadata["generation_mode"] == "ai"
+    assert metadata["checkpoint"] == "sd15-test.safetensors"
