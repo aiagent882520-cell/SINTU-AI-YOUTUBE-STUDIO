@@ -254,7 +254,11 @@ def _generate_auto_scene_image(project: dict, index: int, request: Request,
     source = None
     notice = None
 
-    cloudflare = _cloudflare_workers_ai_image(prompt)
+    cloudflare_prompt = (
+        prompt[:1750].rstrip()
+        + " cinematic documentary photography, dramatic lighting, ultra-detailed, 16:9, no text, no watermark"
+    )
+    cloudflare = _cloudflare_workers_ai_image(cloudflare_prompt)
     if cloudflare is not None:
         raw, model = cloudflare
         provider = "Cloudflare Workers AI (Flux Schnell)"
@@ -1041,7 +1045,8 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
     try:
         with tempfile.TemporaryDirectory(prefix="render-", dir=str(VIDEO_DIR)) as workdir:
             work = Path(workdir)
-            concat_lines = []
+            scene_clips = []
+            scene_durations = []
             total_duration = 0.0
             for index in range(1, len(scenes) + 1):
                 audio = _safe_store(Path(audio_assets[index]["path"]), AUDIO_DIR)
@@ -1072,26 +1077,79 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                     "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
                     "-shortest", "-movflags", "+faststart", str(scene_mp4),
                 ], timeout=600)
-                concat_lines.append("file '" + str(scene_mp4).replace("'", "'\\''") + "'")
-            concat_file = work / "concat.txt"
-            concat_file.write_text("\n".join(concat_lines) + "\n", encoding="utf-8")
+                scene_clips.append(scene_mp4)
+                scene_durations.append(duration)
+
             joined = work / "joined.mp4"
-            _run_render_command([
-                ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-                "-f", "concat", "-safe", "0", "-i", str(concat_file),
-                "-c", "copy", str(joined),
-            ], timeout=300)
+            crossfade_seconds = min(0.35, max(0.05, min(scene_durations) / 3.0))
+            if len(scene_clips) == 1:
+                _run_render_command([
+                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(scene_clips[0]), "-c", "copy", str(joined),
+                ], timeout=300)
+            else:
+                inputs = []
+                for clip in scene_clips:
+                    inputs.extend(["-i", str(clip)])
+                filters = []
+                previous_video, previous_audio = "[0:v]", "[0:a]"
+                cumulative_offset = scene_durations[0]
+                for clip_index in range(1, len(scene_clips)):
+                    video_label, audio_label = f"[v{clip_index}]", f"[a{clip_index}]"
+                    offset = cumulative_offset - crossfade_seconds * clip_index
+                    filters.append(
+                        f"{previous_video}[{clip_index}:v]xfade=transition=fade:"
+                        f"duration={crossfade_seconds:.3f}:offset={offset:.3f}{video_label}"
+                    )
+                    filters.append(
+                        f"{previous_audio}[{clip_index}:a]acrossfade="
+                        f"d={crossfade_seconds:.3f}:c1=tri:c2=tri{audio_label}"
+                    )
+                    previous_video, previous_audio = video_label, audio_label
+                    cumulative_offset += scene_durations[clip_index]
+                _run_render_command([
+                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                    *inputs, "-filter_complex", ";".join(filters),
+                    "-map", previous_video, "-map", previous_audio,
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                    "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
+                    str(joined),
+                ], timeout=600)
             subtitle = _safe_store(Path(next(iter(subtitle_assets.values()))["path"]), AUDIO_DIR)
             srt_copy = work / "captions.srt"
             srt_copy.write_bytes(subtitle.read_bytes())
             subtitle_filter = "subtitles=filename='" + _escape_subtitle_filter_path(srt_copy) + "'"
-            _run_render_command([
-                ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(joined),
-                "-vf", subtitle_filter, "-map", "0:v:0", "-map", "0:a:0",
-                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-                "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart",
-                str(output_path),
-            ], timeout=900)
+            actual_render_duration = max(0.1, total_duration - crossfade_seconds * (len(scene_clips) - 1))
+            ambience_value = os.getenv("SINTU_DOCUMENTARY_AMBIENCE_FILE", "").strip()
+            ambience_path = Path(ambience_value).expanduser() if ambience_value else None
+            if ambience_path and ambience_path.is_file() and not ambience_path.is_symlink():
+                fade_out_start = max(0.0, actual_render_duration - 1.0)
+                filter_graph = (
+                    f"[0:v]{subtitle_filter}[v];"
+                    f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];"
+                    f"[1:a]volume=0.08,atrim=duration={actual_render_duration:.3f},"
+                    f"asetpts=PTS-STARTPTS[amb];"
+                    f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2,"
+                    f"afade=t=in:st=0:d=1,afade=t=out:st={fade_out_start:.3f}:d=1[a]"
+                )
+                _run_render_command([
+                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                    "-i", str(joined), "-stream_loop", "-1", "-i", str(ambience_path),
+                    "-filter_complex", filter_graph, "-map", "[v]", "-map", "[a]",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                    "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
+                    str(output_path),
+                ], timeout=900)
+            else:
+                _run_render_command([
+                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(joined),
+                    "-vf", subtitle_filter, "-map", "0:v:0", "-map", "0:a:0",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                    "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart",
+                    str(output_path),
+                ], timeout=900)
         if not output_path.is_file() or output_path.stat().st_size < 1024:
             raise HTTPException(status_code=502, detail="FFmpeg ने valid MP4 output नहीं बनाया।")
         verify = subprocess.run([
@@ -1109,7 +1167,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             "aspect": payload.aspect, "width": width, "height": height, "fps": fps,
             "duration_seconds": actual_duration, "expected_audio_seconds": round(total_duration, 3),
             "audio_video_sync": "per-scene MP3 muxed with its scene image; scene duration measured from MP3",
-            "motion": "Ken Burns zoom/pan on every still image", "subtitles": "SRT burned into video",
+            "motion": "Ken Burns zoom/pan on every still image", "transitions": "smooth FFmpeg xfade/acrossfade between scenes", "ambience": "optional low-volume ambience via SINTU_DOCUMENTARY_AMBIENCE_FILE", "subtitles": "SRT burned into video",
             "codec": "H.264 yuv420p + AAC 48 kHz stereo", "size_bytes": output_path.stat().st_size,
         }
         video_id = _save_asset(owner, project_id, 0, "video", output_path, metadata)
@@ -1128,7 +1186,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         "aspect": payload.aspect, "width": width, "height": height,
         "duration_seconds": actual_duration, "size_bytes": metadata["size_bytes"],
         "codec": metadata["codec"], "motion": metadata["motion"],
-        "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, Ken Burns zoom/pan motion और SRT subtitles शामिल हैं।",
+        "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, Ken Burns zoom/pan, smooth scene crossfade और SRT subtitles शामिल हैं। Optional low-volume ambience SINTU_DOCUMENTARY_AMBIENCE_FILE से mix होती है।",
     }
 
 
