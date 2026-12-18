@@ -402,6 +402,8 @@ def test_standalone_manual_upload_rejects_unsupported_type_in_hindi(monkeypatch,
 
 def test_one_click_auto_produce_builds_voice_srt_and_wikimedia_fallback_images(monkeypatch, tmp_path):
     c = client(monkeypatch, tmp_path)
+    # This test exercises the documented Wikimedia/procedural fallback path.
+    monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image", lambda prompt: None)
     project_id = create_project(c)
     monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
     monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
@@ -451,6 +453,8 @@ def test_one_click_auto_produce_builds_voice_srt_and_wikimedia_fallback_images(m
 
 def test_one_click_auto_produce_prefers_wikimedia_and_records_license(monkeypatch, tmp_path):
     c = client(monkeypatch, tmp_path)
+    # This test exercises the documented Wikimedia/procedural fallback path.
+    monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image", lambda prompt: None)
     project_id = create_project(c)
     monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
     monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
@@ -514,6 +518,8 @@ def test_audio_duration_never_falls_back_to_planned_scene_time(monkeypatch, tmp_
 
 def test_auto_produce_handles_all_seven_loaded_scenes(monkeypatch, tmp_path):
     c = client(monkeypatch, tmp_path)
+    # This test exercises the documented Wikimedia/procedural fallback path.
+    monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image", lambda prompt: None)
     project_id = create_project(c)
     with phase1_studio._connect() as conn:
         row = conn.execute("SELECT output_json FROM phase1_projects WHERE id=?", (project_id,)).fetchone()
@@ -771,9 +777,7 @@ def test_documentary_cloudflare_prompt_appends_cinematic_style_suffix(monkeypatc
     buffer = BytesIO()
     Image.new("RGB", (96, 96), "teal").save(buffer, format="PNG")
     captured = {}
-    monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image",
-                        lambda prompt: (captured.setdefault("prompt", prompt) or buffer.getvalue(), "@cf/black-forest-labs/flux-1-schnell"))
-    # Ensure the test double returns valid image bytes while retaining the exact submitted prompt.
+    # Return valid image bytes while retaining the exact submitted prompt.
     monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image",
                         lambda prompt: (captured.update(prompt=prompt) or buffer.getvalue(), "@cf/black-forest-labs/flux-1-schnell"))
     project = phase2_studio._project(project_id, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})))
