@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+from types import SimpleNamespace
 import json
 import os
 import re
@@ -36,6 +39,9 @@ VIDEO_DIR = DATA_DIR / "generated_videos" / "phase4"
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 MAX_UPLOAD_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_SCENES = 80
+_RENDER_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sintu-render")
+_RENDER_JOBS: dict[str, dict] = {}
+_RENDER_JOBS_LOCK = Lock()
 VOICE_MAP = {
     "pratham": "hi-IN-MadhurNeural",
     "male": "hi-IN-MadhurNeural",
@@ -1207,6 +1213,49 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         "codec": metadata["codec"], "motion": metadata["motion"],
         "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, Ken Burns zoom/pan, smooth scene crossfade और SRT subtitles शामिल हैं। Optional low-volume ambience SINTU_DOCUMENTARY_AMBIENCE_FILE से mix होती है।",
     }
+
+
+def _run_render_job(job_id: str, project_id: str, payload: RenderVideoRequest, owner: str):
+    with _RENDER_JOBS_LOCK:
+        _RENDER_JOBS[job_id].update(status="running", progress=10, message="FFmpeg scene clips, motion, transitions और audio mix तैयार कर रहा है।")
+    fake_request = SimpleNamespace(state=SimpleNamespace(user={"username": owner}))
+    try:
+        result = render_final_video(project_id, payload, fake_request)
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="completed", progress=100, message="MP4 तैयार और FFprobe से validate हुई।", result=result)
+    except HTTPException as exc:
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="failed", progress=100, message=str(exc.detail), error=str(exc.detail))
+    except Exception as exc:
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="failed", progress=100, message=f"Render failed ({type(exc).__name__}).", error=f"{type(exc).__name__}: {str(exc)[:300]}")
+
+
+@router.post("/projects/{project_id}/render-jobs", status_code=202)
+def start_render_job(project_id: str, payload: RenderVideoRequest, request: Request):
+    """Queue MP4 rendering on a dedicated worker and return immediately."""
+    _project(project_id, request)
+    job_id = uuid.uuid4().hex
+    owner = _owner(request)
+    with _RENDER_JOBS_LOCK:
+        _RENDER_JOBS[job_id] = {
+            "job_id": job_id, "project_id": project_id, "owner": owner,
+            "status": "queued", "progress": 0,
+            "message": "Render queue में जोड़ा गया।", "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    _RENDER_EXECUTOR.submit(_run_render_job, job_id, project_id, payload, owner)
+    return {"job_id": job_id, "status": "queued", "progress": 0, "message": "Background render शुरू हो गया।"}
+
+
+@router.get("/projects/{project_id}/render-jobs/{job_id}")
+def get_render_job(project_id: str, job_id: str, request: Request):
+    if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+        raise HTTPException(status_code=400, detail="Invalid render job ID.")
+    with _RENDER_JOBS_LOCK:
+        job = _RENDER_JOBS.get(job_id)
+        if not job or job.get("project_id") != project_id or job.get("owner") != _owner(request):
+            raise HTTPException(status_code=404, detail="Render job नहीं मिला।")
+        return {key: value for key, value in job.items() if key != "owner"}
 
 
 @router.get("/assets/{asset_id}")
