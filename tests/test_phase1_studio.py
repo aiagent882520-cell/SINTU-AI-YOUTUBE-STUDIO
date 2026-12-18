@@ -107,6 +107,7 @@ def test_generate_persists_sqlite_and_exports_json_markdown(monkeypatch, tmp_pat
         return {"provider": provider, "model": "test-local", "output": json.dumps(output, ensure_ascii=False)}
 
     monkeypatch.setattr(phase1_studio, "generate_text", fake_generate)
+    monkeypatch.setattr(phase1_studio, "research_topic", lambda topic: {"topic": topic, "research_status": "sources_found_secondary_review_required", "sources": [{"id": "wiki-1", "title": "भारत का इतिहास", "url": "https://en.wikipedia.org/wiki/History_of_India"}], "commons_candidates": []})
     client = make_client()
     response = client.post("/api/phase1/generate", json={
         "topic": "भारत का इतिहास", "video_format": "documentary",
@@ -117,6 +118,9 @@ def test_generate_persists_sqlite_and_exports_json_markdown(monkeypatch, tmp_pat
     assert data["saved"] is True
     assert data["provider"] == "local"
     assert data["media_generated"] is False
+    assert data["live_research_performed"] is True
+    assert data["research_source_count"] == 1
+    assert data["output"]["visual_style"] == "2d"
     assert calls["provider"] == "local"
 
     loaded = client.get("/api/phase1/projects/" + data["id"])
@@ -176,4 +180,45 @@ def test_documentary_preset_prompt_has_suspense_history_pratham_and_visual_contr
     assert "STRICT VISUAL VARIETY" in prompt
     assert "different camera angle/framing" in prompt
     assert "25–40 or more meaningful English words" in prompt
-    assert "cinematic 2D documentary film still" in prompt
+    assert "hand-crafted 2D cinematic documentary film illustration" in prompt
+
+
+
+def test_documentary_research_is_required_before_ai_script(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    calls = []
+    monkeypatch.setattr(phase1_studio, "research_topic", lambda topic: {
+        "topic": topic, "research_status": "sources_found_secondary_review_required",
+        "sources": [{"id": "wiki-12", "title": "Qutb Minar", "url": "https://en.wikipedia.org/wiki/Qutb_Minar",
+                     "extract": "Qutb Minar is in Delhi."}],
+        "commons_candidates": [],
+    })
+    monkeypatch.setattr(phase1_studio, "generate_text", lambda prompt, workflow, provider: (
+        calls.append(prompt) or {"provider": provider, "model": "test", "output": json.dumps(valid_output(), ensure_ascii=False)}
+    ))
+    response = make_client().post("/api/phase1/generate", json={
+        "topic": "कुतुब मीनार", "video_format": "documentary",
+        "language": "hindi", "tone": "serious", "mode": "CREATE",
+        "provider": "local", "visual_style": "3d",
+    })
+    assert response.status_code == 200
+    assert calls and "Qutb Minar" in calls[0]
+    assert "fetched BEFORE script generation" in calls[0]
+    assert response.json()["live_research_performed"] is True
+    assert response.json()["output"]["visual_style"] == "3d"
+
+
+def test_documentary_generation_fails_closed_when_research_unavailable(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    calls = []
+    def unavailable(topic):
+        raise phase1_studio.ResearchUnavailable("Wikipedia unreachable")
+    monkeypatch.setattr(phase1_studio, "research_topic", unavailable)
+    monkeypatch.setattr(phase1_studio, "generate_text", lambda *args: calls.append(args))
+    response = make_client().post("/api/phase1/generate", json={
+        "topic": "कुतुब मीनार", "video_format": "documentary",
+        "language": "hindi", "tone": "serious", "mode": "CREATE", "provider": "local",
+    })
+    assert response.status_code == 503
+    assert "live research जरूरी है" in response.json()["detail"]
+    assert not calls
