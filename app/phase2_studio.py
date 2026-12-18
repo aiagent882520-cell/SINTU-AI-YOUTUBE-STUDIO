@@ -350,6 +350,9 @@ def _safe_store(path: Path, base: Path):
 
 
 def _save_asset(owner: str, project_id: str, scene_number: int, asset_type: str, path: Path, metadata: dict) -> str:
+    # Direct helper calls (including background/test flows) may bypass the HTTP routes
+    # that normally initialize Phase 2. Make asset persistence self-initializing.
+    ensure_schema()
     asset_id = uuid.uuid4().hex
     with _connect() as conn:
         conn.execute(
