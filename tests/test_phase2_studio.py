@@ -667,7 +667,10 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
     assert data["renderer"] == "FFmpeg"
     assert data["render_label"] == "FFmpeg rendered video"
     assert (data["width"], data["height"]) == (1280, 720)
-    assert len([cmd for cmd in commands if "zoompan" in " ".join(cmd)]) == 2
+    zoom_filters = [" ".join(cmd) for cmd in commands if "zoompan" in " ".join(cmd)]
+    assert len(zoom_filters) == 2
+    assert any("min(zoom+0.0008,1.12)" in cmd for cmd in zoom_filters)
+    assert any("max(1.0,1.12-on*0.0008)" in cmd for cmd in zoom_filters)
     assert any("subtitles=filename=" in " ".join(cmd) for cmd in commands)
     assert c.get(data["url"]).status_code == 200
     assert c.get(data["url"], headers={"x-test-user": "other"}).status_code == 404
@@ -785,7 +788,9 @@ def test_documentary_cloudflare_prompt_appends_cinematic_style_suffix(monkeypatc
         project, 1, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})),
         "landscape", 6.0
     )
-    assert "cinematic documentary photography, dramatic lighting, ultra-detailed, 16:9, no text, no watermark" in captured["prompt"]
+    assert "cinematic 2D documentary film still" in captured["prompt"]
+    assert "ultra-detailed realistic historical illustration" in captured["prompt"]
+    assert "dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos" in captured["prompt"]
     assert result["source"] == "cloudflare_workers_ai_flux_schnell"
 
 
