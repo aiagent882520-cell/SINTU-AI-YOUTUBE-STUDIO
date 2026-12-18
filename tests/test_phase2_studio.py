@@ -159,8 +159,9 @@ def test_image_provider_router_never_activates_metered_or_paid_providers(monkeyp
         assert states[provider]["status"] == "locked"
         assert states[provider]["automatic"] is False
     assert states["chatgpt_app_upload"]["status"] == "manual"
-    assert response["default_provider"] == "wikimedia_then_procedural"
-    assert response["automatic_provider"] == "wikimedia_then_procedural"
+    assert response["default_provider"] == "cloudflare_workers_ai_flux_schnell"
+    assert response["automatic_provider"] == "cloudflare_workers_ai_flux_schnell_then_wikimedia_then_procedural"
+    assert states["cloudflare_workers_ai_flux_schnell"]["automatic"] is True
     assert states["comfyui_local"]["automatic"] is False
     assert states["comfyui_local"]["optional"] is True
 
@@ -678,3 +679,84 @@ def test_phase4_render_rejects_missing_scene_media(monkeypatch, tmp_path):
     response = c.post(f"/api/phase2/projects/{project_id}/render", json={"aspect": "portrait"})
     assert response.status_code == 409
     assert "पहले Phase 2" in response.json()["detail"]
+
+
+def test_cloudflare_flux_helper_decodes_real_image_in_zero_cost_mode(monkeypatch):
+    import base64
+    import json as json_module
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
+    buffer = BytesIO()
+    Image.new("RGB", (96, 96), "purple").save(buffer, format="PNG")
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self, limit):
+            return json_module.dumps({"success": True, "result": {"image": encoded}}).encode()
+
+    def fake_urlopen(request, timeout):
+        assert "flux-1-schnell" in request.full_url
+        assert request.get_header("Authorization") == "Bearer test-token"
+        assert timeout == 120
+        return FakeResponse()
+
+    monkeypatch.setattr(phase2_studio.urllib.request, "urlopen", fake_urlopen)
+    result = phase2_studio._cloudflare_workers_ai_image("A cinematic ancient Indian fort")
+    assert result is not None
+    assert result[1] == "@cf/black-forest-labs/flux-1-schnell"
+    assert Image.open(BytesIO(result[0])).size == (96, 96)
+
+
+def test_cloudflare_api_error_returns_none_for_safe_fallback(monkeypatch):
+    import urllib.error
+
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
+    def quota_exhausted(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 429, "daily quota exhausted", {}, None)
+    monkeypatch.setattr(phase2_studio.urllib.request, "urlopen", quota_exhausted)
+    assert phase2_studio._cloudflare_workers_ai_image("a scene prompt") is None
+
+
+def test_cloudflare_missing_credentials_uses_wikimedia_fallback(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    image_buffer = BytesIO()
+    Image.new("RGB", (96, 96), "orange").save(image_buffer, format="PNG")
+    provenance = {"license": "CC0"}
+    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image",
+                        lambda prompt: (image_buffer.getvalue(), provenance))
+    project = phase2_studio._project(project_id, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})))
+    result = phase2_studio._generate_auto_scene_image(
+        project, 1, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})),
+        "portrait", 4.0
+    )
+    assert result["source"] == "wikimedia"
+    assert result["license_provenance"] == provenance
+
+
+def test_cloudflare_provider_is_first_and_allowed_in_zero_cost_mode(monkeypatch):
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
+    monkeypatch.setattr(phase2_studio.comfyui_client, "image_workflow_status",
+                        lambda: {"available": False, "reason": "ComfyUI offline"})
+    response = phase2_studio.image_provider_status()
+    states = {item["id"]: item for item in response["providers"]}
+    assert response["providers"][0]["id"] == "cloudflare_workers_ai_flux_schnell"
+    assert states["cloudflare_workers_ai_flux_schnell"]["automatic"] is True
+    assert states["cloudflare_workers_ai_flux_schnell"]["status"] == "configured"
+    assert states["openai_paid_image"]["status"] == "locked"
+    assert states["gemini_image_api"]["status"] == "locked"
