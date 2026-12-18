@@ -1,8 +1,7 @@
-"""Phase 2: zero-cost Hindi voice, subtitles and automatic documentary visuals.
+"""Phase 2: zero-cost Hindi voice, subtitles, documentary images and FFmpeg film jobs.
 
-Edge TTS is online and no-key. One-click auto production prefers Wikimedia Commons,
-falls back to offline procedural art, and permits paid image API use only behind
-separate explicit Owner/admin gates when zero-cost mode is disabled.
+The one-click full documentary path requires real Cloudflare FLUX images. Legacy
+manual/standalone workflows may still use licensed Commons or procedural fallbacks.
 """
 from __future__ import annotations
 
@@ -43,6 +42,24 @@ _RENDER_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sintu-r
 _RENDER_JOBS: dict[str, dict] = {}
 _RENDER_JOBS_LOCK = Lock()
 _RENDER_LOCAL = local()
+
+
+def _job_progress_step(message: str) -> None:
+    job_id = getattr(_RENDER_LOCAL, "job_id", None)
+    if not job_id:
+        return
+    completed = int(getattr(_RENDER_LOCAL, "completed", 0)) + 1
+    total = max(1, int(getattr(_RENDER_LOCAL, "total", 1)))
+    _RENDER_LOCAL.completed = completed
+    base = int(getattr(_RENDER_LOCAL, "progress_base", 25))
+    span = int(getattr(_RENDER_LOCAL, "progress_span", 30))
+    with _RENDER_JOBS_LOCK:
+        job = _RENDER_JOBS.get(job_id)
+        if job:
+            job["progress"] = min(base + span, base + int(span * completed / total))
+            job["message"] = message
+
+
 VOICE_MAP = {
     "pratham": "hi-IN-MadhurNeural",
     "male": "hi-IN-MadhurNeural",
@@ -658,6 +675,7 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
                 "duration_seconds": duration, "duration_method": duration_method,
                 "word_boundaries": boundaries, "size_bytes": size,
             })
+            _job_progress_step(f"Hindi voice Scene {index}/{len(scenes)} तैयार।")
     except Exception as exc:
         for item in generated:
             item["path"].unlink(missing_ok=True)
@@ -771,6 +789,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
             images.append(_generate_auto_scene_image(
                 project, item["scene"], request, payload.aspect, item["duration_seconds"], payload.visual_style
             ))
+            _job_progress_step(f"AI image Scene {item['scene']}/{len(prepared)} तैयार।")
     except Exception as exc:
         raise HTTPException(
             status_code=502,
@@ -1305,6 +1324,11 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
         project_id = project_result["id"]
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(project_id=project_id, progress=25, message="Research sources मिले; original script और scene prompts सेव हुए।")
+        _RENDER_LOCAL.job_id = job_id
+        _RENDER_LOCAL.progress_base = 25
+        _RENDER_LOCAL.progress_span = 30
+        _RENDER_LOCAL.total = len(project_result["output"]["scenes"]) * 2
+        _RENDER_LOCAL.completed = 0
         auto_result = auto_produce_project(
             project_id, AutoProduceRequest(
                 voice=payload.voice, rate=payload.rate, aspect=payload.aspect,
@@ -1321,7 +1345,10 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(progress=55, message="Voice, SRT और उपलब्ध zero-cost scene images तैयार। अब FFmpeg render शुरू।")
         _RENDER_LOCAL.job_id = job_id
+        _RENDER_LOCAL.progress_base = 60
+        _RENDER_LOCAL.progress_span = 35
         _RENDER_LOCAL.total = len(project_result["output"]["scenes"]) + 2
+        _RENDER_LOCAL.completed = 0
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id]["progress_base"] = 60
             _RENDER_JOBS[job_id]["progress_span"] = 35
