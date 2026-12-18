@@ -172,3 +172,8 @@ def test_documentary_preset_prompt_has_suspense_history_pratham_and_visual_contr
     assert "Pratham's clear Hindi male voice-over" in prompt
     assert "detailed ENGLISH documentary-photography prompts" in prompt
     assert "never archival evidence" in prompt
+    assert "exactly 12 sequential scenes" in prompt
+    assert "STRICT VISUAL VARIETY" in prompt
+    assert "different camera angle/framing" in prompt
+    assert "25–40 or more meaningful English words" in prompt
+    assert "cinematic 2D documentary film still" in prompt
