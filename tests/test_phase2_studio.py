@@ -788,8 +788,8 @@ def test_documentary_cloudflare_prompt_appends_cinematic_style_suffix(monkeypatc
         project, 1, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})),
         "landscape", 6.0
     )
-    assert "cinematic 2D documentary film still" in captured["prompt"]
-    assert "ultra-detailed realistic historical illustration" in captured["prompt"]
+    assert "hand-crafted 2D cinematic documentary film illustration" in captured["prompt"]
+    assert "dramatic lighting, rich architectural detail, 16:9" in captured["prompt"]
     assert "dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos" in captured["prompt"]
     assert result["source"] == "cloudflare_workers_ai_flux_schnell"
 
@@ -828,4 +828,52 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
     assert response.status_code == 200, response.text
     assert any("xfade=transition=fade" in " ".join(command) for command in commands)
     assert any("acrossfade=" in " ".join(command) for command in commands)
+    assert any("anoisesrc=color=pink" in " ".join(command) for command in commands)
+    assert any("volume=0.126" in " ".join(command) for command in commands)
     assert response.json()["renderer"] == "FFmpeg"
+
+
+
+def test_documentary_3d_prompt_uses_selected_style(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    project = phase2_studio._project(project_id, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})))
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    buffer = BytesIO()
+    Image.new("RGB", (96, 96), "teal").save(buffer, format="PNG")
+    captured = {}
+    monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image",
+                        lambda prompt: (captured.update(prompt=prompt) or buffer.getvalue(), "@cf/black-forest-labs/flux-1-schnell"))
+    project["output"]["visual_style"] = "3d"
+    result = phase2_studio._generate_auto_scene_image(
+        project, 1, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})),
+        "landscape", 6.0, "3d"
+    )
+    assert "photorealistic 3D CGI documentary render" in captured["prompt"]
+    assert "Unreal Engine 5 cinematic lighting" in captured["prompt"]
+    assert result["source"] == "cloudflare_workers_ai_flux_schnell"
+
+
+def test_background_render_job_returns_progress_and_owner_scoped_result(monkeypatch, tmp_path):
+    import time
+    from types import SimpleNamespace
+
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    expected = {"project_id": project_id, "renderer": "FFmpeg", "url": "/video.mp4"}
+    monkeypatch.setattr(phase2_studio, "render_final_video", lambda project_id, payload, request: expected)
+    started = c.post(f"/api/phase2/projects/{project_id}/render-jobs", json={"aspect": "landscape"})
+    assert started.status_code == 202, started.text
+    job_id = started.json()["job_id"]
+    deadline = time.time() + 3
+    state = c.get(f"/api/phase2/projects/{project_id}/render-jobs/{job_id}")
+    while state.status_code == 200 and state.json()["status"] in {"queued", "running"} and time.time() < deadline:
+        time.sleep(0.02)
+        state = c.get(f"/api/phase2/projects/{project_id}/render-jobs/{job_id}")
+    assert state.status_code == 200
+    assert state.json()["status"] == "completed"
+    assert state.json()["progress"] == 100
+    assert state.json()["result"] == expected
+    assert c.get(f"/api/phase2/projects/{project_id}/render-jobs/{job_id}", headers={"x-test-user": "other"}).status_code == 404
