@@ -19,7 +19,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text
-from .documentary_research import ResearchUnavailable, research_topic
+from .documentary_research_api import ResearchUnavailable, research_topic
 
 router = APIRouter(prefix="/api/phase1", tags=["Phase 1 Script & Scene Studio"])
 ROOT = Path(__file__).resolve().parent.parent
