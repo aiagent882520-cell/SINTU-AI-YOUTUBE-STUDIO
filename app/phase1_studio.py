@@ -19,6 +19,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text
+from .documentary_research import ResearchUnavailable, research_topic
 
 router = APIRouter(prefix="/api/phase1", tags=["Phase 1 Script & Scene Studio"])
 ROOT = Path(__file__).resolve().parent.parent
@@ -71,6 +72,7 @@ class ProjectInput(BaseModel):
     video_format: Literal["short", "long", "documentary", "film", "series"]
     language: Literal["hindi", "english"] = "hindi"
     tone: str = Field(default="engaging", min_length=2, max_length=80)
+    visual_style: Literal["2d", "3d"] = "2d"
 
 
 class GenerateInput(ProjectInput):
@@ -158,7 +160,7 @@ def _parse_output(raw: str) -> dict:
     return result
 
 
-def _prompt(payload: GenerateInput) -> str:
+def _prompt(payload: GenerateInput, research: dict | None = None) -> str:
     language = "स्वाभाविक हिंदी (देवनागरी)" if payload.language == "hindi" else "clear natural English"
     mode_instructions = {
         "PLAN": "Create a planning-first but complete structured package. Mark unverified facts and research tasks clearly.",
@@ -166,6 +168,7 @@ def _prompt(payload: GenerateInput) -> str:
         "REFINE": "Improve the supplied previous package according to the refinement request. Preserve correct details and return the full revised package.",
     }[payload.mode]
     documentary_instructions = ""
+    style_suffix = ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9" if payload.visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9")
     if payload.video_format == "documentary":
         documentary_instructions = """
 DOCUMENTARY VIDEO PRESET — ADVANCED MULTI-SCENE STORYBOARD ENGINE (MANDATORY):
@@ -177,8 +180,10 @@ DOCUMENTARY VIDEO PRESET — ADVANCED MULTI-SCENE STORYBOARD ENGINE (MANDATORY):
 - Open with a 15–25 second suspenseful but fact-responsible hook. Build deep historical/contextual narrative: chronology, geography, causes, people and institutions, technology/material culture, consequences, competing interpretations and uncertainties. Separate established facts from hypotheses and flag claims requiring source verification.
 - Structure a compelling arc: hook, context, investigation/evidence, turning point, consequences and memorable conclusion. Avoid repetitive generic filler.
 - Write every scene's dialogue_or_narration for Pratham's clear Hindi male voice-over: natural spoken Devanagari, pronounceable names, short breath-friendly sentences, purposeful pauses, dramatic emphasis, and no spoken stage directions.
-- Every English visual prompt must end with this exact style suffix: cinematic 2D documentary film still, ultra-detailed realistic historical illustration, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos.
+- STYLE SELECTOR is mandatory: selected style is {payload.visual_style.upper()}. Every scene prompt must include this exact style direction: {style_suffix}. Add no contradictory style cues.
+- Architectural subjects must be shown as subject-matched exteriors, aerial/drone views, pillars, carvings, rooflines and landscape. Use human faces only when the verified narration is specifically about a named person or relevant cultural practice. Negative prompt: no random close-up faces, no unrelated monks, no Mughal dome when describing a Nagara/Kalinga Hindu temple.
 - Label reconstructions as illustrative reconstruction, never archival evidence. Give each scene a curiosity bridge/transition. Never fabricate quotations, dates, primary sources, historical locations, or evidence.
+- Each factual scene must include source_ids referencing the supplied research bundle; facts not present in sources must be marked uncertain and omitted from definitive narration. Never copy source wording: use facts only and create original Hindi narration, original dialogue, scene construction and prompts.
 """
     return f"""You are the Hindi-first SINTU AI YOUTUBE STUDIO script and scene architect.
 Return ONLY one valid JSON object. No markdown fences, no text outside JSON.
@@ -190,7 +195,9 @@ Task: {mode_instructions}
 {documentary_instructions}
 Refinement request: {payload.refinement or "No extra refinement request."}
 Previous package (if any): {json.dumps(payload.previous_output, ensure_ascii=False)[:18000]}
-Research must be a research outline, not fabricated live research. Never invent sources, citations, current facts, or statistics. Clearly flag claims needing verification.
+Research bundle (fetched BEFORE script generation; treat as factual research context, not text to copy):
+{json.dumps(research or {}, ensure_ascii=False)[:24000]}
+Use source titles and URLs from this bundle. If no bundle is supplied, do not claim live research. Every scene must cite source_ids and distinguish established information from uncertainty. Do not copy source sentences; generate original creative wording.
 For short, long, documentary, film, and series, choose a sensible scene count and pacing. For documentary, distinguish established background from claims requiring source verification.
 The "character_bible" MUST ALWAYS be a non-empty JSON list/array of character objects, never null, never an empty list, and never a bare dictionary/object. Include at least one Narrator or Host entry for documentaries and educational topics; include main characters when applicable. If no on-screen character is needed, use a voice-over Narrator/Host with continuity rules. Each entry must include name, role, appearance, personality, continuity_rules.
 Return this exact JSON shape:
@@ -262,13 +269,22 @@ def generate(payload: GenerateInput, request: Request):
         raise HTTPException(status_code=400, detail="REFINE mode में बताएं कि क्या सुधारना है।")
     project_id = secrets.token_hex(16)
     now = _now()
+    research = None
+    if payload.video_format == "documentary":
+        try:
+            research = research_topic(payload.topic)
+        except (ResearchUnavailable, OSError, ValueError, TimeoutError) as exc:
+            raise HTTPException(status_code=503, detail=f"Script से पहले live research जरूरी है, लेकिन source उपलब्ध नहीं हुआ: {str(exc)[:240]}") from None
     try:
-        result = generate_text(_prompt(payload), "content", payload.provider)
+        result = generate_text(_prompt(payload, research), "content", payload.provider)
     except ProviderNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except ProviderRequestError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     output = _parse_output(result["output"])
+    output["visual_style"] = payload.visual_style
+    output["research"] = research or {"research_status": "not_required", "sources": []}
+    output["research_performed_before_script"] = bool(research and research.get("sources"))
     with _connect() as conn:
         conn.execute(
             "INSERT INTO phase1_projects(id,owner_username,topic,video_format,language,tone,mode,output_json,provider,model,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -278,7 +294,10 @@ def generate(payload: GenerateInput, request: Request):
         )
     return {"id": project_id, "saved": True, "mode": payload.mode,
             "provider": result["provider"], "model": result["model"],
-            "output": output, "media_generated": False, "live_research_performed": False}
+            "output": output, "media_generated": False,
+            "live_research_performed": bool(research and research.get("sources")),
+            "research_source_count": len((research or {}).get("sources", [])),
+            "visual_style": payload.visual_style}
 
 
 @router.get("/projects/{project_id}/export.json")
