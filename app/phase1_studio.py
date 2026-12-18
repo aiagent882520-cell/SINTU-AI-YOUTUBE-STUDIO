@@ -177,7 +177,7 @@ def _validate_documentary_output(output: dict, research: dict, visual_style: str
     for index, scene in enumerate(scenes, 1):
         for field in ("image_prompt", "visual_prompt"):
             prompt = str(scene.get(field) or "").strip()
-            if len(re.findall(r"\\b[\\w'-]+\\b", prompt)) < 25:
+            if len(re.findall(r"\b[\w'-]+\b", prompt)) < 25:
                 raise HTTPException(status_code=502, detail=f"Documentary scene {index}: {field} में कम से कम 25 English words चाहिए। Output save नहीं हुआ।")
             if required_style not in prompt:
                 raise HTTPException(status_code=502, detail=f"Documentary scene {index}: {field} में चुना हुआ {visual_style.upper()} style नहीं है। Output save नहीं हुआ।")
