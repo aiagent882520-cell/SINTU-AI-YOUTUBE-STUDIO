@@ -165,6 +165,17 @@ def _prompt(payload: GenerateInput) -> str:
         "CREATE": "Create a complete production-ready first draft with detailed scenes and practical camera direction.",
         "REFINE": "Improve the supplied previous package according to the refinement request. Preserve correct details and return the full revised package.",
     }[payload.mode]
+    documentary_instructions = ""
+    if payload.video_format == "documentary":
+        documentary_instructions = """
+DOCUMENTARY VIDEO PRESET (MANDATORY):
+- Open with a 15–25 second suspenseful but fact-responsible hook: a vivid question, paradox, mystery, or consequence that the documentary will investigate. Do not invent a false claim.
+- Build deep historical/contextual narrative: chronology, geography, causes, people and institutions, technology and material culture, consequences, competing interpretations, and remaining uncertainties. Separate established facts from hypotheses; flag facts requiring source verification.
+- Structure a compelling arc: hook, context, investigation/evidence, turning point, consequences, and memorable conclusion. Avoid repetitive generic filler.
+- Write every scene's dialogue_or_narration for Pratham's clear Hindi male voice-over: natural spoken Devanagari, pronounceable names, short breath-friendly sentences, purposeful pauses, dramatic emphasis, and no spoken stage directions.
+- Each scene's image_prompt and visual_prompt must be detailed ENGLISH documentary-photography prompts with historically grounded subject, period/context, camera angle, composition, lens/framing, cinematic naturalistic lighting, atmosphere, and 16:9 framing. Label reconstructions as illustrative reconstruction, never archival evidence.
+- Give each scene a curiosity bridge/transition. Never fabricate quotations, dates, primary sources, or historical evidence.
+"""
     return f"""You are the Hindi-first SINTU AI YOUTUBE STUDIO script and scene architect.
 Return ONLY one valid JSON object. No markdown fences, no text outside JSON.
 Use {language} for all user-facing creative content. Tone: {payload.tone}.
@@ -172,6 +183,7 @@ Topic: {payload.topic}
 Video format: {payload.video_format}
 Mode: {payload.mode}
 Task: {mode_instructions}
+{documentary_instructions}
 Refinement request: {payload.refinement or "No extra refinement request."}
 Previous package (if any): {json.dumps(payload.previous_output, ensure_ascii=False)[:18000]}
 Research must be a research outline, not fabricated live research. Never invent sources, citations, current facts, or statistics. Clearly flag claims needing verification.
