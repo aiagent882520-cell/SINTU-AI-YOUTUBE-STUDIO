@@ -24,13 +24,13 @@ $("autoFilm").addEventListener("click",async()=>{
     })});
     let job=started;
     while(job.status==="queued"||job.status==="running"){
-      $("autoFilmResult").innerHTML="<h3>Complete Auto Film · "+esc(job.progress)+"%</h3><p>"+esc(job.message)+"</p><progress max="100" value=""+Number(job.progress||0)+""></progress>";
+      $("autoFilmResult").innerHTML=`<h3>Complete Auto Film · ${esc(job.progress)}%</h3><p>${esc(job.message)}</p><progress max="100" value="${Number(job.progress||0)}"></progress>`;
       await new Promise(resolve=>setTimeout(resolve,1800));
       job=await api("/api/phase2/auto-film/"+started.job_id);
     }
     if(job.status!=="completed")throw new Error(job.error||job.message||"Auto Film pipeline failed");
     const result=job.result,video=result.video;
-    $("autoFilmResult").innerHTML="<h3>Complete Auto Film तैयार</h3><p>"+esc(result.research_source_count)+" research sources · "+esc(result.visual_style)+" style</p><video controls playsinline preload="metadata" style="width:100%;max-height:65vh;background:#000" src=""+esc(video.url)+""></video><p>"+esc(video.width)+"×"+esc(video.height)+" · "+esc(Number(video.duration_seconds).toFixed(1))+" sec · "+esc(video.codec)+"</p><p><a href=""+esc(video.download_url)+"" download>MP4 Download</a> · <a href=""+esc(result.project_url)+"">Phase 2 Project खोलें</a></p>";
+    $("autoFilmResult").innerHTML=`<h3>Complete Auto Film तैयार</h3><p>${esc(result.research_source_count)} research sources · ${esc(result.visual_style)} style</p><video controls playsinline preload="metadata" style="width:100%;max-height:65vh;background:#000" src="${esc(video.url)}"></video><p>${esc(video.width)}×${esc(video.height)} · ${esc(Number(video.duration_seconds).toFixed(1))} sec · ${esc(video.codec)}</p><p><a href="${esc(video.download_url)}" download>MP4 Download</a> · <a href="${esc(result.project_url)}">Phase 2 Project खोलें</a></p>`;
     $("notice").textContent="Research → original script → voice/images → FFmpeg MP4 pipeline complete.";
     const saved=await api("/api/phase1/projects/"+result.project_id);showProject(saved);await loadProjects();
   }catch(err){
