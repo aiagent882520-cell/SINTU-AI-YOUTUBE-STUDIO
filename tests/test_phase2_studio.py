@@ -973,3 +973,48 @@ def test_complete_auto_film_job_chains_research_media_and_render(monkeypatch, tm
     assert state.json()["result"]["research_source_count"] == 2
     assert calls == ["research-script", "voice-images", "render"]
     assert c.get(f"/api/phase2/auto-film/{job_id}", headers={"x-test-user": "other"}).status_code == 404
+
+
+def test_saved_video_library_lists_mp4_metadata_and_owner_scope(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(phase2_studio, "VIDEO_DIR", video_dir)
+    video_path = video_dir / "library-test.mp4"
+    video_path.write_bytes(b"fake mp4 bytes")
+    asset_id = phase2_studio._save_asset(
+        "phase2-owner", project_id, 0, "video", video_path,
+        {"renderer": "FFmpeg", "duration_seconds": 154.2, "visual_style": "3d", "aspect": "landscape"},
+    )
+    response = c.get("/api/phase2/library/videos")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["count"] == 1
+    assert data["videos"][0]["asset_id"] == asset_id
+    assert data["videos"][0]["topic"] == "हिंदी परीक्षण"
+    assert data["videos"][0]["duration_seconds"] == 154.2
+    assert data["videos"][0]["visual_style"] == "3d"
+    assert c.get("/api/phase2/library/videos", headers={"x-test-user": "other"}).json()["count"] == 0
+
+
+def test_saved_video_library_delete_removes_only_owned_video(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(phase2_studio, "VIDEO_DIR", video_dir)
+    video_path = video_dir / "delete-test.mp4"
+    video_path.write_bytes(b"fake mp4 bytes")
+    asset_id = phase2_studio._save_asset(
+        "phase2-owner", project_id, 0, "video", video_path,
+        {"renderer": "FFmpeg", "duration_seconds": 10, "visual_style": "2d"},
+    )
+    denied = c.delete("/api/phase2/library/videos/" + asset_id, headers={"x-test-user": "other"})
+    assert denied.status_code == 404
+    deleted = c.delete("/api/phase2/library/videos/" + asset_id)
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] is True
+    assert not video_path.exists()
+    assert c.get("/api/phase2/library/videos").json()["count"] == 0
+
