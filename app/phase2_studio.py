@@ -1,13 +1,15 @@
-"""Phase 2: zero-cost Hindi voice, subtitles and automatic documentary visuals.
+"""Phase 2: zero-cost Hindi voice, subtitles, documentary images and FFmpeg film jobs.
 
-Edge TTS is online and no-key. One-click auto production prefers Wikimedia Commons,
-falls back to offline procedural art, and permits paid image API use only behind
-separate explicit Owner/admin gates when zero-cost mode is disabled.
+The one-click full documentary path requires real Cloudflare FLUX images. Legacy
+manual/standalone workflows may still use licensed Commons or procedural fallbacks.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock, local
+from types import SimpleNamespace
 import json
 import os
 import re
@@ -25,17 +27,39 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import phase1_studio
-from . import comfyui_client, image_generator
+from . import comfyui_client, image_generator, video_generator
 
 router = APIRouter(prefix="/api/phase2", tags=["Phase 2 Visuals Voice Audio"])
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
 AUDIO_DIR = DATA_DIR / "generated_audio" / "phase2"
 IMAGE_DIR = DATA_DIR / "generated_images" / "phase2"
-VIDEO_DIR = DATA_DIR / "generated_videos" / "phase4"
+VIDEO_DIR = DATA_DIR / "videos"
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 MAX_UPLOAD_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_SCENES = 80
+_RENDER_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sintu-render")
+_RENDER_JOBS: dict[str, dict] = {}
+_RENDER_JOBS_LOCK = Lock()
+_RENDER_LOCAL = local()
+
+
+def _job_progress_step(message: str) -> None:
+    job_id = getattr(_RENDER_LOCAL, "job_id", None)
+    if not job_id:
+        return
+    completed = int(getattr(_RENDER_LOCAL, "completed", 0)) + 1
+    total = max(1, int(getattr(_RENDER_LOCAL, "total", 1)))
+    _RENDER_LOCAL.completed = completed
+    base = int(getattr(_RENDER_LOCAL, "progress_base", 25))
+    span = int(getattr(_RENDER_LOCAL, "progress_span", 30))
+    with _RENDER_JOBS_LOCK:
+        job = _RENDER_JOBS.get(job_id)
+        if job:
+            job["progress"] = min(base + span, base + int(span * completed / total))
+            job["message"] = message
+
+
 VOICE_MAP = {
     "pratham": "hi-IN-MadhurNeural",
     "male": "hi-IN-MadhurNeural",
@@ -101,12 +125,24 @@ class VoiceRequest(BaseModel):
 
 class AutoProduceRequest(BaseModel):
     voice: str = Field(default="pratham", min_length=3, max_length=20)
+    visual_style: str = Field(default="2d", pattern=r"^(2d|3d)$")
     rate: str = Field(default="+0%", pattern=r"^[+-](?:[0-9]|[1-9][0-9]|100)%$")
     aspect: str = Field(default="portrait", pattern=r"^(portrait|landscape|square)$")
 
 
 class RenderVideoRequest(BaseModel):
     aspect: str = Field(default="landscape", pattern=r"^(portrait|landscape)$")
+
+
+class AutoFilmRequest(BaseModel):
+    topic: str = Field(min_length=3, max_length=4000)
+    language: str = Field(default="hindi", pattern=r"^(hindi|english)$")
+    tone: str = Field(default="documentary", min_length=2, max_length=80)
+    provider: str = Field(default="auto", pattern=r"^(auto|local|gemini|groq)$")
+    visual_style: str = Field(default="2d", pattern=r"^(2d|3d)$")
+    voice: str = Field(default="pratham", pattern=r"^(pratham|priyamvada)$")
+    rate: str = Field(default="+0%", pattern=r"^[+-](?:[0-9]|[1-9][0-9]|100)%$")
+    aspect: str = Field(default="landscape", pattern=r"^(landscape|portrait)$")
 
 
 def _audio_duration_seconds(path: Path, boundary_duration: float | None = None) -> tuple[float, str]:
@@ -228,7 +264,7 @@ def _cloudflare_workers_ai_image(prompt: str) -> tuple[bytes, str] | None:
                  "Content-Type": "application/json", "Accept": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=120) as response:
+        with urllib.request.urlopen(req, timeout=45) as response:
             payload = json.loads(response.read(30 * 1024 * 1024).decode("utf-8"))
         encoded = (payload.get("result") or {}).get("image")
         if payload.get("success") is not True or not isinstance(encoded, str) or not encoded:
@@ -243,7 +279,7 @@ def _cloudflare_workers_ai_image(prompt: str) -> tuple[bytes, str] | None:
 
 
 def _generate_auto_scene_image(project: dict, index: int, request: Request,
-                               aspect: str, audio_duration: float) -> dict:
+                               aspect: str, audio_duration: float, visual_style: str = "2d") -> dict:
     prompt = _auto_scene_visual_prompt(project, index)
     width, height = {
         "portrait": (768, 1360), "landscape": (1360, 768), "square": (1024, 1024),
@@ -254,34 +290,22 @@ def _generate_auto_scene_image(project: dict, index: int, request: Request,
     source = None
     notice = None
 
-    cloudflare_prompt = (
-        prompt[:1500].rstrip()
-        + " cinematic 2D documentary film still, ultra-detailed realistic historical illustration, "
-        + "dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos"
-    )
+    style_suffix = ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos" if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos")
+    cloudflare_prompt = (prompt[:1500].rstrip() + " " + style_suffix + ", no random close-up faces, no unrelated monks, no text, no watermark, no logos")
+    if not os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() or not os.getenv("CLOUDFLARE_API_TOKEN", "").strip():
+        raise HTTPException(status_code=503, detail="Cloudflare FLUX सेट नहीं है। .env में CLOUDFLARE_ACCOUNT_ID और CLOUDFLARE_API_TOKEN दोनों भरें; फिर worker restart करें। Auto mode में Wikimedia/Procedural fallback नहीं होगा।")
     cloudflare = _cloudflare_workers_ai_image(cloudflare_prompt)
-    if cloudflare is not None:
-        raw, model = cloudflare
-        provider = "Cloudflare Workers AI (Flux Schnell)"
-        source = "cloudflare_workers_ai_flux_schnell"
-        notice = "असली AI image Cloudflare Workers AI FLUX.1 schnell से बनी।"
-    else:
-        # Strict ₹0 automatic path: never fall through to a paid image API.
-        try:
-            raw, provenance = image_generator.fetch_documentary_image(prompt)
-            provider = "Wikimedia Commons (licensed real photograph)"
-            source = "wikimedia"
-            notice = "Wikimedia Commons की वास्तविक फोटो; AI-generated नहीं। License और attribution metadata देखें।"
-        except Exception:
-            raw = image_generator.generate_procedural_scene_bytes(prompt, width, height)
-            provider = "SINTU Procedural Art (offline)"
-            source = "procedural"
-            notice = "Offline procedural illustration; generative-AI image नहीं। Wikimedia अनुपलब्ध होने पर automatic fallback।"
+    if cloudflare is None:
+        raise HTTPException(status_code=502, detail="Cloudflare FLUX image generation असफल हुई (API/quota/network/invalid response)। कोई Wikimedia/Procedural fallback नहीं किया गया। Cloudflare dashboard में Workers AI quota और token permissions जाँचें।")
+    raw, model = cloudflare
+    provider = "Cloudflare Workers AI (Flux Schnell)"
+    source = "cloudflare_workers_ai_flux_schnell"
+    notice = "असली AI image Cloudflare Workers AI FLUX.1 schnell से बनी।"
 
     image_id, image, path = image_generator._save_generated_image(raw)
     metadata = {
         "image_id": image_id, "provider": provider, "source": source,
-        "prompt": prompt, "scene": index, "aspect": aspect,
+        "prompt": prompt, "visual_style": visual_style, "scene": index, "aspect": aspect,
         "width": image.width, "height": image.height, "format": "JPEG",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "auto_produced": True, "audio_duration_seconds": audio_duration,
@@ -358,10 +382,12 @@ def _save_asset(owner: str, project_id: str, scene_number: int, asset_type: str,
     return asset_id
 
 
-def _scene_text(scene: dict) -> str:
+def _scene_text(scene: dict, require_devanagari: bool = False) -> str:
     text = str(scene.get("dialogue_or_narration") or scene.get("narration") or "").strip()
     if not text or len(text) > 4000:
         raise HTTPException(status_code=422, detail="हर scene का dialogue 1 से 4000 characters का होना चाहिए।")
+    if require_devanagari and re.search(r"[A-Za-z]", text):
+        raise HTTPException(status_code=422, detail="Hindi TTS सुरक्षा: Roman Hinglish/English अक्षर मिले। Pratham/Priyामvada को भेजने से पहले Phase 1 में narration को देवनागरी हिंदी में सुधारें।")
     return text
 
 
@@ -607,6 +633,8 @@ def load_project(project_id: str, request: Request):
     project = _project(project_id, request)
     return {
         "id": project["id"], "topic": project["topic"], "language": project["language"],
+        "visual_style": project["output"].get("visual_style", "2d"),
+        "research": project["output"].get("research", {}),
         "script": project["output"].get("script", ""),
         "scenes": project["output"]["scenes"],
         "character_bible": project["output"].get("character_bible", []),
@@ -630,7 +658,7 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
     generated = []
     try:
         for index, scene in enumerate(scenes, 1):
-            text = _scene_text(scene)
+            text = _scene_text(scene, require_devanagari=(project.get("language") == "hindi"))
             audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
             size, boundaries = _generate_edge_mp3_with_boundaries(text, voice_id, payload.rate, audio_path)
             boundary_duration = max((word["end_seconds"] for word in boundaries), default=None)
@@ -640,6 +668,7 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
                 "duration_seconds": duration, "duration_method": duration_method,
                 "word_boundaries": boundaries, "size_bytes": size,
             })
+            _job_progress_step(f"Hindi voice Scene {index}/{len(scenes)} तैयार।")
     except Exception as exc:
         for item in generated:
             item["path"].unlink(missing_ok=True)
@@ -700,7 +729,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
     try:
         # Phase A: complete all narration files before starting any image request.
         for index, scene in enumerate(scenes, 1):
-            text = _scene_text(scene)
+            text = _scene_text(scene, require_devanagari=(project.get("language") == "hindi"))
             audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
             size, boundaries = _generate_edge_mp3_with_boundaries(text, VOICE_MAP[key], payload.rate, audio_path)
             boundary_duration = max((word["end_seconds"] for word in boundaries), default=None)
@@ -746,18 +775,18 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
         "provider": "SINTU local subtitle formatter",
     })
 
-    # Phase B: each scene gets a Wikimedia attempt and an offline procedural fallback.
+    # Phase B: Cloudflare FLUX only. No silent Wikimedia/Procedural fallback.
     images = []
     try:
         for item in prepared:
             images.append(_generate_auto_scene_image(
-                project, item["scene"], request, payload.aspect, item["duration_seconds"]
+                project, item["scene"], request, payload.aspect, item["duration_seconds"], payload.visual_style
             ))
+            _job_progress_step(f"AI image Scene {item['scene']}/{len(prepared)} तैयार।")
     except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Auto image generation Scene {len(images) + 1} पर असफल हुई ({type(exc).__name__})। पहले बने audio/SRT सुरक्षित हैं; कोई scene सफल output में छिपाया नहीं गया।",
-        ) from None
+        if isinstance(exc, HTTPException):
+            raise HTTPException(status_code=exc.status_code, detail=f"Scene {len(images) + 1}: {exc.detail} पहले बने audio/SRT सुरक्षित हैं।") from None
+        raise HTTPException(status_code=502, detail=f"Auto image generation Scene {len(images) + 1} पर असफल हुई ({type(exc).__name__})। पहले बने audio/SRT सुरक्षित हैं; कोई fallback नहीं किया गया।") from None
 
     return {
         "project_id": project_id, "mode": "zero_cost_auto",
@@ -770,7 +799,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
             "timing": "WordBoundary-synchronized cues; scene offsets follow actual MP3 duration.",
         },
         "images": images,
-        "notice": "पहले सभी Hindi MP3 और WordBoundary-synchronized SRT बने, फिर हर loaded scene की image अपने आप attach हुई। Edge TTS/Wikimedia के लिए internet जरूरी है; Wikimedia न मिलने पर offline Procedural Art लगा।",
+        "notice": "Hindi MP3/SRT तैयार हुए और हर scene की image Cloudflare Workers AI FLUX.1 schnell से बनी। Wikimedia/Procedural fallback disabled है।",
     }
 
 
@@ -791,17 +820,36 @@ def _scene_prompt_package(project: dict, index: int) -> dict:
         + str(c.get("visual_continuity_en") or c.get("continuity_rules", ""))
         for c in characters if isinstance(c, dict)
     ).strip()
+    visual_style = project["output"].get("visual_style", "2d")
     style_lock = (
-        "Consistent cinematic documentary visual language, realistic lighting, "
-        "coherent color grade, same character identity, face, age, hairstyle and costume "
-        "across every scene. "
+        ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos. " if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos. ")
+        + "Keep the same character identity and costume across every scene; preserve consistent visual identity and color grading. Prioritize the real subject, exterior architecture, aerial context, pillars and carvings. No random close-up faces, no unrelated monks, no invented domes or mismatched architecture. "
     )
+    ship_lock = ""
+    topic_and_scene = " ".join((
+        str(project.get("topic") or ""),
+        str(scene.get("dialogue_or_narration") or scene.get("narration") or ""),
+        base_prompt,
+    ))
+    if re.search(r"ship|cargo|container|rudder|propeller|जहाज़|जहाज|पोत|मालवाहक|कंटेनर|रडर|प्रोपेलर", topic_and_scene, re.IGNORECASE):
+        ship_lock = (
+            " Accurate vessel lock: modern steel container/cargo ship, stacked intermodal containers, steel hull, "
+            "no wooden sailing ship, no sail, no mast, no pirate vessel, no white studio background, no ship steering wheel. "
+        )
+        if re.search(r"rudder|रडर|पतवार", topic_and_scene, re.IGNORECASE):
+            ship_lock += (
+                " Exact subject: modern steel cargo ship rudder underwater at the stern, a vertical steel steering blade/fin "
+                "behind the propeller; show the underwater stern assembly, never a wooden steering wheel. "
+            )
+        if re.search(r"propeller|प्रोपेलर", topic_and_scene, re.IGNORECASE):
+            ship_lock += " Exact subject: stern propeller blades of the same modern steel cargo ship, viewed underwater. "
+    safety_suffix = " strictly no text, no letters, no words on hull; no lettering, labels, logos, subtitles or watermarks."
     full_prompt = (
         style_lock + "Character continuity: " + character_lock +
-        " Scene: " + base_prompt +
-        " No text, letters, subtitles, logos or watermarks."
+        ship_lock + " Scene: " + base_prompt + safety_suffix
     ).strip()
-    return {"scene": index, "scene_number": scene_number, "prompt": full_prompt[:3000],
+    full_prompt = full_prompt[:3000 - len(safety_suffix)] + safety_suffix
+    return {"scene": index, "scene_number": scene_number, "prompt": full_prompt,
             "character_consistency": bool(character_lock), "style_consistency": True}
 
 
@@ -899,12 +947,12 @@ def image_provider_status():
     return {
         "zero_cost_mode": os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true",
         "default_provider": "cloudflare_workers_ai_flux_schnell",
-        "automatic_provider": "cloudflare_workers_ai_flux_schnell_then_wikimedia_then_procedural",
+        "automatic_provider": "cloudflare_workers_ai_flux_schnell_only_fail_closed",
         "providers": [
-            {"id": "cloudflare_workers_ai_flux_schnell", "label": "Cloudflare Workers AI (Free Tier) · FLUX Schnell",
+            {"id": "cloudflare_workers_ai_flux_schnell", "label": "Cloudflare Workers AI · FLUX Schnell (plan/quota check required)",
              "status": "configured" if os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() and os.getenv("CLOUDFLARE_API_TOKEN", "").strip() else "needs_setup",
-             "zero_cost": True, "automatic": True, "optional": False,
-             "reason": "FLUX.1 schnell auto-priority. Workers Free includes 10,000 Neurons/day; configure Account ID + API Token in .env."},
+             "zero_cost": False, "automatic": True, "optional": False,
+             "reason": "Credentials are configured, but account plan and remaining daily Neurons are not verified. Workers Free includes 10,000 Neurons/day; Workers Paid usage above the allowance can be billed."},
             {"id": "comfyui_local", "label": "ComfyUI Local AI (Optional)", "status": "available" if local.get("available") else "not_ready",
              "zero_cost": True, "automatic": False, "optional": True, "reason": local.get("reason") or "Local model and workflow required."},
             {"id": "gemini_image_api", "label": "Gemini API Image", "status": "locked",
@@ -918,7 +966,7 @@ def image_provider_status():
             {"id": "openai_paid_image", "label": "OpenAI Paid Image API", "status": "locked",
              "zero_cost": False, "automatic": False, "reason": "Blocked while SINTU_ZERO_COST_MODE=true; no automatic paid fallback."}
         ],
-        "notice": "One-Click Auto tries Cloudflare Workers AI FLUX.1 schnell first when configured, then Wikimedia Commons, then offline procedural art. In SINTU_ZERO_COST_MODE=true Cloudflare is allowed; all other paid APIs remain locked. Workers Free includes 10,000 Neurons/day; keep the account on Workers Free for strict ₹0."
+        "notice": "Automatic documentary mode calls only Cloudflare Workers AI FLUX.1 schnell and stops on failure; it does not fall back to Wikimedia or procedural art. Credentials do not prove zero-cost access. Verify Workers Free plan and remaining daily Neurons before live generation; Workers Paid usage above the included allowance can be billed."
     }
 
 
@@ -1001,6 +1049,18 @@ def _run_render_command(command: list[str], timeout: int = 900):
     if result.returncode != 0:
         reason = (result.stderr or result.stdout or "unknown FFmpeg error").strip()[-1200:]
         raise HTTPException(status_code=502, detail=f"FFmpeg render असफल हुआ: {reason}")
+    job_id = getattr(_RENDER_LOCAL, "job_id", None)
+    if job_id:
+        with _RENDER_JOBS_LOCK:
+            job = _RENDER_JOBS.get(job_id)
+            if job:
+                completed = int(job.get("completed_steps", 0)) + 1
+                total = max(1, int(job.get("total_steps", 1)))
+                job["completed_steps"] = completed
+                base = int(job.get("progress_base", 10))
+                span = int(job.get("progress_span", 85))
+                job["progress"] = min(95, base + int(span * completed / total))
+                job["message"] = f"FFmpeg चरण {completed}/{total} पूरे हुए।"
 
 
 @router.post("/projects/{project_id}/render")
@@ -1065,18 +1125,18 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 center_y = "ih/2-(ih/zoom/2)"
                 if motion_kind == 0:
                     motion_name = "slow zoom-in"
-                    zoom_expr, x_expr, y_expr = "min(zoom+0.0008,1.12)", center_x, center_y
+                    zoom_expr, x_expr, y_expr = "min(zoom+0.0010,1.16)", center_x, center_y
                 elif motion_kind == 1:
                     motion_name = "slow zoom-out"
-                    zoom_expr, x_expr, y_expr = "max(1.0,1.12-on*0.0008)", center_x, center_y
+                    zoom_expr, x_expr, y_expr = "max(1.0,1.16-on*0.0010)", center_x, center_y
                 elif motion_kind == 2:
                     motion_name = "slow pan right-to-left"
-                    zoom_expr = "1.10"
+                    zoom_expr = "1.12"
                     x_expr = f"(iw-iw/zoom)*(1-on/{max(1, frames - 1)})"
                     y_expr = center_y
                 else:
                     motion_name = "slow pan left-to-right"
-                    zoom_expr = "1.10"
+                    zoom_expr = "1.12"
                     x_expr = f"(iw-iw/zoom)*(on/{max(1, frames - 1)})"
                     y_expr = center_y
                 zoom = (
@@ -1098,7 +1158,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 scene_durations.append(duration)
 
             joined = work / "joined.mp4"
-            crossfade_seconds = min(0.35, max(0.05, min(scene_durations) / 3.0))
+            crossfade_seconds = min(0.8, max(0.05, min(scene_durations) / 3.0))
             if len(scene_clips) == 1:
                 _run_render_command([
                     ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
@@ -1136,7 +1196,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             subtitle = _safe_store(Path(next(iter(subtitle_assets.values()))["path"]), AUDIO_DIR)
             srt_copy = work / "captions.srt"
             srt_copy.write_bytes(subtitle.read_bytes())
-            subtitle_filter = "subtitles=filename='" + _escape_subtitle_filter_path(srt_copy) + "'"
+            subtitle_filter = "subtitles=filename='" + _escape_subtitle_filter_path(srt_copy) + "':force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
             actual_render_duration = max(0.1, total_duration - crossfade_seconds * (len(scene_clips) - 1))
             ambience_value = os.getenv("SINTU_DOCUMENTARY_AMBIENCE_FILE", "").strip()
             ambience_path = Path(ambience_value).expanduser() if ambience_value else None
@@ -1145,9 +1205,9 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 filter_graph = (
                     f"[0:v]{subtitle_filter}[v];"
                     f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];"
-                    f"[1:a]volume=0.08,atrim=duration={actual_render_duration:.3f},"
+                    f"[1:a]volume=0.126,atrim=duration={actual_render_duration:.3f},"
                     f"asetpts=PTS-STARTPTS[amb];"
-                    f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2,"
+                    f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,"
                     f"afade=t=in:st=0:d=1,afade=t=out:st={fade_out_start:.3f}:d=1[a]"
                 )
                 _run_render_command([
@@ -1162,29 +1222,50 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             else:
                 _run_render_command([
                     ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(joined),
-                    "-vf", subtitle_filter, "-map", "0:v:0", "-map", "0:a:0",
+                    "-f", "lavfi", "-i",
+                    f"aevalsrc=0.14*sin(2*PI*55*t)+0.09*sin(2*PI*82.41*t)+0.06*sin(2*PI*110*t)+0.035*sin(2*PI*164.81*t)+0.02*sin(2*PI*220*t)+0.012*sin(2*PI*329.63*t)+0.02*sin(2*PI*0.08*t)*sin(2*PI*110*t):s=48000:d={actual_render_duration:.3f}",
+                    "-filter_complex",
+                    f"[0:v]{subtitle_filter}[v];"
+                    f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];"
+                    f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,lowpass=f=900,"
+                    f"volume=0.126,afade=t=in:st=0:d=2,"
+                    f"afade=t=out:st={max(0.0, actual_render_duration - 2.0):.3f}:d=2[amb];"
+                    f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[a]",
+                    "-map", "[v]", "-map", "[a]", 
                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-                    "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
                     str(output_path),
                 ], timeout=900)
         if not output_path.is_file() or output_path.stat().st_size < 1024:
             raise HTTPException(status_code=502, detail="FFmpeg ने valid MP4 output नहीं बनाया।")
         verify = subprocess.run([
-            ffprobe, "-v", "error", "-show_entries", "format=duration,format_name",
+            ffprobe, "-v", "error", "-show_entries", "format=duration,format_name:stream=codec_type",
             "-of", "json", str(output_path),
         ], capture_output=True, text=True, timeout=20, check=False)
         if verify.returncode != 0:
             raise HTTPException(status_code=502, detail="बनी MP4 FFprobe validation में असफल हुई।")
+        probe_data = json.loads(verify.stdout or "{}")
+        stream_types = {item.get("codec_type") for item in probe_data.get("streams", [])}
+        if not {"video", "audio"}.issubset(stream_types):
+            raise HTTPException(status_code=502, detail="Final MP4 में video और audio दोनों streams अनिवार्य हैं; audio/BGM gate असफल।")
         info = json.loads(verify.stdout or "{}")
         actual_duration = float(info.get("format", {}).get("duration") or 0)
         if actual_duration <= 0 or "mp4" not in str(info.get("format", {}).get("format_name", "")):
             raise HTTPException(status_code=502, detail="Output container MP4 नहीं है या duration invalid है।")
+        with _connect() as conn:
+            image_rows = conn.execute("SELECT metadata_json FROM phase2_assets WHERE owner_username=? AND project_id=? AND asset_type='image' ORDER BY scene_number", (owner, project_id)).fetchall()
+        image_sources = [json.loads(row["metadata_json"]).get("source", "unknown") for row in image_rows]
         metadata = {
-            "renderer": "FFmpeg", "render_label": "FFmpeg rendered video",
+            "renderer": "FFmpeg", "render_label": "FFmpeg Motion (Ken Burns / crossfade; not AI video)",
+            "source_mode": "ffmpeg_motion", "video_source": "ffmpeg_motion",
+            "is_image_to_video": False, "ai_video_generated": False,
+            "image_sources": image_sources,
+            "topic": project.get("topic", "Untitled documentary"),
+            "visual_style": project.get("output", {}).get("visual_style", "2d"),
             "aspect": payload.aspect, "width": width, "height": height, "fps": fps,
             "duration_seconds": actual_duration, "expected_audio_seconds": round(total_duration, 3),
             "audio_video_sync": "per-scene MP3 muxed with its scene image; scene duration measured from MP3",
-            "motion": "alternating per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "transitions": "smooth FFmpeg xfade/acrossfade between scenes", "ambience": "optional low-volume ambience via SINTU_DOCUMENTARY_AMBIENCE_FILE", "subtitles": "SRT burned into video",
+            "motion": "mandatory per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "motion_scene_count": len(scene_clips), "ambient_music_db": -18, "audio_stream_verified": True, "transitions": f"smooth FFmpeg xfade/acrossfade, target 0.8 seconds (actual {crossfade_seconds:.3f}s)", "ambience": "FFmpeg-generated multi-harmonic cinematic ambient music pad mixed at -18 dB; no external music file required", "subtitles": "SRT burned into video",
             "codec": "H.264 yuv420p + AAC 48 kHz stereo", "size_bytes": output_path.stat().st_size,
         }
         video_id = _save_asset(owner, project_id, 0, "video", output_path, metadata)
@@ -1199,12 +1280,231 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         "project_id": project_id, "asset_id": video_id,
         "url": f"/api/phase2/assets/{video_id}",
         "download_url": f"/api/phase2/assets/{video_id}?download=1",
-        "renderer": "FFmpeg", "render_label": "FFmpeg rendered video",
+        "renderer": "FFmpeg", "render_label": "FFmpeg Motion (not AI I2V)",
+        "source_mode": metadata["source_mode"], "video_source": metadata["video_source"],
+        "is_image_to_video": metadata["is_image_to_video"], "ai_video_generated": metadata["ai_video_generated"],
+        "image_sources": metadata["image_sources"],
         "aspect": payload.aspect, "width": width, "height": height,
         "duration_seconds": actual_duration, "size_bytes": metadata["size_bytes"],
         "codec": metadata["codec"], "motion": metadata["motion"],
-        "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, Ken Burns zoom/pan, smooth scene crossfade और SRT subtitles शामिल हैं। Optional low-volume ambience SINTU_DOCUMENTARY_AMBIENCE_FILE से mix होती है।",
+        "motion_scene_count": metadata["motion_scene_count"],
+        "ambient_music_db": metadata["ambient_music_db"],
+        "audio_stream_verified": metadata["audio_stream_verified"],
+        "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, अनिवार्य Ken Burns zoom/pan, smooth scene crossfade, SRT subtitles और auto-generated -18 dB multi-harmonic cinematic ambient music शामिल है। FFprobe ने video और audio दोनों streams की पुष्टि की है।",
     }
+
+
+def _run_render_job(job_id: str, project_id: str, payload: RenderVideoRequest, owner: str):
+    with _RENDER_JOBS_LOCK:
+        _RENDER_JOBS[job_id].update(status="running", progress=10, progress_base=10, progress_span=85, message="FFmpeg scene clips, motion, transitions और audio mix तैयार कर रहा है।")
+    fake_request = SimpleNamespace(state=SimpleNamespace(user={"username": owner}))
+    try:
+        project = _project(project_id, fake_request)
+        _RENDER_LOCAL.job_id = job_id
+        _RENDER_LOCAL.total = len(project["output"]["scenes"]) + 2
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id]["total_steps"] = _RENDER_LOCAL.total
+            _RENDER_JOBS[job_id]["completed_steps"] = 0
+        result = render_final_video(project_id, payload, fake_request)
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="completed", progress=100, message="MP4 तैयार और FFprobe से validate हुई।", result=result)
+    except HTTPException as exc:
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="failed", progress=100, message=str(exc.detail), error=str(exc.detail))
+    except Exception as exc:
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="failed", progress=100, message=f"Render failed ({type(exc).__name__}).", error=f"{type(exc).__name__}: {str(exc)[:300]}")
+    finally:
+        _RENDER_LOCAL.job_id = None
+        _RENDER_LOCAL.total = 0
+
+
+@router.post("/projects/{project_id}/render-jobs", status_code=202)
+def start_render_job(project_id: str, payload: RenderVideoRequest, request: Request):
+    """Queue MP4 rendering on a dedicated worker and return immediately."""
+    _project(project_id, request)
+    job_id = uuid.uuid4().hex
+    owner = _owner(request)
+    with _RENDER_JOBS_LOCK:
+        _RENDER_JOBS[job_id] = {
+            "job_id": job_id, "project_id": project_id, "owner": owner,
+            "status": "queued", "progress": 0,
+            "message": "Render queue में जोड़ा गया।", "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    _RENDER_EXECUTOR.submit(_run_render_job, job_id, project_id, payload, owner)
+    return {"job_id": job_id, "status": "queued", "progress": 0, "message": "Background render शुरू हो गया।"}
+
+
+@router.get("/projects/{project_id}/render-jobs/{job_id}")
+def get_render_job(project_id: str, job_id: str, request: Request):
+    if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+        raise HTTPException(status_code=400, detail="Invalid render job ID.")
+    with _RENDER_JOBS_LOCK:
+        job = _RENDER_JOBS.get(job_id)
+        if not job or job.get("project_id") != project_id or job.get("owner") != _owner(request):
+            raise HTTPException(status_code=404, detail="Render job नहीं मिला।")
+        return {key: value for key, value in job.items() if key != "owner"}
+
+
+def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
+    fake_request = SimpleNamespace(state=SimpleNamespace(user={"username": owner}))
+    try:
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="running", progress=5, message="Step 0/1 · Wikipedia और Wikimedia research शुरू।")
+        generate_payload = phase1_studio.GenerateInput(
+            topic=payload.topic, video_format="documentary", language=payload.language,
+            tone=payload.tone, mode="CREATE", provider=payload.provider,
+            visual_style=payload.visual_style,
+        )
+        project_result = phase1_studio.generate(generate_payload, fake_request)
+        project_id = project_result["id"]
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(project_id=project_id, progress=25, message="Research sources मिले; original script और scene prompts सेव हुए।")
+        _RENDER_LOCAL.job_id = job_id
+        _RENDER_LOCAL.progress_base = 25
+        _RENDER_LOCAL.progress_span = 30
+        _RENDER_LOCAL.total = len(project_result["output"]["scenes"]) * 2
+        _RENDER_LOCAL.completed = 0
+        auto_result = auto_produce_project(
+            project_id, AutoProduceRequest(
+                voice=payload.voice, rate=payload.rate, aspect=payload.aspect,
+                visual_style=payload.visual_style,
+            ), fake_request,
+        )
+        rejected_images = []
+        for item in auto_result.get("images", []):
+            if item.get("ai_generated_by_sintu"):
+                continue
+            provenance = item.get("license_provenance")
+            reusable_commons = (
+                item.get("source") == "wikimedia"
+                and isinstance(provenance, dict)
+                and bool(provenance.get("license"))
+                and bool(provenance.get("source_url"))
+                and bool(provenance.get("file_url"))
+            )
+            if not reusable_commons:
+                rejected_images.append(item.get("scene"))
+        if rejected_images:
+            raise HTTPException(
+                status_code=503,
+                detail="Complete Auto Film में हर scene के लिए Cloudflare FLUX AI या स्पष्ट reusable-license Wikimedia फोटो जरूरी है। बिना license/provenance वाले scenes " + ", ".join(map(str, rejected_images)) + " final MP4 में शामिल नहीं हुए।",
+            )
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(progress=55, message="Voice, SRT और उपलब्ध zero-cost scene images तैयार। अब FFmpeg render शुरू।")
+        _RENDER_LOCAL.job_id = job_id
+        _RENDER_LOCAL.progress_base = 60
+        _RENDER_LOCAL.progress_span = 35
+        _RENDER_LOCAL.total = len(project_result["output"]["scenes"]) + 2
+        _RENDER_LOCAL.completed = 0
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id]["progress_base"] = 60
+            _RENDER_JOBS[job_id]["progress_span"] = 35
+            _RENDER_JOBS[job_id]["total_steps"] = _RENDER_LOCAL.total
+            _RENDER_JOBS[job_id]["completed_steps"] = 0
+        rendered = render_final_video(
+            project_id, RenderVideoRequest(aspect=payload.aspect), fake_request
+        )
+        result = {
+            "project_id": project_id,
+            "project_url": f"/phase2?project={project_id}",
+            "research_source_count": project_result.get("research_source_count", 0),
+            "visual_style": payload.visual_style,
+            "auto_produce": auto_result,
+            "video": rendered,
+        }
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="completed", progress=100, message="Complete Auto Film pipeline finished; MP4 passed FFprobe validation.", result=result)
+    except HTTPException as exc:
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="failed", progress=100, message=str(exc.detail), error=str(exc.detail))
+    except Exception as exc:
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(status="failed", progress=100, message=f"Auto Film failed ({type(exc).__name__}).", error=f"{type(exc).__name__}: {str(exc)[:300]}")
+    finally:
+        _RENDER_LOCAL.job_id = None
+        _RENDER_LOCAL.total = 0
+
+
+@router.post("/auto-film", status_code=202)
+def start_auto_film(payload: AutoFilmRequest, request: Request):
+    """One-topic pipeline: live research, original script, scene media and final MP4."""
+    job_id = uuid.uuid4().hex
+    owner = _owner(request)
+    with _RENDER_JOBS_LOCK:
+        _RENDER_JOBS[job_id] = {
+            "job_id": job_id, "project_id": None, "owner": owner,
+            "status": "queued", "progress": 0,
+            "message": "Complete Auto Film queue में जोड़ा गया।",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    _RENDER_EXECUTOR.submit(_run_auto_film_job, job_id, payload, owner)
+    return {"job_id": job_id, "status": "queued", "progress": 0, "message": "Complete Auto Film background job शुरू हुआ।"}
+
+
+@router.get("/auto-film/{job_id}")
+def get_auto_film_job(job_id: str, request: Request):
+    if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+        raise HTTPException(status_code=400, detail="Invalid Auto Film job ID.")
+    with _RENDER_JOBS_LOCK:
+        job = _RENDER_JOBS.get(job_id)
+        if not job or job.get("owner") != _owner(request):
+            raise HTTPException(status_code=404, detail="Auto Film job नहीं मिला।")
+        return {key: value for key, value in job.items() if key not in {"owner", "progress_base", "progress_span", "total_steps", "completed_steps"}}
+
+
+@router.get("/library/videos")
+def list_saved_videos(request: Request):
+    """List the signed-in user's durable MP4 library."""
+    ensure_schema()
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT a.id,a.project_id,a.path,a.metadata_json,a.created_at,p.topic "
+            "FROM phase2_assets a LEFT JOIN phase1_projects p ON p.id=a.project_id "
+            "WHERE a.owner_username=? AND a.asset_type='video' ORDER BY a.created_at DESC",
+            (_owner(request),),
+        ).fetchall()
+    videos = []
+    for row in rows:
+        path = Path(row["path"])
+        base = VIDEO_DIR if path.resolve().is_relative_to(VIDEO_DIR.resolve()) else DATA_DIR / "generated_videos" / "phase4"
+        try:
+            _safe_store(path, base)
+            metadata = json.loads(row["metadata_json"] or "{}")
+        except (HTTPException, ValueError, TypeError):
+            continue
+        videos.append({
+            "asset_id": row["id"], "project_id": row["project_id"],
+            "topic": row["topic"] or metadata.get("topic") or "Untitled documentary",
+            "created_at": row["created_at"], "duration_seconds": metadata.get("duration_seconds"),
+            "visual_style": metadata.get("visual_style") or metadata.get("style") or "2d",
+            "aspect": metadata.get("aspect"), "width": metadata.get("width"),
+            "height": metadata.get("height"), "renderer": metadata.get("renderer", "FFmpeg"),
+            "url": f"/api/phase2/assets/{row['id']}",
+            "download_url": f"/api/phase2/assets/{row['id']}?download=1",
+        })
+    return {"videos": videos, "storage": "SQLite + data/videos", "count": len(videos)}
+
+
+@router.delete("/library/videos/{asset_id}")
+def delete_saved_video(asset_id: str, request: Request):
+    """Delete only the caller's saved MP4 and its library row."""
+    if not re.fullmatch(r"[a-f0-9]{32}", asset_id):
+        raise HTTPException(status_code=400, detail="Invalid video asset ID.")
+    ensure_schema()
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT path FROM phase2_assets WHERE id=? AND owner_username=? AND asset_type='video'",
+            (asset_id, _owner(request)),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Saved video नहीं मिली।")
+        path = Path(row["path"])
+        base = VIDEO_DIR if path.resolve().is_relative_to(VIDEO_DIR.resolve()) else DATA_DIR / "generated_videos" / "phase4"
+        safe_path = _safe_store(path, base)
+        conn.execute("DELETE FROM phase2_assets WHERE id=? AND owner_username=?", (asset_id, _owner(request)))
+    safe_path.unlink(missing_ok=True)
+    return {"deleted": True, "asset_id": asset_id}
 
 
 @router.get("/assets/{asset_id}")
@@ -1217,12 +1517,24 @@ def get_asset(asset_id: str, request: Request, download: int = 0):
     if not row:
         raise HTTPException(status_code=404, detail="Media asset not found.")
     kind = row["asset_type"]
-    base = AUDIO_DIR if kind in {"audio", "subtitle"} else VIDEO_DIR if kind == "video" else image_generator.IMAGE_DIR
-    path = _safe_store(Path(row["path"]), base)
+    base = AUDIO_DIR if kind in {"audio", "subtitle"} else image_generator.IMAGE_DIR
+    stored_path = Path(row["path"])
+    if kind == "video":
+        base = VIDEO_DIR if stored_path.resolve().is_relative_to(VIDEO_DIR.resolve()) else DATA_DIR / "generated_videos" / "phase4"
+    path = _safe_store(stored_path, base)
     mime = "audio/mpeg" if kind == "audio" else "application/x-subrip; charset=utf-8" if kind == "subtitle" else "video/mp4" if kind == "video" else "image/jpeg"
     suffix = path.suffix.lower()
     filename = f"sintu-{kind}-scene-{row['scene_number']}{suffix}"
     return FileResponse(path, media_type=mime, filename=filename if download else None)
+
+
+@router.get("/video-capabilities")
+def video_capabilities():
+    """Read-only video connector status; never starts a provider job."""
+    return {"image_to_video": video_generator.image_to_video_status(),
+            "video_generation": video_generator.video_status(),
+            "ffmpeg_motion": {"available": True, "is_image_to_video": False,
+                              "label": "FFmpeg Ken Burns / crossfade (not AI I2V)"}}
 
 
 @router.get("/capabilities")

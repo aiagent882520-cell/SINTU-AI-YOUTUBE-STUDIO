@@ -92,6 +92,14 @@ def test_gemini_free_tier_is_allowed_without_paid_approval(monkeypatch):
     assert ai_brain._selected_provider() == "gemini"
 
 
+
+def test_gemini_35_flash_lite_is_allowed_in_zero_cost_mode(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    assert ai_brain._selected_provider() == "gemini"
+
 def test_zero_cost_mode_rejects_non_free_gemini_model(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
@@ -158,7 +166,7 @@ def test_default_gemini_model_is_free_allowlisted(monkeypatch):
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
     monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
     assert ai_brain._selected_provider() == "gemini"
-    assert ai_brain.provider_status()["gemini"]["model"] == "gemini-2.5-flash"
+    assert ai_brain.provider_status()["gemini"]["model"] == "gemini-3.5-flash-lite"
 
 
 def test_auto_preserves_gemini_error_when_local_is_unavailable(monkeypatch):
@@ -447,6 +455,8 @@ def test_groq_native_request_uses_browser_user_agent_and_configured_model(monkey
 
 
 def test_groq_model_defaults_to_gpt_oss_120b(monkeypatch):
+    # Isolate this Groq-only test from a real Gemini key loaded from .env.
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_MODEL", raising=False)
     monkeypatch.setenv("GROQ_API_KEY", "groq-test-key")
     monkeypatch.setattr(ai_brain, "_ollama_status", lambda: {

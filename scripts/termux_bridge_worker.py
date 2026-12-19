@@ -69,6 +69,14 @@ def command_for(job: dict) -> list[str]:
         return [PYTHON, "scripts/operational_readiness.py", "--json"]
     if action == "live_preflight":
         return [PYTHON, "scripts/live_e2e.py"]
+    if action == "phase2_documentary_e2e":
+        topic = payload.get("topic", "भारत के 5 सबसे रहस्यमय प्राचीन मंदिर")
+        visual_style = payload.get("visual_style", "2d")
+        if not isinstance(topic, str) or not topic.strip() or len(topic.strip()) > 300:
+            raise ValueError("Rejected Phase 2 documentary topic.")
+        if visual_style not in {"2d", "3d"}:
+            raise ValueError("Rejected documentary visual style.")
+        return [PYTHON, "scripts/phase2_documentary_e2e.py", "--topic", topic.strip(), "--visual-style", visual_style]
     if action == "engine_probe":
         return [PYTHON, "scripts/engine_probe.py"]
     if action == "safe_optional_install":

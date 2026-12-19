@@ -15,7 +15,7 @@ from .policy import paid_upgrades_allowed, zero_cost_mode_enabled
 load_dotenv()
 
 # Strict allowlist: Phase 1 may call only models currently priced as Free by Google.
-GEMINI_FREE_MODELS = {"gemini-2.5-flash", "gemini-2.5-flash-lite"}
+GEMINI_FREE_MODELS = {"gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite"}
 GROQ_FREE_MODELS = {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"}
 
 SYSTEM_INSTRUCTIONS = (
@@ -218,7 +218,7 @@ def provider_status(selected_override=None):
         },
         "gemini": {
             "configured": bool(os.getenv("GEMINI_API_KEY")),
-            "model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+            "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         },
         "groq": {
             "configured": bool(os.getenv("GROQ_API_KEY")),
@@ -243,7 +243,7 @@ def _provider_candidates(selected_override=None):
         # hid hosted-provider errors when Ollama was not running.
         candidates = []
         unavailable = []
-        gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+        gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
         groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
         if status["gemini"]["configured"]:
             if gemini_model in GEMINI_FREE_MODELS:
@@ -267,7 +267,7 @@ def _provider_candidates(selected_override=None):
             )
         return candidates
     if selected in {"local", "gemini", "groq"}:
-        if selected == "gemini" and os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() not in GEMINI_FREE_MODELS:
+        if selected == "gemini" and os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() not in GEMINI_FREE_MODELS:
             raise ProviderNotConfigured("Gemini model is not allowlisted for zero-cost mode.")
         if selected == "groq" and os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip() not in GROQ_FREE_MODELS:
             raise ProviderNotConfigured("Groq model is not allowlisted for zero-cost mode.")
@@ -389,7 +389,7 @@ def _generate_deepseek(user_input: str) -> str:
 
 
 def _generate_gemini(user_input: str) -> str:
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     payload = {
         "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTIONS}]},

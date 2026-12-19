@@ -46,6 +46,8 @@ ACTIONS = {
     "safe_optional_install",
     "restart_services", "media_repair", "media_forensics", "media_forensics_legacy", "watchdog_recovery_test",
     "offline_video_e2e", "full_self_test", "full_studio_e2e",
+    # Explicit local-only documentary acceptance; no YouTube upload or publishing.
+    "phase2_documentary_e2e",
 }
 
 HEARTBEAT_PATH = Path.home() / ".sintu" / "github-relay.heartbeat"
@@ -209,6 +211,7 @@ def command_for(action: str, payload: dict) -> list[str]:
         raise ValueError("Media repair and production actions are paused in SINTU automation-only mode.")
     allowed_fields = (
         {"test_path"} if action == "run_tests"
+        else {"topic", "visual_style"} if action == "phase2_documentary_e2e"
         else {"topic"} if action in {"offline_video_e2e", "full_self_test", "full_studio_e2e"}
         else set()
     )
@@ -229,6 +232,14 @@ def command_for(action: str, payload: dict) -> list[str]:
         return [PYTHON, "scripts/operational_readiness.py", "--json"]
     if action == "live_preflight":
         return [PYTHON, "scripts/live_e2e.py"]
+    if action == "phase2_documentary_e2e":
+        topic = payload.get("topic", "भारत के 5 सबसे रहस्यमय प्राचीन मंदिर")
+        visual_style = payload.get("visual_style", "2d")
+        if not isinstance(topic, str) or not topic.strip() or len(topic.strip()) > 300:
+            raise ValueError("topic must contain 1 to 300 characters.")
+        if visual_style not in {"2d", "3d"}:
+            raise ValueError("visual_style must be 2d or 3d.")
+        return [PYTHON, "scripts/phase2_documentary_e2e.py", "--topic", topic.strip(), "--visual-style", visual_style]
     if action == "engine_probe":
         return [PYTHON, "scripts/engine_probe.py"]
     if action == "safe_optional_install":
@@ -305,12 +316,12 @@ def process_issue(github: GitHub, issue: dict) -> bool:
     github.comment(number, "🤖 SINTU Termux worker claimed this job. Execution started.")
     try:
         body = parse_issue_payload(issue.get("body"))
-        if not isinstance(body, dict) or set(body) - {"action", "topic", "test_path"}:
-            raise ValueError("Issue body must be JSON with only action, topic, and test_path fields.")
+        if not isinstance(body, dict) or set(body) - {"action", "topic", "test_path", "visual_style"}:
+            raise ValueError("Issue body must be JSON with only action, topic, test_path, and visual_style fields.")
         action = body.get("action")
         if not isinstance(action, str):
             raise ValueError("Missing string action.")
-        payload = {key: body[key] for key in ("topic", "test_path") if key in body}
+        payload = {key: body[key] for key in ("topic", "test_path", "visual_style") if key in body}
         command = command_for(action, payload)
         completed = subprocess.run(
             command, cwd=ROOT, text=True, stdout=subprocess.PIPE,

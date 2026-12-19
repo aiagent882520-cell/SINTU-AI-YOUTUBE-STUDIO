@@ -31,7 +31,8 @@ def blender_status():
     executable = blender_executable()
     return {"available": bool(executable), "executable": executable,
             "engine": "Blender (free/open-source)", "output": "MP4 / H.264",
-            "note": "Install Blender and put blender on PATH or set BLENDER_EXECUTABLE."}
+            "worker_role": "optional_pc_worker",
+            "note": "Optional PC worker only for heavy 3D scenes. Android/Termux remains the lightweight controller; the current renderer uses simple primitives and is not a detailed cargo-ship/ocean simulation."}
 
 def validate_scene(title, objects, duration_seconds, resolution, fps):
     if not isinstance(title, str) or not title.strip() or len(title) > 100:

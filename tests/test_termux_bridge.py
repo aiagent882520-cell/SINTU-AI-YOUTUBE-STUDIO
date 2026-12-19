@@ -157,6 +157,19 @@ def test_bridge_queues_automation_actions_and_pauses_video_jobs(tmp_path, monkey
     ]
 
 
+def test_bridge_queues_scoped_phase2_documentary_e2e_in_automation_only_mode(tmp_path, monkeypatch):
+    client, api_headers, worker_headers = bridge_client(tmp_path, monkeypatch)
+    created = client.post(
+        "/api/termux-bridge/jobs", headers=api_headers,
+        json={"action": "phase2_documentary_e2e", "topic": "भारत के 5 सबसे रहस्यमय प्राचीन मंदिर", "visual_style": "2d"},
+    )
+    assert created.status_code == 202, created.text
+    job = client.get("/api/termux-bridge/jobs/next", headers=worker_headers)
+    assert job.status_code == 200
+    assert job.json()["action"] == "phase2_documentary_e2e"
+    assert job.json()["payload"]["visual_style"] == "2d"
+
+
 def test_bridge_restricts_topics_to_offline_video_e2e(tmp_path, monkeypatch):
     client, api_headers, _ = bridge_client(tmp_path, monkeypatch)
     assert client.post("/api/termux-bridge/jobs", headers=api_headers,
@@ -181,6 +194,9 @@ def test_worker_maps_e2e_actions_to_fixed_argument_arrays(monkeypatch):
     ]
     assert worker.command_for({"action": "offline_video_e2e", "payload": {"topic": "भारत के किले"}}) == [
         "/sintu/.venv/bin/python", "scripts/live_e2e.py", "--offline-video", "--topic", "भारत के किले"
+    ]
+    assert worker.command_for({"action": "phase2_documentary_e2e", "payload": {"topic": "भारत", "visual_style": "3d"}}) == [
+        "/sintu/.venv/bin/python", "scripts/phase2_documentary_e2e.py", "--topic", "भारत", "--visual-style", "3d"
     ]
     assert worker.command_for({"action": "full_studio_e2e", "payload": {"topic": "भारत के किले"}}) == [
         "/sintu/.venv/bin/python", "scripts/live_e2e.py", "--full-studio-e2e", "--topic", "भारत के किले"

@@ -45,6 +45,12 @@ def test_relay_accepts_only_allowlisted_fixed_commands(monkeypatch):
     assert relay.command_for("full_studio_e2e", {})[-2:] == [
         "--topic", "भारत के प्राचीन किले में सुबह का सिनेमाई दृश्य"
     ]
+    assert relay.command_for("phase2_documentary_e2e", {})[-4:] == [
+        "--topic", "भारत के 5 सबसे रहस्यमय प्राचीन मंदिर", "--visual-style", "2d"
+    ]
+    assert relay.command_for("phase2_documentary_e2e", {"topic": "मंदिर", "visual_style": "3d"})[-2:] == [
+        "--visual-style", "3d"
+    ]
 
 
 @pytest.mark.parametrize("action", ["shell", "exec", "bash", "python -c", ""])
@@ -75,7 +81,7 @@ def test_relay_rejects_unbounded_or_invalid_topics(monkeypatch):
 
 def test_relay_rejects_extra_payload_fields():
     issue_body = {"action": "git_status", "command": "rm -rf /"}
-    assert set(issue_body) - {"action", "topic", "test_path"} == {"command"}
+    assert set(issue_body) - {"action", "topic", "test_path", "visual_style"} == {"command"}
 
 
 def test_relay_repository_and_actor_are_scoped_to_project_owner():
@@ -285,7 +291,7 @@ def test_termux_action_allowlists_and_fixed_command_mappings_stay_in_sync(monkey
     (
         39,
         '{"action":"full_project_task","priority":"high","goals":[]}',
-        "Issue body must be JSON with only action, topic, and test_path fields.",
+        "Issue body must be JSON with only action, topic, test_path, and visual_style fields.",
     ),
     (
         40,

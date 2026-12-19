@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import urllib.request
 from urllib.parse import urlsplit
@@ -73,13 +74,49 @@ def _safe_engine(status: dict) -> dict:
     }
 
 
+def _subtitle_font_status() -> dict:
+    """Report whether the requested Devanagari font is discoverable without exposing user data."""
+    matcher = shutil.which("fc-match")
+    if matcher:
+        try:
+            result = subprocess.run(
+                [matcher, "-f", "%{family}|%{file}", "Noto Sans Devanagari"],
+                capture_output=True, text=True, timeout=5, check=False,
+            )
+            family, _, font_path = (result.stdout or "").strip().partition("|")
+            if result.returncode == 0 and "noto sans devanagari" in family.lower() and Path(font_path).is_file():
+                return {"available": True, "family": family, "file": font_path}
+        except (OSError, subprocess.SubprocessError):
+            pass
+    for candidate in (
+        Path("/system/fonts/NotoSansDevanagari-VF.ttf"),
+        Path("/system/fonts/NotoSansDevanagari-Regular.ttf"),
+        Path.home() / ".local/share/fonts/NotoSansDevanagari.ttf",
+    ):
+        if candidate.is_file():
+            return {"available": True, "family": "Noto Sans Devanagari", "file": str(candidate)}
+    return {"available": False, "family": None, "file": None}
+
+
 def preflight() -> dict:
     local_ai = provider_status()["local"]
     image = image_status()
     video = video_status()
     voice = voice_status()
     music = music_status()
+    try:
+        import edge_tts  # noqa: F401
+        edge_tts_installed = True
+    except ImportError:
+        edge_tts_installed = False
     return {
+        "edge_tts": {"installed": edge_tts_installed, "voice": "hi-IN-MadhurNeural (Pratham)"},
+        "subtitle_font": _subtitle_font_status(),
+        "cloudflare_workers_ai": {
+            "account_id_configured": bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()),
+            "api_token_configured": bool(os.getenv("CLOUDFLARE_API_TOKEN", "").strip()),
+            "secrets_exposed": False,
+        },
         "local_ai": {
             "service_running": bool(local_ai.get("service_running")),
             "model_available": bool(local_ai.get("model_available")),

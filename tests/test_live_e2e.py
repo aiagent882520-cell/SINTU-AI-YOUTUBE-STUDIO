@@ -32,6 +32,10 @@ def test_preflight_never_returns_oauth_secret_values(monkeypatch):
     parsed = json.loads(report)
     assert parsed["youtube_oauth"]["credentials_configured"] is True
     assert parsed["youtube_oauth"]["token_encryption_configured"] is True
+    assert parsed["cloudflare_workers_ai"]["secrets_exposed"] is False
+    assert "account_id_configured" in parsed["cloudflare_workers_ai"]
+    assert "installed" in parsed["edge_tts"]
+    assert "available" in parsed["subtitle_font"]
 
 
 def test_deployment_health_rejects_plain_http_remote_and_hostname_prefix(monkeypatch):

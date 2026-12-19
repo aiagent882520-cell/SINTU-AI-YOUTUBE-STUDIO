@@ -160,7 +160,7 @@ def test_image_provider_router_never_activates_metered_or_paid_providers(monkeyp
         assert states[provider]["automatic"] is False
     assert states["chatgpt_app_upload"]["status"] == "manual"
     assert response["default_provider"] == "cloudflare_workers_ai_flux_schnell"
-    assert response["automatic_provider"] == "cloudflare_workers_ai_flux_schnell_then_wikimedia_then_procedural"
+    assert response["automatic_provider"] == "cloudflare_workers_ai_flux_schnell_only_fail_closed"
     assert states["cloudflare_workers_ai_flux_schnell"]["automatic"] is True
     assert states["comfyui_local"]["automatic"] is False
     assert states["comfyui_local"]["optional"] is True
@@ -424,57 +424,31 @@ def test_one_click_auto_produce_builds_voice_srt_and_wikimedia_fallback_images(m
         raise phase2_studio.image_generator.CommonsImageUnavailable("offline")
 
     monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image", no_commons)
-    buffer = BytesIO()
-    Image.new("RGB", (128, 128), "darkgreen").save(buffer, format="PNG")
-    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes",
-                        lambda prompt, width, height: (events.append("procedural"), buffer.getvalue())[1])
-
+    monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
     response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
                       json={"voice": "pratham", "rate": "+0%", "aspect": "portrait"})
-    assert response.status_code == 200, response.text
-    data = response.json()
-    assert len(data["audio"]) == len(data["images"]) == 2
-    assert data["audio"][0]["duration_seconds"] == 7.25
-    assert data["images"][0]["audio_duration_seconds"] == 7.25
-    assert all(image["source"] == "procedural" for image in data["images"])
-    assert all(c.get(image["url"]).status_code == 200 for image in data["images"])
-    assert c.get(data["subtitle"]["url"]).status_code == 200
-    assert "00:00:07,000" in c.get(data["subtitle"]["url"]).text
+    assert response.status_code == 503, response.text
+    assert "CLOUDFLARE_ACCOUNT_ID" in response.json()["detail"]
+    assert "Wikimedia/Procedural fallback नहीं होगा" in response.json()["detail"]
     assert events[:2] == ["voice", "voice"]
-    assert events[2:] == ["wikimedia", "procedural", "wikimedia", "procedural"]
-    with phase2_studio._connect() as conn:
-        rows = conn.execute(
-            "SELECT metadata_json FROM phase2_assets WHERE project_id=? AND asset_type='image'",
-            (project_id,),
-        ).fetchall()
-    assert len(rows) == 2
-    assert all(json.loads(row["metadata_json"])["auto_produced"] is True for row in rows)
+    assert c.get("/api/phase2/library/videos").json()["count"] == 0
 
 
 def test_one_click_auto_produce_prefers_wikimedia_and_records_license(monkeypatch, tmp_path):
     c = client(monkeypatch, tmp_path)
-    # This test exercises the documented Wikimedia/procedural fallback path.
+    # Automatic documentary mode must not silently switch to Wikimedia.
     monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image", lambda prompt: None)
     project_id = create_project(c)
     monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
     monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
     monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_edge_mp3)
-    monkeypatch.setattr(phase2_studio, "_audio_duration_seconds",
-                        lambda path, fallback: (fallback, "test_planned"))
-    buffer = BytesIO()
-    Image.new("RGB", (128, 128), "navy").save(buffer, format="PNG")
-    license_data = {"license": "CC BY-SA 4.0", "source_url": "https://commons.wikimedia.org/test",
-                    "artist": "Test Artist", "attribution_required": True}
-    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image",
-                        lambda prompt: (buffer.getvalue(), license_data))
-    response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
-                      json={"voice": "priyamvada"})
-    assert response.status_code == 200, response.text
-    data = response.json()
-    assert data["voice_id"] == "hi-IN-SwaraNeural"
-    assert all(image["source"] == "wikimedia" for image in data["images"])
-    assert data["images"][0]["license_provenance"] == license_data
-    assert c.get(data["audio"][0]["url"]).status_code == 200
+    monkeypatch.setattr(phase2_studio, "_audio_duration_seconds", lambda path, fallback: (fallback, "test_planned"))
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
+    response = c.post(f"/api/phase2/projects/{project_id}/auto-produce", json={"voice": "priyamvada"})
+    assert response.status_code == 502, response.text
+    assert "कोई Wikimedia/Procedural fallback नहीं किया गया" in response.json()["detail"]
 
 
 def test_one_click_auto_produce_validates_voice_before_generating(monkeypatch, tmp_path):
@@ -516,9 +490,10 @@ def test_audio_duration_never_falls_back_to_planned_scene_time(monkeypatch, tmp_
     assert "planned duration" in exc.value.detail
 
 
-def test_auto_produce_handles_all_seven_loaded_scenes(monkeypatch, tmp_path):
+def test_auto_produce_fails_closed_for_all_seven_loaded_scenes(monkeypatch, tmp_path):
     c = client(monkeypatch, tmp_path)
-    # This test exercises the documented Wikimedia/procedural fallback path.
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
     monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image", lambda prompt: None)
     project_id = create_project(c)
     with phase1_studio._connect() as conn:
@@ -545,26 +520,35 @@ def test_auto_produce_handles_all_seven_loaded_scenes(monkeypatch, tmp_path):
     monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_edge_mp3)
     monkeypatch.setattr(phase2_studio, "_audio_duration_seconds",
                         lambda path, fallback: (7.0, "test_edge_boundary"))
-    image = BytesIO()
-    Image.new("RGB", (128, 128), "maroon").save(image, format="PNG")
-    attempted_prompts = []
+    commons_calls = []
+    procedural_calls = []
     def no_commons(prompt):
-        attempted_prompts.append(prompt)
+        commons_calls.append(prompt)
         raise phase2_studio.image_generator.CommonsImageUnavailable("offline")
+    def no_procedural(prompt, width, height):
+        procedural_calls.append(prompt)
+        raise AssertionError("Procedural fallback must not run in automatic Cloudflare mode")
     monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image", no_commons)
-    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes",
-                        lambda prompt, width, height: image.getvalue())
+    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes", no_procedural)
     response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
                       json={"voice": "pratham"})
-    assert response.status_code == 200, response.text
-    result = response.json()
-    assert len(result["audio"]) == 7
-    assert len(result["images"]) == 7
-    assert all(asset["source"] == "procedural" for asset in result["images"])
-    assert len(attempted_prompts) == 7
-    assert len(set(attempted_prompts)) == 7
-    assert all("English" in prompt for prompt in attempted_prompts)
-
+    assert response.status_code == 502, response.text
+    assert "कोई Wikimedia/Procedural fallback नहीं किया गया" in response.json()["detail"]
+    assert commons_calls == []
+    assert procedural_calls == []
+    with phase2_studio._connect() as conn:
+        audio_count = conn.execute(
+            "SELECT COUNT(*) FROM phase2_assets WHERE project_id=? AND asset_type='audio'", (project_id,)
+        ).fetchone()[0]
+        subtitle_count = conn.execute(
+            "SELECT COUNT(*) FROM phase2_assets WHERE project_id=? AND asset_type='subtitle'", (project_id,)
+        ).fetchone()[0]
+        image_count = conn.execute(
+            "SELECT COUNT(*) FROM phase2_assets WHERE project_id=? AND asset_type='image'", (project_id,)
+        ).fetchone()[0]
+    assert audio_count == 7
+    assert subtitle_count == 1
+    assert image_count == 0
 
 
 def test_edge_tts_retries_transient_stream_failure_and_keeps_word_boundaries(monkeypatch, tmp_path):
@@ -648,7 +632,7 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
         phase2_studio.subprocess, "run",
         lambda *args, **kwargs: SimpleNamespace(
             returncode=0,
-            stdout='{"format":{"duration":"2.5","format_name":"mov,mp4,m4a,3gp,3g2,mj2"}}',
+            stdout='{"format":{"duration":"2.5","format_name":"mov,mp4,m4a,3gp,3g2,mj2"},"streams":[{"codec_type":"video"},{"codec_type":"audio"}]}',
             stderr="",
         ),
     )
@@ -665,12 +649,19 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["renderer"] == "FFmpeg"
-    assert data["render_label"] == "FFmpeg rendered video"
+    assert data["render_label"] == "FFmpeg Motion (not AI I2V)"
+    assert data["source_mode"] == "ffmpeg_motion"
+    assert data["video_source"] == "ffmpeg_motion"
+    assert data["is_image_to_video"] is False
+    assert data["ai_video_generated"] is False
+    assert data["motion_scene_count"] == 2
+    assert data["ambient_music_db"] == -18
+    assert data["audio_stream_verified"] is True
     assert (data["width"], data["height"]) == (1280, 720)
     zoom_filters = [" ".join(cmd) for cmd in commands if "zoompan" in " ".join(cmd)]
     assert len(zoom_filters) == 2
-    assert any("min(zoom+0.0008,1.12)" in cmd for cmd in zoom_filters)
-    assert any("max(1.0,1.12-on*0.0008)" in cmd for cmd in zoom_filters)
+    assert any("min(zoom+0.0010,1.16)" in cmd for cmd in zoom_filters)
+    assert any("max(1.0,1.16-on*0.0010)" in cmd for cmd in zoom_filters)
     assert any("subtitles=filename=" in " ".join(cmd) for cmd in commands)
     assert c.get(data["url"]).status_code == 200
     assert c.get(data["url"], headers={"x-test-user": "other"}).status_code == 404
@@ -713,7 +704,7 @@ def test_cloudflare_flux_helper_decodes_real_image_in_zero_cost_mode(monkeypatch
     def fake_urlopen(request, timeout):
         assert "flux-1-schnell" in request.full_url
         assert request.get_header("Authorization") == "Bearer test-token"
-        assert timeout == 120
+        assert timeout == 45
         return FakeResponse()
 
     monkeypatch.setattr(phase2_studio.urllib.request, "urlopen", fake_urlopen)
@@ -734,26 +725,34 @@ def test_cloudflare_api_error_returns_none_for_safe_fallback(monkeypatch):
     assert phase2_studio._cloudflare_workers_ai_image("a scene prompt") is None
 
 
-def test_cloudflare_missing_credentials_uses_wikimedia_fallback(monkeypatch, tmp_path):
+def test_cloudflare_missing_credentials_fails_closed_without_wikimedia_fallback(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
     c = client(monkeypatch, tmp_path)
     project_id = create_project(c)
     monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
     monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
-    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
-    image_buffer = BytesIO()
-    Image.new("RGB", (96, 96), "orange").save(image_buffer, format="PNG")
-    provenance = {"license": "CC0"}
-    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image",
-                        lambda prompt: (image_buffer.getvalue(), provenance))
+    commons_calls = []
+    procedural_calls = []
+    def forbidden_commons(prompt):
+        commons_calls.append(prompt)
+        raise AssertionError("Wikimedia must not be called without Cloudflare credentials")
+    def forbidden_procedural(prompt, width, height):
+        procedural_calls.append(prompt)
+        raise AssertionError("Procedural fallback must not run without Cloudflare credentials")
+    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image", forbidden_commons)
+    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes", forbidden_procedural)
     project = phase2_studio._project(project_id, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})))
-    result = phase2_studio._generate_auto_scene_image(
-        project, 1, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})),
-        "portrait", 4.0
-    )
-    assert result["source"] == "wikimedia"
-    assert result["license_provenance"] == provenance
+    with pytest.raises(phase2_studio.HTTPException) as exc:
+        phase2_studio._generate_auto_scene_image(
+            project, 1, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})),
+            "portrait", 4.0
+        )
+    assert exc.value.status_code == 503
+    assert "CLOUDFLARE_ACCOUNT_ID" in exc.value.detail
+    assert "CLOUDFLARE_API_TOKEN" in exc.value.detail
+    assert commons_calls == []
+    assert procedural_calls == []
 
 
 def test_cloudflare_provider_is_first_and_allowed_in_zero_cost_mode(monkeypatch):
@@ -788,8 +787,8 @@ def test_documentary_cloudflare_prompt_appends_cinematic_style_suffix(monkeypatc
         project, 1, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})),
         "landscape", 6.0
     )
-    assert "cinematic 2D documentary film still" in captured["prompt"]
-    assert "ultra-detailed realistic historical illustration" in captured["prompt"]
+    assert "hand-crafted 2D cinematic documentary film illustration" in captured["prompt"]
+    assert "dramatic lighting, rich architectural detail, 16:9" in captured["prompt"]
     assert "dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos" in captured["prompt"]
     assert result["source"] == "cloudflare_workers_ai_flux_schnell"
 
@@ -822,10 +821,243 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
     from pathlib import Path
     monkeypatch.setattr(phase2_studio, "_run_render_command", fake_run)
     monkeypatch.setattr(phase2_studio.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
-        returncode=0, stdout='{"format":{"duration":"3.65","format_name":"mp4"}}', stderr=""
+        returncode=0, stdout='{"format":{"duration":"3.65","format_name":"mp4"},"streams":[{"codec_type":"video"},{"codec_type":"audio"}]}', stderr=""
     ))
     response = c.post(f"/api/phase2/projects/{project_id}/render", json={"aspect": "landscape"})
     assert response.status_code == 200, response.text
     assert any("xfade=transition=fade" in " ".join(command) for command in commands)
     assert any("acrossfade=" in " ".join(command) for command in commands)
+    assert any("aevalsrc=0.14*sin(2*PI*55*t)" in " ".join(command) for command in commands)
+    assert any("0.012*sin(2*PI*329.63*t)" in " ".join(command) for command in commands)
+    assert any("lowpass=f=900" in " ".join(command) for command in commands)
+    assert any("volume=0.126" in " ".join(command) for command in commands)
+    assert "auto-generated -18 dB multi-harmonic cinematic ambient music" in response.json()["notice"]
+    assert any("volume=0.126" in " ".join(command) for command in commands)
     assert response.json()["renderer"] == "FFmpeg"
+    assert response.json()["source_mode"] == "ffmpeg_motion"
+    assert response.json()["is_image_to_video"] is False
+    assert response.json()["ai_video_generated"] is False
+
+
+
+def test_documentary_3d_prompt_uses_selected_style(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    project = phase2_studio._project(project_id, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})))
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
+    buffer = BytesIO()
+    Image.new("RGB", (96, 96), "teal").save(buffer, format="PNG")
+    captured = {}
+    monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image",
+                        lambda prompt: (captured.update(prompt=prompt) or buffer.getvalue(), "@cf/black-forest-labs/flux-1-schnell"))
+    project["output"]["visual_style"] = "3d"
+    result = phase2_studio._generate_auto_scene_image(
+        project, 1, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})),
+        "landscape", 6.0, "3d"
+    )
+    assert "photorealistic 3D CGI documentary render" in captured["prompt"]
+    assert "Unreal Engine 5 cinematic lighting" in captured["prompt"]
+    assert result["source"] == "cloudflare_workers_ai_flux_schnell"
+
+
+def test_background_render_job_returns_progress_and_owner_scoped_result(monkeypatch, tmp_path):
+    import time
+    from types import SimpleNamespace
+
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    expected = {"project_id": project_id, "renderer": "FFmpeg", "url": "/video.mp4"}
+    monkeypatch.setattr(phase2_studio, "render_final_video", lambda project_id, payload, request: expected)
+    started = c.post(f"/api/phase2/projects/{project_id}/render-jobs", json={"aspect": "landscape"})
+    assert started.status_code == 202, started.text
+    job_id = started.json()["job_id"]
+    deadline = time.time() + 3
+    state = c.get(f"/api/phase2/projects/{project_id}/render-jobs/{job_id}")
+    while state.status_code == 200 and state.json()["status"] in {"queued", "running"} and time.time() < deadline:
+        time.sleep(0.02)
+        state = c.get(f"/api/phase2/projects/{project_id}/render-jobs/{job_id}")
+    assert state.status_code == 200
+    assert state.json()["status"] == "completed"
+    assert state.json()["progress"] == 100
+    assert state.json()["result"] == expected
+    assert c.get(f"/api/phase2/projects/{project_id}/render-jobs/{job_id}", headers={"x-test-user": "other"}).status_code == 404
+
+
+
+def test_auto_film_accepts_only_reusable_license_wikimedia_fallback(monkeypatch):
+    from types import SimpleNamespace
+
+    jobs = {}
+    monkeypatch.setattr(phase2_studio, "_RENDER_JOBS", jobs)
+    monkeypatch.setattr(phase2_studio.phase1_studio, "generate", lambda *args: {
+        "id": "b" * 32, "research_source_count": 5,
+        "output": {"scenes": [{"scene": 1}]},
+    })
+    monkeypatch.setattr(phase2_studio, "auto_produce_project", lambda *args: {
+        "images": [{
+            "scene": 1, "source": "wikimedia", "ai_generated_by_sintu": False,
+            "license_provenance": {
+                "license": "CC BY 4.0",
+                "source_url": "https://commons.wikimedia.org/wiki/File:Example.jpg",
+                "file_url": "https://upload.wikimedia.org/example.jpg",
+            },
+        }],
+        "audio": [{"scene": 1}], "subtitle": {"format": "SRT"},
+    })
+    monkeypatch.setattr(phase2_studio, "render_final_video", lambda *args: {
+        "asset_id": "c" * 32, "url": "/final.mp4",
+    })
+    job_id = "d" * 32
+    owner = "e2e-test-owner"
+    jobs[job_id] = {"job_id": job_id, "owner": owner, "status": "queued", "progress": 0}
+    payload = phase2_studio.AutoFilmRequest(topic="प्राचीन मंदिर", provider="auto", voice="pratham")
+    phase2_studio._run_auto_film_job(job_id, payload, owner)
+    assert jobs[job_id]["status"] == "completed"
+    assert jobs[job_id]["result"]["video"]["url"] == "/final.mp4"
+
+
+def test_auto_film_rejects_procedural_image_fallback(monkeypatch):
+    jobs = {}
+    monkeypatch.setattr(phase2_studio, "_RENDER_JOBS", jobs)
+    monkeypatch.setattr(phase2_studio.phase1_studio, "generate", lambda *args: {
+        "id": "f" * 32, "research_source_count": 5,
+        "output": {"scenes": [{"scene": 1}]},
+    })
+    monkeypatch.setattr(phase2_studio, "auto_produce_project", lambda *args: {
+        "images": [{"scene": 1, "source": "procedural", "ai_generated_by_sintu": False}],
+        "audio": [{"scene": 1}], "subtitle": {"format": "SRT"},
+    })
+    monkeypatch.setattr(phase2_studio, "render_final_video", lambda *args: pytest.fail("must not render unlicensed procedural fallback"))
+    job_id = "1" * 32
+    owner = "e2e-test-owner"
+    jobs[job_id] = {"job_id": job_id, "owner": owner, "status": "queued", "progress": 0}
+    payload = phase2_studio.AutoFilmRequest(topic="प्राचीन मंदिर", provider="auto", voice="pratham")
+    phase2_studio._run_auto_film_job(job_id, payload, owner)
+    assert jobs[job_id]["status"] == "failed"
+    assert "reusable-license Wikimedia" in jobs[job_id]["error"]
+
+
+def test_complete_auto_film_job_chains_research_media_and_render(monkeypatch, tmp_path):
+    import time
+    from types import SimpleNamespace
+
+    c = client(monkeypatch, tmp_path)
+    calls = []
+    project_id = "a" * 32
+    project_result = {
+        "id": project_id, "research_source_count": 2,
+        "output": {"scenes": [{"scene": 1}, {"scene": 2}]},
+    }
+    monkeypatch.setattr(phase2_studio.phase1_studio, "generate",
+                        lambda payload, request: (calls.append("research-script") or project_result))
+    monkeypatch.setattr(phase2_studio, "auto_produce_project",
+                        lambda pid, payload, request: (calls.append("voice-images") or {"images": [], "audio": []}))
+    monkeypatch.setattr(phase2_studio, "render_final_video",
+                        lambda pid, payload, request: (calls.append("render") or {"project_id": pid, "url": "/final.mp4"}))
+    started = c.post("/api/phase2/auto-film", json={
+        "topic": "कुतुब मीनार", "language": "hindi", "tone": "documentary",
+        "provider": "local", "visual_style": "3d", "voice": "pratham",
+        "rate": "+0%", "aspect": "landscape",
+    })
+    assert started.status_code == 202, started.text
+    job_id = started.json()["job_id"]
+    deadline = time.time() + 3
+    state = c.get(f"/api/phase2/auto-film/{job_id}")
+    while state.status_code == 200 and state.json()["status"] in {"queued", "running"} and time.time() < deadline:
+        time.sleep(0.02)
+        state = c.get(f"/api/phase2/auto-film/{job_id}")
+    assert state.status_code == 200
+    assert state.json()["status"] == "completed"
+    assert state.json()["result"]["visual_style"] == "3d"
+    assert state.json()["result"]["research_source_count"] == 2
+    assert calls == ["research-script", "voice-images", "render"]
+    assert c.get(f"/api/phase2/auto-film/{job_id}", headers={"x-test-user": "other"}).status_code == 404
+
+
+def test_saved_video_library_lists_mp4_metadata_and_owner_scope(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(phase2_studio, "VIDEO_DIR", video_dir)
+    video_path = video_dir / "library-test.mp4"
+    video_path.write_bytes(b"fake mp4 bytes")
+    asset_id = phase2_studio._save_asset(
+        "phase2-owner", project_id, 0, "video", video_path,
+        {"renderer": "FFmpeg", "duration_seconds": 154.2, "visual_style": "3d", "aspect": "landscape"},
+    )
+    response = c.get("/api/phase2/library/videos")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["count"] == 1
+    assert data["videos"][0]["asset_id"] == asset_id
+    assert data["videos"][0]["topic"] == "हिंदी परीक्षण"
+    assert data["videos"][0]["duration_seconds"] == 154.2
+    assert data["videos"][0]["visual_style"] == "3d"
+    assert c.get("/api/phase2/library/videos", headers={"x-test-user": "other"}).json()["count"] == 0
+
+
+def test_saved_video_library_delete_removes_only_owned_video(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(phase2_studio, "VIDEO_DIR", video_dir)
+    video_path = video_dir / "delete-test.mp4"
+    video_path.write_bytes(b"fake mp4 bytes")
+    asset_id = phase2_studio._save_asset(
+        "phase2-owner", project_id, 0, "video", video_path,
+        {"renderer": "FFmpeg", "duration_seconds": 10, "visual_style": "2d"},
+    )
+    denied = c.delete("/api/phase2/library/videos/" + asset_id, headers={"x-test-user": "other"})
+    assert denied.status_code == 404
+    deleted = c.delete("/api/phase2/library/videos/" + asset_id)
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] is True
+    assert not video_path.exists()
+    assert c.get("/api/phase2/library/videos").json()["count"] == 0
+
+
+
+def test_saved_video_library_save_list_play_and_download_round_trip(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(phase2_studio, "VIDEO_DIR", video_dir)
+    video_path = video_dir / "round-trip.mp4"
+    payload = b"\x00\x00\x00\x18ftypisom-sintu-test-mp4"
+    video_path.write_bytes(payload)
+    asset_id = phase2_studio._save_asset(
+        "phase2-owner", project_id, 0, "video", video_path,
+        {"renderer": "FFmpeg", "duration_seconds": 12.5, "visual_style": "3d", "aspect": "landscape"},
+    )
+    listed = c.get("/api/phase2/library/videos")
+    assert listed.status_code == 200
+    item = listed.json()["videos"][0]
+    assert item["asset_id"] == asset_id and item["topic"] == "हिंदी परीक्षण"
+    assert item["visual_style"] == "3d" and item["duration_seconds"] == 12.5
+    played = c.get(item["url"])
+    assert played.status_code == 200 and played.headers["content-type"].startswith("video/mp4")
+    assert played.content == payload
+    downloaded = c.get(item["download_url"])
+    assert downloaded.status_code == 200 and downloaded.content == payload
+    assert "attachment" in downloaded.headers.get("content-disposition", "").lower()
+    assert ".mp4" in downloaded.headers.get("content-disposition", "").lower()
+    deleted = c.delete("/api/phase2/library/videos/" + asset_id)
+    assert deleted.status_code == 200 and not video_path.exists()
+    assert c.get("/api/phase2/library/videos").json()["count"] == 0
+
+
+def test_video_capabilities_exposes_paid_locked_image_to_video(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.delenv("ENABLE_PAID_MEDIA_GENERATION", raising=False)
+    response = client(monkeypatch, tmp_path).get("/api/phase2/video-capabilities")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["image_to_video"]["status"] == "locked"
+    assert data["image_to_video"]["paid_gated"] is True
+    assert data["ffmpeg_motion"]["is_image_to_video"] is False
