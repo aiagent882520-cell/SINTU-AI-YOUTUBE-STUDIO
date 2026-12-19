@@ -277,3 +277,18 @@ def test_documentary_generation_fails_closed_when_research_unavailable(monkeypat
     assert response.status_code == 503
     assert "live research जरूरी है" in response.json()["detail"]
     assert not calls
+
+
+def test_hindi_proofread_repairs_common_documentary_transcription_errors():
+    text, changes = phase1_studio.proofread_hindi_text(
+        "मानव शरीफ के बारे में, विंम्स उड़ते हैं, मछली तेरती है और यह करवत है।"
+    )
+    assert "मानव शरीर" in text and "विंग्स" in text
+    assert "तैरती" in text and "यह चमत्कार" in text
+    assert len(changes) == 4
+
+
+def test_hindi_proofread_preserves_valid_sharif_word():
+    text, changes = phase1_studio.proofread_hindi_text("वह एक शरीफ व्यक्ति है।")
+    assert text == "वह एक शरीफ व्यक्ति है।"
+    assert changes == []

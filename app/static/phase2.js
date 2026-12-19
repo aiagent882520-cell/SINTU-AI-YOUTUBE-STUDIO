@@ -92,9 +92,10 @@ $("imageProvider").addEventListener("change",()=>{const ready=providerState?.pro
 $("makeImages").addEventListener("click",async()=>{if(!current||$("imageProvider").value!=="comfyui_local")return;const b=$("makeImages");b.disabled=true;$("imageNotice").textContent="Local ComfyUI से AI images बन रही हैं…";$("imageResults").innerHTML="";try{const d=await api("/api/phase2/projects/"+current.id+"/images",{method:"POST",body:"{}"});$("imageResults").innerHTML=d.images.map(a=>'<article class="result-card"><h3>Scene '+a.scene+'</h3><img loading="lazy" src="'+esc(a.url)+'" alt="Scene '+a.scene+' AI image"><a href="'+esc(a.download_url)+'">Image डाउनलोड</a><small>'+esc(a.provider)+'</small></article>').join("");$("imageNotice").textContent=d.notice;}catch(e){$("imageNotice").textContent="AI image generation नहीं हुई: "+e.message;}finally{b.disabled=false;}});
 (async()=>{
   $("apiState").textContent="API जाँच रहे हैं…";
-  const [capsResult,providersResult]=await Promise.allSettled([
+  const [capsResult,providersResult,i2vResult]=await Promise.allSettled([
     api("/api/phase2/capabilities"),
-    api("/api/phase2/image-providers")
+    api("/api/phase2/image-providers"),
+    api("/api/phase2/video-capabilities")
   ]);
   if(capsResult.status==="fulfilled"){
     const caps=capsResult.value;
@@ -109,6 +110,14 @@ $("makeImages").addEventListener("click",async()=>{if(!current||$("imageProvider
     $("imageProviders").innerHTML=providerState.providers.map(p=>'<div class="provider-row"><strong>'+esc(p.label)+'</strong><span class="provider-state">'+esc(p.status)+'</span><small>'+esc(p.reason)+'</small></div>').join("");
   }else{
     $("imageProviders").textContent="Provider status नहीं मिल पाया: "+providersResult.reason.message;
+  }
+  if(i2vResult.status==="fulfilled"){
+    const i2v=i2vResult.value.image_to_video;
+    $("i2vConnectorStatus").textContent=i2v.available?"Connector configured; paid use still needs explicit owner approval.":"LOCKED · "+i2v.note;
+    $("imageToVideoConnector").disabled=!i2v.available;
+    $("imageToVideoConnector").options[0].textContent=i2v.available?"Gemini Image-to-Video · Approval required":"Gemini Image-to-Video · Paid gated / locked";
+  }else{
+    $("i2vConnectorStatus").textContent="I2V capability status unavailable; connector remains locked.";
   }
   $("apiState").textContent=capsResult.status==="fulfilled"&&providersResult.status==="fulfilled"?"API online":"API आंशिक रूप से उपलब्ध";
   try{

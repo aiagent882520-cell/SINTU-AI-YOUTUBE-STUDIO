@@ -58,6 +58,21 @@ def video_status():
     }
 
 
+def image_to_video_status() -> dict:
+    """Report I2V availability while preserving the explicit paid-upgrade lock."""
+    enabled = os.getenv("ENABLE_PAID_MEDIA_GENERATION", "").lower() == "true" and paid_upgrades_allowed()
+    key_set = bool(os.getenv("GEMINI_API_KEY"))
+    local = video_workflow_status()
+    return {
+        "connector": "gemini_image_to_video", "provider": "Google Gemini API", "model": MODEL,
+        "available": bool(enabled and key_set), "status": "available" if enabled and key_set else "locked",
+        "paid_gated": True, "approval_required": True, "api_key_configured": key_set,
+        "local_i2v_available": bool(local.get("available") and local.get("image_to_video_workflow")),
+        "styles": ["2d-animation", "3d-animation", "documentary"],
+        "note": "I2V calls require paid upgrades enabled, confirmed revenue and explicit owner approval. FFmpeg Ken Burns is not I2V.",
+    }
+
+
 def _store_video_atomically(video_bytes: bytes) -> tuple[str, Path]:
     """Persist a validated MP4 without exposing a partially-written output."""
     AI_VIDEO_DIR.mkdir(parents=True, exist_ok=True)
@@ -231,6 +246,8 @@ def _download_video_file(file_id: str, api_key: str) -> bytes:
 def generate_video(prompt: str, aspect_ratio: str = "9:16", resolution: str = "720p",
                    style: str = "cinematic", reference_image_id: str | None = None, duration_seconds: int = 8) -> dict:
     status = video_status()
+    if reference_image_id and not image_to_video_status()["available"]:
+        raise VideoUnavailable("Image-to-video connector locked: paid upgrades, confirmed revenue, and explicit owner approval are required. No provider request was sent.")
     prompt = prompt.strip()
     if not prompt or len(prompt) > 3000:
         raise ValueError("Video prompt 1 se 3000 characters ka hona chahiye.")

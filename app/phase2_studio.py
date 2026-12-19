@@ -27,7 +27,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import phase1_studio
-from . import comfyui_client, image_generator
+from . import comfyui_client, image_generator, video_generator
 
 router = APIRouter(prefix="/api/phase2", tags=["Phase 2 Visuals Voice Audio"])
 ROOT = Path(__file__).resolve().parent.parent
@@ -1527,6 +1527,15 @@ def get_asset(asset_id: str, request: Request, download: int = 0):
     suffix = path.suffix.lower()
     filename = f"sintu-{kind}-scene-{row['scene_number']}{suffix}"
     return FileResponse(path, media_type=mime, filename=filename if download else None)
+
+
+@router.get("/video-capabilities")
+def video_capabilities():
+    """Read-only video connector status; never starts a provider job."""
+    return {"image_to_video": video_generator.image_to_video_status(),
+            "video_generation": video_generator.video_status(),
+            "ffmpeg_motion": {"available": True, "is_image_to_video": False,
+                              "label": "FFmpeg Ken Burns / crossfade (not AI I2V)"}}
 
 
 @router.get("/capabilities")

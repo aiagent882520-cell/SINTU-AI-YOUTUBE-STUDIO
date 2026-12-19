@@ -190,6 +190,42 @@ def _parse_output(raw: str) -> dict:
     return result
 
 
+_HINDI_CONTEXT_REPAIRS = (
+    (re.compile(r"(?<!\w)मानव\s+शरीफ(?!\w)"), "मानव शरीर", "मानव शरीफ", "मानव शरीर"),
+    (re.compile(r"(?<!\w)विंम्स(?!\w)"), "विंग्स", "विंम्स", "विंग्स"),
+    (re.compile(r"(?<!\w)तेरती(?!\w)"), "तैरती", "तेरती", "तैरती"),
+    (re.compile(r"(?<!\w)(?:यह|एक)\s+करवत(?!\w)"), "यह चमत्कार", "करवत", "चमत्कार"),
+)
+
+
+def proofread_hindi_text(value: str) -> tuple[str, list[dict]]:
+    """Conservative, auditable Hindi speech correction; preserves valid names/words."""
+    if not isinstance(value, str) or not value:
+        return value, []
+    corrected, changes = value, []
+    for pattern, replacement, wrong, right in _HINDI_CONTEXT_REPAIRS:
+        if pattern.search(corrected):
+            corrected = pattern.sub(replacement, corrected)
+            changes.append({"from": wrong, "to": right})
+    return corrected, changes
+
+
+def proofread_hindi_output(output: dict) -> list[dict]:
+    """Correct known transcription errors in script and spoken scene fields."""
+    changes = []
+    if isinstance(output.get("script"), str):
+        output["script"], found = proofread_hindi_text(output["script"])
+        changes.extend({"field": "script", **item} for item in found)
+    for index, scene in enumerate(output.get("scenes") or [], 1):
+        if not isinstance(scene, dict):
+            continue
+        key = "dialogue_or_narration" if isinstance(scene.get("dialogue_or_narration"), str) else "narration"
+        if isinstance(scene.get(key), str):
+            scene[key], found = proofread_hindi_text(scene[key])
+            changes.extend({"field": f"scenes[{index}].{key}", **item} for item in found)
+    return changes
+
+
 def _validate_hindi_narration(output: dict) -> None:
     """Fail closed when Hindi narration contains any Roman/Latin-script text."""
     fields = [("script", output.get("script", ""))]
@@ -381,6 +417,8 @@ def generate(payload: GenerateInput, request: Request):
             detail = repair_error.detail if isinstance(repair_error, HTTPException) else str(repair_error)
             raise HTTPException(status_code=502, detail=f"AI JSON repair भी सफल नहीं हुआ; कुछ save नहीं किया गया। कारण: {str(detail)[:240]}") from None
     if payload.language == "hindi":
+        proofread_changes = proofread_hindi_output(output)
+        output["hindi_proofread"] = {"applied": bool(proofread_changes), "changes": proofread_changes}
         try:
             _validate_hindi_narration(output)
         except HTTPException as narration_error:

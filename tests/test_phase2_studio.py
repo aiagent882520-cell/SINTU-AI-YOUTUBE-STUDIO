@@ -1018,3 +1018,45 @@ def test_saved_video_library_delete_removes_only_owned_video(monkeypatch, tmp_pa
     assert not video_path.exists()
     assert c.get("/api/phase2/library/videos").json()["count"] == 0
 
+
+
+def test_saved_video_library_save_list_play_and_download_round_trip(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    video_dir = tmp_path / "videos"
+    video_dir.mkdir()
+    monkeypatch.setattr(phase2_studio, "VIDEO_DIR", video_dir)
+    video_path = video_dir / "round-trip.mp4"
+    payload = b"\x00\x00\x00\x18ftypisom-sintu-test-mp4"
+    video_path.write_bytes(payload)
+    asset_id = phase2_studio._save_asset(
+        "phase2-owner", project_id, 0, "video", video_path,
+        {"renderer": "FFmpeg", "duration_seconds": 12.5, "visual_style": "3d", "aspect": "landscape"},
+    )
+    listed = c.get("/api/phase2/library/videos")
+    assert listed.status_code == 200
+    item = listed.json()["videos"][0]
+    assert item["asset_id"] == asset_id and item["topic"] == "हिंदी परीक्षण"
+    assert item["visual_style"] == "3d" and item["duration_seconds"] == 12.5
+    played = c.get(item["url"])
+    assert played.status_code == 200 and played.headers["content-type"].startswith("video/mp4")
+    assert played.content == payload
+    downloaded = c.get(item["download_url"])
+    assert downloaded.status_code == 200 and downloaded.content == payload
+    assert "attachment" in downloaded.headers.get("content-disposition", "").lower()
+    assert ".mp4" in downloaded.headers.get("content-disposition", "").lower()
+    deleted = c.delete("/api/phase2/library/videos/" + asset_id)
+    assert deleted.status_code == 200 and not video_path.exists()
+    assert c.get("/api/phase2/library/videos").json()["count"] == 0
+
+
+def test_video_capabilities_exposes_paid_locked_image_to_video(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.delenv("ENABLE_PAID_MEDIA_GENERATION", raising=False)
+    response = client(monkeypatch, tmp_path).get("/api/phase2/video-capabilities")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["image_to_video"]["status"] == "locked"
+    assert data["image_to_video"]["paid_gated"] is True
+    assert data["ffmpeg_motion"]["is_image_to_video"] is False
