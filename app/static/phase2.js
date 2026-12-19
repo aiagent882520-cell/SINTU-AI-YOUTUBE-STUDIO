@@ -19,6 +19,24 @@ async function loadProjects(){const d=await api("/api/phase2/projects");$("proje
 async function loadSavedImages(){if(!current)return;const d=await api("/api/phase2/projects/"+current.id+"/assets");$("imageResults").innerHTML=d.images.map(a=>'<article class="result-card"><h3>Scene '+a.scene+' · Saved image</h3><img loading="lazy" src="'+esc(a.url)+'" alt="Saved scene image"><a href="'+esc(a.download_url)+'">Image डाउनलोड</a><small>'+esc(a.provider)+'</small></article>').join("");}
 async function selectProject(id){if(!id)throw new Error("पहले Phase 1 प्रोजेक्ट चुनें।");current=await api("/api/phase2/projects/"+id);chatgptFreeCompleted.clear();try{JSON.parse(localStorage.getItem("sintu_chatgpt_free_completed_"+id)||"[]").forEach(n=>chatgptFreeCompleted.add(Number(n)));}catch(e){}$("autoProduce").textContent="1-Click Auto: Voice + Images (₹0) · "+current.scenes.length+" Scenes";$("autoProduce").disabled=false;$("projectAutoPanel").hidden=false;$("finalRenderPanel").hidden=false;$("standaloneVoicePanel").hidden=true;$("standaloneImagePanel").hidden=true;$("voicePanel").hidden=false;$("imagePanel").hidden=false;$("phase2VisualStyle").value=current.visual_style||"2d";$("projectAutoSummary").textContent="“"+current.topic+"” · "+current.scenes.length+" scenes · "+($("phase2VisualStyle").value==="3d"?"3D CGI":"2D cinematic")+" style · research source "+(current.research?.sources?.length||0)+"; हर scene की narration और visual prompt Phase 1 से लोड हुई।";$("projectInfo").hidden=false;const scriptText=typeof current.script==="string"?current.script:JSON.stringify(current.script??"",null,2);$("projectInfo").innerHTML="<strong>"+esc(current.topic)+"</strong><p>"+current.scenes.length+" scenes · "+current.character_bible.length+" characters</p><details><summary>Phase 1 Script (पहले से लोड)</summary><pre>"+esc(scriptText)+"</pre></details>";$("projectNotice").textContent="Phase 1 का पूरा scene package Phase 2 में लोड हो गया।";renderSceneCards();await loadSavedImages();}
 
+async function loadSavedVideoLibrary(){
+  const box=$("videoLibraryItems"),notice=$("videoLibraryNotice");
+  if(!box||!notice)return;
+  try{
+    const data=await api("/api/phase2/library/videos");
+    box.innerHTML=data.videos.map(v=>'<article class="result-card"><h3>'+esc(v.topic)+'</h3><video controls playsinline preload="metadata" style="width:100%;max-height:55vh;background:#000" src="'+esc(v.url)+'"></video><p>'+esc(v.created_at)+' · '+esc(v.visual_style||"2d").toUpperCase()+' · '+esc(Number(v.duration_seconds||0).toFixed(1))+' sec · '+esc(v.aspect||"")+'</p><a href="'+esc(v.download_url)+'" download>MP4 Download</a> <button type="button" data-delete-video="'+esc(v.asset_id)+'">Delete</button></article>').join("")||'<p class="hint">अभी कोई MP4 सेव नहीं है।</p>';
+    notice.textContent=data.count+" वीडियो · SQLite + data/videos/";
+  }catch(e){notice.textContent="Video Library नहीं खुली: "+e.message;}
+}
+$("refreshVideoLibrary")?.addEventListener("click",loadSavedVideoLibrary);
+$("videoLibraryItems")?.addEventListener("click",async event=>{
+  const button=event.target.closest("[data-delete-video]");
+  if(!button)return;
+  if(!confirm("यह MP4 स्थायी रूप से हटाएँ?"))return;
+  button.disabled=true;
+  try{await api("/api/phase2/library/videos/"+encodeURIComponent(button.dataset.deleteVideo),{method:"DELETE"});await loadSavedVideoLibrary();}
+  catch(e){$("videoLibraryNotice").textContent="Delete असफल: "+e.message;button.disabled=false;}
+});
 function showStandaloneImage(data){$("standaloneImageResults").innerHTML='<article class="result-card"><h3>'+esc(data.provider||"Image")+'</h3><img loading="lazy" src="'+esc(data.url)+'" alt="Standalone image"><a href="'+esc(data.download_url)+'">Image डाउनलोड</a><small>'+esc(data.notice||"")+'</small></article>';}
 $("makeStandaloneVoice").addEventListener("click",async()=>{const b=$("makeStandaloneVoice"),text=$("standaloneDialogue").value.trim();if(!text){$("standaloneVoiceNotice").textContent="पहले हिंदी Dialogue / Narration लिखें।";return;}b.disabled=true;$("standaloneVoiceNotice").textContent="Hindi MP3 और SRT बन रहे हैं…";$("standaloneVoiceResults").innerHTML="";try{const d=await api("/api/phase2/standalone/voice",{method:"POST",body:JSON.stringify({text,voice:$("standaloneVoice").value,rate:$("standaloneRate").value})});$("standaloneVoiceResults").innerHTML=d.audio.map(a=>'<article class="result-card"><h3>'+esc(d.voice_alias)+' · MP3</h3><audio controls preload="none" src="'+esc(a.url)+'"></audio><a href="'+esc(a.download_url)+'">MP3 डाउनलोड</a></article>').join()+'<article class="result-card"><h3>SRT Subtitles</h3><p>'+esc(d.subtitle.timing)+'</p><a href="'+esc(d.subtitle.download_url)+'">SRT डाउनलोड</a></article>';$("standaloneVoiceNotice").textContent=d.notice;}catch(e){$("standaloneVoiceNotice").textContent="Voice error: "+e.message;}finally{b.disabled=false;}});
 $("makeStandaloneImage").addEventListener("click",async()=>{const b=$("makeStandaloneImage"),provider=$("standaloneImageProvider").value;if(provider==="manual_upload"){$("standaloneImageUpload").click();return;}const prompt=$("standaloneImagePrompt").value.trim();if(!prompt){$("standaloneImageNotice").textContent="पहले Image Prompt लिखें।";return;}b.disabled=true;$("standaloneImageNotice").textContent="Image तैयार हो रही है…";try{const d=await api("/api/phase2/standalone/images/"+provider,{method:"POST",body:JSON.stringify({prompt,aspect:$("standaloneAspect").value})});showStandaloneImage(d);$("standaloneImageNotice").textContent=d.notice;}catch(e){$("standaloneImageNotice").textContent="Image तैयार नहीं हुई: "+e.message;}finally{b.disabled=false;}});
@@ -48,7 +66,7 @@ $("renderFinalVideo").addEventListener("click",async()=>{
     if(job.status!=="completed")throw new Error(job.error||job.message||"Background render failed");
     const d=job.result;
     $("renderPreview").innerHTML='<article class="result-card"><h3>FFmpeg rendered video · '+esc(d.aspect==='landscape'?'16:9 Long':'9:16 Short')+'</h3><video controls playsinline preload="metadata" style="width:100%;max-height:70vh;background:#000" src="'+esc(d.url)+'"></video><p>'+esc(d.width)+'×'+esc(d.height)+' · '+esc(Number(d.duration_seconds).toFixed(1))+' sec · '+esc(d.codec)+'</p><a href="'+esc(d.download_url)+'" download>MP4 Download</a></article>';
-    $("renderPreview").hidden=false;$("renderNotice").textContent=d.notice;
+    $("renderPreview").hidden=false;$("renderNotice").textContent=d.notice;await loadSavedVideoLibrary();
   }catch(e){$("renderNotice").textContent="MP4 render असफल: "+e.message;}
   finally{button.disabled=false;}
 });
@@ -93,7 +111,7 @@ $("makeImages").addEventListener("click",async()=>{if(!current||$("imageProvider
   }
   $("apiState").textContent=capsResult.status==="fulfilled"&&providersResult.status==="fulfilled"?"API online":"API आंशिक रूप से उपलब्ध";
   try{
-    await loadProjects();
+    await loadProjects();await loadSavedVideoLibrary();
     const id=new URLSearchParams(location.search).get("project");
     if(id){$("projectSelect").value=id;await selectProject(id);}
   }catch(e){
