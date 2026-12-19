@@ -41,3 +41,23 @@ def test_veo_i2v_scaffold_builds_payload_without_sending_request(monkeypatch):
 def test_veo_i2v_scaffold_rejects_unsupported_duration():
     with pytest.raises(ValueError, match="4, 6 or 8"):
         veo_i2v.build_request("prompt", b"image", "image/png", "16:9", "720p", 5)
+
+
+def test_ship_scene_prompt_names_rudder_and_forbids_wooden_wheel_or_hull_text():
+    project = {
+        "topic": "Modern container ship systems",
+        "output": {
+            "scenes": [{
+                "scene": 4,
+                "dialogue_or_narration": "अब हम जहाज़ के रडर को समझेंगे।",
+                "image_prompt": "Modern steel container ship stern detail underwater, documentary photography.",
+            }],
+            "storyboard_prompts": [],
+            "character_bible": [],
+            "visual_style": "3d",
+        },
+    }
+    prompt = phase2_studio._scene_prompt_package(project, 1)["prompt"]
+    assert "modern steel cargo ship rudder underwater at the stern" in prompt
+    assert "never a wooden steering wheel" in prompt
+    assert "strictly no text, no letters, no words on hull" in prompt
