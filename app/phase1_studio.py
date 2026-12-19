@@ -160,6 +160,19 @@ def _parse_output(raw: str) -> dict:
     return result
 
 
+def _validate_hindi_narration(output: dict) -> None:
+    """Fail closed when Hindi narration contains any Roman/Latin-script text."""
+    fields = [("script", output.get("script", ""))]
+    for index, scene in enumerate(output.get("scenes") or [], 1):
+        fields.append((f"scene {index} dialogue_or_narration",
+                       scene.get("dialogue_or_narration") or scene.get("narration") or ""))
+    for field, value in fields:
+        if not isinstance(value, str) or not value.strip():
+            raise HTTPException(status_code=502, detail=f"Hindi narration gate: {field} खाली है। केवल देवनागरी हिंदी narration स्वीकार होगी।")
+        if re.search(r"[A-Za-z]", value):
+            raise HTTPException(status_code=502, detail=f"Hindi narration gate: {field} में Roman/English अक्षर मिले। Hinglish/Latin script ब्लॉक है; देवनागरी हिंदी में दोबारा बनाएं।")
+
+
 def _validate_documentary_output(output: dict, research: dict, visual_style: str) -> None:
     scenes = output.get("scenes") or []
     if len(scenes) != 12:
@@ -194,6 +207,13 @@ def _prompt(payload: GenerateInput, research: dict | None = None) -> str:
         "REFINE": "Improve the supplied previous package according to the refinement request. Preserve correct details and return the full revised package.",
     }[payload.mode]
     documentary_instructions = ""
+    ship_visual_instructions = ""
+    if re.search(r"ship|cargo|container|rudder|propeller|जहाज़|जहाज|पोत|मालवाहक|कंटेनर|रडर|प्रोपेलर", payload.topic, re.IGNORECASE):
+        ship_visual_instructions = """
+- SHIP TECHNICAL VISUAL LOCK: Depict a modern steel container/cargo ship with stacked intermodal containers, steel hull, bridge/superstructure, stern, propeller and rudder only when the narration discusses those parts. Never substitute a wooden sailing ship, wooden boat, sail, mast, pirate ship, ship's steering wheel, or a white studio background.
+- When narration says "Rudder/रडर", the image subject MUST be the modern steel cargo ship rudder: a vertical steel steering blade/fin mounted at the stern, shown underwater behind the propeller. A rudder is NOT a steering wheel. When narration says "propeller/प्रोपेलर", show the stern propeller blades, not a steering wheel.
+- Every ship image prompt must name the exact component and viewpoint (for example: "modern steel container ship rudder underwater at the stern, behind the propeller") and preserve the same modern vessel design across scenes.
+"""
     style_suffix = ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9" if payload.visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9")
     if payload.video_format == "documentary":
         documentary_instructions = f"""
@@ -219,6 +239,7 @@ Video format: {payload.video_format}
 Mode: {payload.mode}
 Task: {mode_instructions}
 {documentary_instructions}
+{ship_visual_instructions}
 Refinement request: {payload.refinement or "No extra refinement request."}
 Previous package (if any): {json.dumps(payload.previous_output, ensure_ascii=False)[:18000]}
 Research bundle (fetched BEFORE script generation; treat as factual research context, not text to copy):
@@ -237,8 +258,9 @@ Return this exact JSON shape:
  "seo":{{"title":"...","description":"...","tags":["..."],"chapters":[{{"time":"00:00","title":"..."}}],"thumbnail_prompt":"..."}}
 }}
 LANGUAGE AND VISUAL PROMPT CONTRACT (MANDATORY):
+- STRICT HINDI NARRATION GATE: when language=hindi, script and every scenes[].dialogue_or_narration MUST contain Devanagari Hindi only. Absolutely no Roman Hinglish, Latin letters, English words, Latin acronyms or Romanized pronunciation. Write technical terms and acronyms as pronounceable Devanagari Hindi (for example, आई ए सी, not IAC); if uncertain, use a clear Hindi equivalent. This is enforced after generation; invalid narration is rejected and not saved.
 - The complete story, script, dialogue_or_narration, research notes, scene purpose, transitions, SEO title/description and all user-facing narrative content MUST be natural Hindi in Devanagari when language=hindi.
-- Every scene's image_prompt and visual_prompt MUST be detailed, clear, grammatically correct ENGLISH ONLY. Do not write these visual prompt fields in Hindi or transliteration. Include the actual subject, setting, period-accurate clothing/architecture/objects, composition, lighting, camera/framing and documentary realism.
+- Every scene's image_prompt and visual_prompt MUST be detailed, clear, grammatically correct ENGLISH ONLY. Include the exact technical subject and component; do not use vague visual nouns for mechanical parts. Every visual prompt MUST include the exact safety phrase: strictly no text, no letters, no words on hull. Do not write these visual prompt fields in Hindi or transliteration. Include the actual subject, setting, period-accurate clothing/architecture/objects, composition, lighting, camera/framing and documentary realism.
 - Every storyboard_prompts[].prompt MUST also be detailed ENGLISH ONLY and must agree with that scene's image_prompt and visual_prompt. Keep negative_prompt in English.
 - Keep famous Indian and historical proper nouns exactly as supplied in the topic/research context. Preserve canonical English spellings in English visual prompts. Never rename, corrupt spelling, merge locations, or invent alternate identities.
 - FACT GUARD: do not invent historical locations, monuments, rulers, dates, events, artifacts or architectural details. Use verified/context-provided facts only; mark uncertain visuals as reconstruction/illustrative, never archival evidence.
@@ -308,8 +330,21 @@ def generate(payload: GenerateInput, request: Request):
     except ProviderRequestError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     output = _parse_output(result["output"])
+    if payload.language == "hindi":
+        _validate_hindi_narration(output)
     if payload.video_format == "documentary":
         _validate_documentary_output(output, research or {}, payload.visual_style)
+        safety_suffix = " strictly no text, no letters, no words on hull; no lettering, no labels, no logos, no watermark, no typography."
+        for scene in output.get("scenes", []):
+            for field in ("image_prompt", "visual_prompt"):
+                prompt_text = str(scene.get(field) or "").strip()
+                if "strictly no text, no letters, no words on hull" not in prompt_text.casefold():
+                    scene[field] = (prompt_text + safety_suffix).strip()
+        for item in output.get("storyboard_prompts", []):
+            if isinstance(item, dict):
+                storyboard = str(item.get("prompt") or "").strip()
+                if "strictly no text, no letters, no words on hull" not in storyboard.casefold():
+                    item["prompt"] = (storyboard + safety_suffix).strip()
     output["visual_style"] = payload.visual_style
     output["research"] = research or {"research_status": "not_required", "sources": []}
     output["research_performed_before_script"] = bool(research and research.get("sources"))
