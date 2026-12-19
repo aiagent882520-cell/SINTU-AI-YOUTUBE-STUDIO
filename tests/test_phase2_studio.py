@@ -827,7 +827,7 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
     assert response.status_code == 200, response.text
     assert any("xfade=transition=fade" in " ".join(command) for command in commands)
     assert any("acrossfade=" in " ".join(command) for command in commands)
-    assert any("aevalsrc=0.20*sin(2*PI*55*t)" in " ".join(command) for command in commands)
+    assert any("aevalsrc=0.14*sin(2*PI*55*t)" in " ".join(command) for command in commands)
     assert any("0.012*sin(2*PI*329.63*t)" in " ".join(command) for command in commands)
     assert any("lowpass=f=900" in " ".join(command) for command in commands)
     assert any("volume=0.126" in " ".join(command) for command in commands)
