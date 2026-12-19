@@ -10,7 +10,7 @@ from app import phase1_studio
 def valid_output():
     return {
         "research_outline": [{"question": "कौन से तथ्य सत्यापित करने हैं?", "notes": "प्राथमिक स्रोत देखें", "verification_needed": True}],
-        "script": "यह हिंदी में एक नमूना narration है।",
+        "script": "यह हिंदी में एक नमूना कथन है।",
         "scenes": [{"scene": 1, "duration_seconds": 8, "purpose": "परिचय", "visual_description": "दृश्य विवरण", "image_prompt": "Detailed English documentary image prompt for the scene.", "visual_prompt": "English-only visual composition and lighting prompt.", "dialogue_or_narration": "नमस्ते", "transition": "cut", "story_beat": "hook"}],
         "character_bible": [{"name": "कथावाचक", "role": "narrator", "appearance": "लागू नहीं", "personality": "स्पष्ट", "continuity_rules": "एक जैसा स्वर"}],
         "storyboard_prompts": [{"scene": 1, "prompt": "cinematic scene prompt", "negative_prompt": "text", "aspect_ratio": "16:9"}],
