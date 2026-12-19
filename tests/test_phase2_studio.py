@@ -490,9 +490,10 @@ def test_audio_duration_never_falls_back_to_planned_scene_time(monkeypatch, tmp_
     assert "planned duration" in exc.value.detail
 
 
-def test_auto_produce_handles_all_seven_loaded_scenes(monkeypatch, tmp_path):
+def test_auto_produce_fails_closed_for_all_seven_loaded_scenes(monkeypatch, tmp_path):
     c = client(monkeypatch, tmp_path)
-    # This test exercises the documented Wikimedia/procedural fallback path.
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
     monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image", lambda prompt: None)
     project_id = create_project(c)
     with phase1_studio._connect() as conn:
@@ -519,26 +520,35 @@ def test_auto_produce_handles_all_seven_loaded_scenes(monkeypatch, tmp_path):
     monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_edge_mp3)
     monkeypatch.setattr(phase2_studio, "_audio_duration_seconds",
                         lambda path, fallback: (7.0, "test_edge_boundary"))
-    image = BytesIO()
-    Image.new("RGB", (128, 128), "maroon").save(image, format="PNG")
-    attempted_prompts = []
+    commons_calls = []
+    procedural_calls = []
     def no_commons(prompt):
-        attempted_prompts.append(prompt)
+        commons_calls.append(prompt)
         raise phase2_studio.image_generator.CommonsImageUnavailable("offline")
+    def no_procedural(prompt, width, height):
+        procedural_calls.append(prompt)
+        raise AssertionError("Procedural fallback must not run in automatic Cloudflare mode")
     monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image", no_commons)
-    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes",
-                        lambda prompt, width, height: image.getvalue())
+    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes", no_procedural)
     response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
                       json={"voice": "pratham"})
-    assert response.status_code == 200, response.text
-    result = response.json()
-    assert len(result["audio"]) == 7
-    assert len(result["images"]) == 7
-    assert all(asset["source"] == "procedural" for asset in result["images"])
-    assert len(attempted_prompts) == 7
-    assert len(set(attempted_prompts)) == 7
-    assert all("English" in prompt for prompt in attempted_prompts)
-
+    assert response.status_code == 502, response.text
+    assert "कोई Wikimedia/Procedural fallback नहीं किया गया" in response.json()["detail"]
+    assert commons_calls == []
+    assert procedural_calls == []
+    with phase2_studio._connect() as conn:
+        audio_count = conn.execute(
+            "SELECT COUNT(*) FROM phase2_assets WHERE project_id=? AND asset_type='audio'", (project_id,)
+        ).fetchone()[0]
+        subtitle_count = conn.execute(
+            "SELECT COUNT(*) FROM phase2_assets WHERE project_id=? AND asset_type='subtitle'", (project_id,)
+        ).fetchone()[0]
+        image_count = conn.execute(
+            "SELECT COUNT(*) FROM phase2_assets WHERE project_id=? AND asset_type='image'", (project_id,)
+        ).fetchone()[0]
+    assert audio_count == 7
+    assert subtitle_count == 1
+    assert image_count == 0
 
 
 def test_edge_tts_retries_transient_stream_failure_and_keeps_word_boundaries(monkeypatch, tmp_path):
@@ -639,7 +649,11 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["renderer"] == "FFmpeg"
-    assert data["render_label"] == "FFmpeg rendered video"
+    assert data["render_label"] == "FFmpeg Motion (not AI I2V)"
+    assert data["source_mode"] == "ffmpeg_motion"
+    assert data["video_source"] == "ffmpeg_motion"
+    assert data["is_image_to_video"] is False
+    assert data["ai_video_generated"] is False
     assert data["motion_scene_count"] == 2
     assert data["ambient_music_db"] == -18
     assert data["audio_stream_verified"] is True
@@ -711,26 +725,34 @@ def test_cloudflare_api_error_returns_none_for_safe_fallback(monkeypatch):
     assert phase2_studio._cloudflare_workers_ai_image("a scene prompt") is None
 
 
-def test_cloudflare_missing_credentials_uses_wikimedia_fallback(monkeypatch, tmp_path):
+def test_cloudflare_missing_credentials_fails_closed_without_wikimedia_fallback(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
     c = client(monkeypatch, tmp_path)
     project_id = create_project(c)
     monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
     monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
-    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
-    image_buffer = BytesIO()
-    Image.new("RGB", (96, 96), "orange").save(image_buffer, format="PNG")
-    provenance = {"license": "CC0"}
-    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image",
-                        lambda prompt: (image_buffer.getvalue(), provenance))
+    commons_calls = []
+    procedural_calls = []
+    def forbidden_commons(prompt):
+        commons_calls.append(prompt)
+        raise AssertionError("Wikimedia must not be called without Cloudflare credentials")
+    def forbidden_procedural(prompt, width, height):
+        procedural_calls.append(prompt)
+        raise AssertionError("Procedural fallback must not run without Cloudflare credentials")
+    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image", forbidden_commons)
+    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes", forbidden_procedural)
     project = phase2_studio._project(project_id, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})))
-    result = phase2_studio._generate_auto_scene_image(
-        project, 1, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})),
-        "portrait", 4.0
-    )
-    assert result["source"] == "wikimedia"
-    assert result["license_provenance"] == provenance
+    with pytest.raises(phase2_studio.HTTPException) as exc:
+        phase2_studio._generate_auto_scene_image(
+            project, 1, SimpleNamespace(state=SimpleNamespace(user={"username": "phase2-owner"})),
+            "portrait", 4.0
+        )
+    assert exc.value.status_code == 503
+    assert "CLOUDFLARE_ACCOUNT_ID" in exc.value.detail
+    assert "CLOUDFLARE_API_TOKEN" in exc.value.detail
+    assert commons_calls == []
+    assert procedural_calls == []
 
 
 def test_cloudflare_provider_is_first_and_allowed_in_zero_cost_mode(monkeypatch):
