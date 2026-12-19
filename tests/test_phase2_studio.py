@@ -160,7 +160,7 @@ def test_image_provider_router_never_activates_metered_or_paid_providers(monkeyp
         assert states[provider]["automatic"] is False
     assert states["chatgpt_app_upload"]["status"] == "manual"
     assert response["default_provider"] == "cloudflare_workers_ai_flux_schnell"
-    assert response["automatic_provider"] == "cloudflare_workers_ai_flux_schnell_then_wikimedia_then_procedural"
+    assert response["automatic_provider"] == "cloudflare_workers_ai_flux_schnell_only_fail_closed"
     assert states["cloudflare_workers_ai_flux_schnell"]["automatic"] is True
     assert states["comfyui_local"]["automatic"] is False
     assert states["comfyui_local"]["optional"] is True
