@@ -127,6 +127,31 @@ def test_prompt_contains_hindi_mode_and_no_fake_media_claims():
     assert "Return ONLY one valid JSON object" in prompt
 
 
+def test_generate_auto_repairs_roman_hindi_narration_before_saving(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    bad = valid_output()
+    bad["script"] = "This is Roman Hinglish."
+    bad["scenes"][0]["dialogue_or_narration"] = "Hello dosto"
+    good = valid_output()
+    calls = []
+
+    def fake_generate(prompt, workflow, provider):
+        calls.append(prompt)
+        output = bad if len(calls) == 1 else good
+        return {"provider": provider, "model": "test-local", "output": json.dumps(output, ensure_ascii=False)}
+
+    monkeypatch.setattr(phase1_studio, "generate_text", fake_generate)
+    response = make_client().post("/api/phase1/generate", json={
+        "topic": "भारत का इतिहास", "video_format": "short",
+        "language": "hindi", "tone": "serious", "mode": "CREATE", "provider": "local"
+    })
+    assert response.status_code == 200
+    assert response.json()["saved"] is True
+    assert len(calls) == 2
+    assert "Rewrite ONLY the top-level script" in calls[1]
+    assert response.json()["output"]["script"] == good["script"]
+
+
 def test_generate_persists_sqlite_and_exports_json_markdown(monkeypatch, tmp_path):
     monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
     output = valid_documentary_output()
