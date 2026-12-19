@@ -276,6 +276,30 @@ def _validate_documentary_output(output: dict, research: dict, visual_style: str
             raise HTTPException(status_code=502, detail=f"Documentary scene {index}: valid research source_ids नहीं मिले। Unsupported scene save नहीं हुआ।")
 
 
+def _enforce_documentary_visual_style(output: dict, visual_style: str) -> None:
+    """Deterministically apply the selected visual style before strict validation."""
+    required_style = (
+        "hand-crafted 2D cinematic documentary film illustration"
+        if visual_style == "2d" else "photorealistic 3D CGI documentary render"
+    )
+    opposite_style = (
+        "photorealistic 3D CGI documentary render"
+        if visual_style == "2d" else "hand-crafted 2D cinematic documentary film illustration"
+    )
+    for index, scene in enumerate(output.get("scenes") or [], 1):
+        if not isinstance(scene, dict):
+            continue
+        for field in ("image_prompt", "visual_prompt"):
+            prompt = str(scene.get(field) or "").strip()
+            if opposite_style.casefold() in prompt.casefold():
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"Documentary scene {index}: {field} में चुने हुए {visual_style.upper()} style के विपरीत style मिला। Output save नहीं हुआ।",
+                )
+            if required_style.casefold() not in prompt.casefold():
+                scene[field] = f"{prompt.rstrip(' .')}. {required_style}.".strip() if prompt else required_style
+
+
 def _prompt(payload: GenerateInput, research: dict | None = None) -> str:
     language = "स्वाभाविक हिंदी (देवनागरी)" if payload.language == "hindi" else "clear natural English"
     mode_instructions = {
@@ -455,6 +479,7 @@ def generate(payload: GenerateInput, request: Request):
                 detail = repair_error.detail if isinstance(repair_error, HTTPException) else str(repair_error)
                 raise HTTPException(status_code=502, detail=f"Hindi narration auto-repair सफल नहीं हुआ; कुछ save नहीं किया गया। कारण: {str(detail)[:240]}") from None
     if payload.video_format == "documentary":
+        _enforce_documentary_visual_style(output, payload.visual_style)
         _validate_documentary_output(output, research or {}, payload.visual_style)
         safety_suffix = " strictly no text, no letters, no words on hull; no lettering, no labels, no logos, no watermark, no typography."
         for scene in output.get("scenes", []):
