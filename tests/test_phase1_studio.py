@@ -291,8 +291,12 @@ def test_hindi_proofread_repairs_common_documentary_transcription_errors():
 
 def test_documentary_style_is_added_before_strict_validation():
     output = valid_documentary_output()
-    output["scenes"][0]["image_prompt"] = "Ancient temple exterior, wide aerial view at sunrise with detailed stone carvings and historically accurate surroundings."
-    output["scenes"][0]["visual_prompt"] = "Ancient temple courtyard, low angle view with warm morning light, historically grounded architecture and landscape."
+    output["scenes"][0]["image_prompt"] = (
+        "Ancient temple exterior in its verified Indian location, wide aerial view at sunrise, detailed stone carvings, period accurate architecture, surrounding hills and trees, warm golden light, atmospheric documentary composition."
+    )
+    output["scenes"][0]["visual_prompt"] = (
+        "Ancient temple courtyard in its verified historical setting, low angle camera framing, warm morning light across carved pillars, realistic stone textures, quiet surrounding landscape, carefully researched architectural details and balanced cinematic composition."
+    )
     phase1_studio._enforce_documentary_visual_style(output, "2d")
     phase1_studio._validate_documentary_output(output, {"sources": [{"id": "wiki-1"}]}, "2d")
     assert "hand-crafted 2D cinematic documentary film illustration" in output["scenes"][0]["image_prompt"]
