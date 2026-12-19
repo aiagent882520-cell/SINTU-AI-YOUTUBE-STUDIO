@@ -16,6 +16,7 @@ import time
 from .image_generator import IMAGE_DIR
 from .comfyui_client import video_workflow_status, generate_video_bytes, ComfyUIUnavailable
 from .policy import paid_upgrades_allowed
+from .video_connectors.veo_i2v import connector_status as veo_i2v_status
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
@@ -52,6 +53,7 @@ def video_status():
         "aspect_ratios": ["9:16", "16:9"],
         "resolutions": ["360p", "720p", "1080p", "4k"],
         "max_clip_seconds": 10,
+        "veo_i2v_connector": veo_i2v_status(),
         "note": "Paid video generation remains locked until revenue is confirmed and the user explicitly approves upgrades.",
     }
 
