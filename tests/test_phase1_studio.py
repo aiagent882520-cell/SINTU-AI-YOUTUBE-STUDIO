@@ -56,6 +56,16 @@ def test_parse_output_accepts_complete_structured_package():
     assert parsed["scenes"][0]["scene"] == 1
     assert parsed["seo"]["title"] == "नमूना शीर्षक"
 
+def test_parse_output_extracts_json_from_fence_or_short_preamble():
+    raw = "यह रहा परिणाम:\\n```json\\n" + json.dumps(valid_output(), ensure_ascii=False) + "\\n```"
+    parsed = phase1_studio._parse_output(raw)
+    assert parsed["seo"]["title"] == "नमूना शीर्षक"
+
+
+def test_parse_output_rejects_truncated_json_without_saving():
+    with pytest.raises(Exception, match="JSON अधूरा"):
+        phase1_studio._parse_output('{"script":"अधूरा"')
+
 
 @pytest.mark.parametrize("raw", ["not json", "{}", '["wrong root"]'])
 def test_parse_output_rejects_invalid_or_incomplete_payload(raw):
