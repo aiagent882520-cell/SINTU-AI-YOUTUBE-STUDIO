@@ -1223,11 +1223,11 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 _run_render_command([
                     ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(joined),
                     "-f", "lavfi", "-i",
-                    f"aevalsrc=0.20*sin(2*PI*55*t)+0.10*sin(2*PI*82.41*t)+0.05*sin(2*PI*110*t):s=48000:d={actual_render_duration:.3f}",
+                    f"aevalsrc=0.14*sin(2*PI*55*t)+0.09*sin(2*PI*82.41*t)+0.06*sin(2*PI*110*t)+0.035*sin(2*PI*164.81*t)+0.02*sin(2*PI*220*t)+0.012*sin(2*PI*329.63*t)+0.02*sin(2*PI*0.08*t)*sin(2*PI*110*t):s=48000:d={actual_render_duration:.3f}",
                     "-filter_complex",
                     f"[0:v]{subtitle_filter}[v];"
                     f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];"
-                    f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,lowpass=f=180,"
+                    f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,lowpass=f=900,"
                     f"volume=0.126,afade=t=in:st=0:d=2,"
                     f"afade=t=out:st={max(0.0, actual_render_duration - 2.0):.3f}:d=2[amb];"
                     f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[a]",
@@ -1265,7 +1265,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             "aspect": payload.aspect, "width": width, "height": height, "fps": fps,
             "duration_seconds": actual_duration, "expected_audio_seconds": round(total_duration, 3),
             "audio_video_sync": "per-scene MP3 muxed with its scene image; scene duration measured from MP3",
-            "motion": "mandatory per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "motion_scene_count": len(scene_clips), "ambient_music_db": -18, "audio_stream_verified": True, "transitions": f"smooth FFmpeg xfade/acrossfade, target 0.8 seconds (actual {crossfade_seconds:.3f}s)", "ambience": "FFmpeg-generated harmonic cinematic ambient drone mixed at -18 dB; no external music file required", "subtitles": "SRT burned into video",
+            "motion": "mandatory per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "motion_scene_count": len(scene_clips), "ambient_music_db": -18, "audio_stream_verified": True, "transitions": f"smooth FFmpeg xfade/acrossfade, target 0.8 seconds (actual {crossfade_seconds:.3f}s)", "ambience": "FFmpeg-generated multi-harmonic cinematic ambient music pad mixed at -18 dB; no external music file required", "subtitles": "SRT burned into video",
             "codec": "H.264 yuv420p + AAC 48 kHz stereo", "size_bytes": output_path.stat().st_size,
         }
         video_id = _save_asset(owner, project_id, 0, "video", output_path, metadata)
@@ -1290,7 +1290,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         "motion_scene_count": metadata["motion_scene_count"],
         "ambient_music_db": metadata["ambient_music_db"],
         "audio_stream_verified": metadata["audio_stream_verified"],
-        "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, अनिवार्य Ken Burns zoom/pan, smooth scene crossfade, SRT subtitles और auto-generated -18 dB cinematic ambient drone शामिल हैं। FFprobe ने video और audio दोनों streams की पुष्टि की है।",
+        "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, अनिवार्य Ken Burns zoom/pan, smooth scene crossfade, SRT subtitles और auto-generated -18 dB multi-harmonic cinematic ambient music शामिल है। FFprobe ने video और audio दोनों streams की पुष्टि की है।",
     }
 
 
