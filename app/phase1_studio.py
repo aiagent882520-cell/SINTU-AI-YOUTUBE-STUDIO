@@ -130,15 +130,45 @@ def normalize_character_bible(value) -> list[dict]:
     return normalized
 
 
-def _parse_output(raw: str) -> dict:
-    value = raw.strip()
-    fenced = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", value, re.IGNORECASE)
+def _json_object_candidate(raw: str) -> str:
+    """Extract one complete JSON object, tolerating fences or brief model preambles."""
+    value = raw.strip().lstrip("\\ufeff")
+    fenced = re.fullmatch(r"```(?:json)?\\s*([\\s\\S]*?)\\s*```", value, re.IGNORECASE)
     if fenced:
-        value = fenced.group(1)
+        value = fenced.group(1).strip()
+    start = value.find("{")
+    if start < 0:
+        return value
+    depth = 0
+    in_string = False
+    escaped = False
+    for index in range(start, len(value)):
+        char = value[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return value[start:index + 1]
+    return value[start:]
+
+
+def _parse_output(raw: str) -> dict:
+    value = _json_object_candidate(raw)
     try:
         result = json.loads(value)
-    except json.JSONDecodeError:
-        raise HTTPException(status_code=502, detail="AI ने valid structured JSON नहीं दिया। कोई नकली output save नहीं किया गया; फिर से प्रयास करें।") from None
+    except (json.JSONDecodeError, TypeError):
+        raise HTTPException(status_code=502, detail="AI का JSON अधूरा या गलत format में था। Output save नहीं किया गया। एक सुरक्षित retry करें।") from None
     if not isinstance(result, dict) or not REQUIRED_OUTPUT_KEYS.issubset(result):
         raise HTTPException(status_code=502, detail="AI output में जरूरी sections अधूरे हैं। Output save नहीं किया गया।")
     # character_bible is normalized instead of rejecting otherwise valid AI packages.
@@ -329,7 +359,27 @@ def generate(payload: GenerateInput, request: Request):
         raise HTTPException(status_code=503, detail=str(exc)) from None
     except ProviderRequestError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
-    output = _parse_output(result["output"])
+    try:
+        output = _parse_output(result["output"])
+    except HTTPException as parse_error:
+        if parse_error.status_code != 502 or "JSON अधूरा या गलत format" not in str(parse_error.detail):
+            raise
+        # One bounded repair attempt using the same explicitly selected provider.
+        # This never saves partial or fabricated data and never changes provider tier.
+        repair_prompt = (
+            "Repair the following model response into ONE complete, syntactically valid JSON object. "
+            "Preserve all factual content and values; do not invent missing facts or scenes. "
+            "Do not summarize, omit required keys, add markdown, or write explanations. "
+            "If the source is truncated and cannot be repaired faithfully, return an empty JSON object {}.\\n\\n"
+            + str(result["output"])[:48000]
+        )
+        try:
+            repaired = generate_text(repair_prompt, "content", payload.provider)
+            result = {**result, "output": repaired["output"], "provider": repaired["provider"], "model": repaired["model"]}
+            output = _parse_output(result["output"])
+        except (HTTPException, ProviderNotConfigured, ProviderRequestError) as repair_error:
+            detail = repair_error.detail if isinstance(repair_error, HTTPException) else str(repair_error)
+            raise HTTPException(status_code=502, detail=f"AI JSON repair भी सफल नहीं हुआ; कुछ save नहीं किया गया। कारण: {str(detail)[:240]}") from None
     if payload.language == "hindi":
         _validate_hindi_narration(output)
     if payload.video_format == "documentary":
