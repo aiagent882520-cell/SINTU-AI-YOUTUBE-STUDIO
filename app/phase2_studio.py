@@ -738,7 +738,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
     try:
         # Phase A: complete all narration files before starting any image request.
         for index, scene in enumerate(scenes, 1):
-            text = _scene_text(scene)
+            text = _scene_text(scene, require_devanagari=(project.get("language") == "hindi"))
             audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
             size, boundaries = _generate_edge_mp3_with_boundaries(text, VOICE_MAP[key], payload.rate, audio_path)
             boundary_duration = max((word["end_seconds"] for word in boundaries), default=None)
