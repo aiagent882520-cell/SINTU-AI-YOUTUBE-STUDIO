@@ -1127,7 +1127,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                     y_expr = center_y
                 else:
                     motion_name = "slow pan left-to-right"
-                    zoom_expr = "1.10"
+                    zoom_expr = "1.12"
                     x_expr = f"(iw-iw/zoom)*(on/{max(1, frames - 1)})"
                     y_expr = center_y
                 zoom = (
@@ -1267,7 +1267,10 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         "aspect": payload.aspect, "width": width, "height": height,
         "duration_seconds": actual_duration, "size_bytes": metadata["size_bytes"],
         "codec": metadata["codec"], "motion": metadata["motion"],
-        "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, Ken Burns zoom/pan, smooth scene crossfade, SRT subtitles और बिना बाहरी फाइल के auto-generated -18 dB cinematic ambient drone शामिल हैं।",
+        "motion_scene_count": metadata["motion_scene_count"],
+        "ambient_music_db": metadata["ambient_music_db"],
+        "audio_stream_verified": metadata["audio_stream_verified"],
+        "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, अनिवार्य Ken Burns zoom/pan, smooth scene crossfade, SRT subtitles और auto-generated -18 dB cinematic ambient drone शामिल हैं। FFprobe ने video और audio दोनों streams की पुष्टि की है।",
     }
 
 
