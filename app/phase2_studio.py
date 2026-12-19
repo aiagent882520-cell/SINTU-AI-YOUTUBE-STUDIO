@@ -264,7 +264,7 @@ def _cloudflare_workers_ai_image(prompt: str) -> tuple[bytes, str] | None:
                  "Content-Type": "application/json", "Accept": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=120) as response:
+        with urllib.request.urlopen(req, timeout=45) as response:
             payload = json.loads(response.read(30 * 1024 * 1024).decode("utf-8"))
         encoded = (payload.get("result") or {}).get("image")
         if payload.get("success") is not True or not isinstance(encoded, str) or not encoded:
