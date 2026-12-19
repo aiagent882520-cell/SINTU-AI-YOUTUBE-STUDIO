@@ -381,7 +381,30 @@ def generate(payload: GenerateInput, request: Request):
             detail = repair_error.detail if isinstance(repair_error, HTTPException) else str(repair_error)
             raise HTTPException(status_code=502, detail=f"AI JSON repair भी सफल नहीं हुआ; कुछ save नहीं किया गया। कारण: {str(detail)[:240]}") from None
     if payload.language == "hindi":
-        _validate_hindi_narration(output)
+        try:
+            _validate_hindi_narration(output)
+        except HTTPException as narration_error:
+            if narration_error.status_code != 502 or "Hindi narration gate" not in str(narration_error.detail):
+                raise
+            # Repair only spoken narration, retaining research, scene structure and English visual prompts.
+            narration_repair_prompt = (
+                "You are repairing a Hindi documentary JSON package. Return the COMPLETE original JSON object. "
+                "Rewrite ONLY the top-level script and each scenes[].dialogue_or_narration (or narration) value "
+                "into natural, pronounceable Devanagari Hindi. No A-Z letters, Roman Hinglish, English acronyms, "
+                "or Romanized words in those spoken fields. Convert technical terms and names to readable Devanagari. "
+                "Do NOT change research facts, source_ids, scene count, scene order, durations, visual descriptions, "
+                "English image_prompt/visual_prompt/storyboard prompts, camera directions, or SEO. Do not invent facts. "
+                "Preserve all JSON keys and return valid JSON only.\\n\\n"
+                + json.dumps(output, ensure_ascii=False)[:48000]
+            )
+            try:
+                repaired = generate_text(narration_repair_prompt, "content", payload.provider)
+                result = {**result, "provider": repaired["provider"], "model": repaired["model"]}
+                output = _parse_output(repaired["output"])
+                _validate_hindi_narration(output)
+            except (HTTPException, ProviderNotConfigured, ProviderRequestError) as repair_error:
+                detail = repair_error.detail if isinstance(repair_error, HTTPException) else str(repair_error)
+                raise HTTPException(status_code=502, detail=f"Hindi narration auto-repair सफल नहीं हुआ; कुछ save नहीं किया गया। कारण: {str(detail)[:240]}") from None
     if payload.video_format == "documentary":
         _validate_documentary_output(output, research or {}, payload.visual_style)
         safety_suffix = " strictly no text, no letters, no words on hull; no lettering, no labels, no logos, no watermark, no typography."
