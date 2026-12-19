@@ -835,12 +835,31 @@ def _scene_prompt_package(project: dict, index: int) -> dict:
         ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos. " if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos. ")
         + "Keep the same character identity and costume across every scene; preserve consistent visual identity and color grading. Prioritize the real subject, exterior architecture, aerial context, pillars and carvings. No random close-up faces, no unrelated monks, no invented domes or mismatched architecture. "
     )
+    ship_lock = ""
+    topic_and_scene = " ".join((
+        str(project.get("topic") or ""),
+        str(scene.get("dialogue_or_narration") or scene.get("narration") or ""),
+        base_prompt,
+    ))
+    if re.search(r"ship|cargo|container|rudder|propeller|जहाज़|जहाज|पोत|मालवाहक|कंटेनर|रडर|प्रोपेलर", topic_and_scene, re.IGNORECASE):
+        ship_lock = (
+            " Accurate vessel lock: modern steel container/cargo ship, stacked intermodal containers, steel hull, "
+            "no wooden sailing ship, no sail, no mast, no pirate vessel, no white studio background, no ship steering wheel. "
+        )
+        if re.search(r"rudder|रडर|पतवार", topic_and_scene, re.IGNORECASE):
+            ship_lock += (
+                " Exact subject: modern steel cargo ship rudder underwater at the stern, a vertical steel steering blade/fin "
+                "behind the propeller; show the underwater stern assembly, never a wooden steering wheel. "
+            )
+        if re.search(r"propeller|प्रोपेलर", topic_and_scene, re.IGNORECASE):
+            ship_lock += " Exact subject: stern propeller blades of the same modern steel cargo ship, viewed underwater. "
+    safety_suffix = " strictly no text, no letters, no words on hull; no lettering, labels, logos, subtitles or watermarks."
     full_prompt = (
         style_lock + "Character continuity: " + character_lock +
-        " Scene: " + base_prompt +
-        " No text, letters, subtitles, logos or watermarks."
+        ship_lock + " Scene: " + base_prompt + safety_suffix
     ).strip()
-    return {"scene": index, "scene_number": scene_number, "prompt": full_prompt[:3000],
+    full_prompt = full_prompt[:3000 - len(safety_suffix)] + safety_suffix
+    return {"scene": index, "scene_number": scene_number, "prompt": full_prompt,
             "character_consistency": bool(character_lock), "style_consistency": True}
 
 
