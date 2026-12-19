@@ -648,7 +648,7 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
         phase2_studio.subprocess, "run",
         lambda *args, **kwargs: SimpleNamespace(
             returncode=0,
-            stdout='{"format":{"duration":"2.5","format_name":"mov,mp4,m4a,3gp,3g2,mj2"}}',
+            stdout='{"format":{"duration":"2.5","format_name":"mov,mp4,m4a,3gp,3g2,mj2"},"streams":[{"codec_type":"video"},{"codec_type":"audio"}]}',
             stderr="",
         ),
     )
@@ -666,11 +666,14 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
     data = response.json()
     assert data["renderer"] == "FFmpeg"
     assert data["render_label"] == "FFmpeg rendered video"
+    assert data["motion_scene_count"] == 2
+    assert data["ambient_music_db"] == -18
+    assert data["audio_stream_verified"] is True
     assert (data["width"], data["height"]) == (1280, 720)
     zoom_filters = [" ".join(cmd) for cmd in commands if "zoompan" in " ".join(cmd)]
     assert len(zoom_filters) == 2
-    assert any("min(zoom+0.0008,1.12)" in cmd for cmd in zoom_filters)
-    assert any("max(1.0,1.12-on*0.0008)" in cmd for cmd in zoom_filters)
+    assert any("min(zoom+0.0010,1.16)" in cmd for cmd in zoom_filters)
+    assert any("max(1.0,1.16-on*0.0010)" in cmd for cmd in zoom_filters)
     assert any("subtitles=filename=" in " ".join(cmd) for cmd in commands)
     assert c.get(data["url"]).status_code == 200
     assert c.get(data["url"], headers={"x-test-user": "other"}).status_code == 404
@@ -822,7 +825,7 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
     from pathlib import Path
     monkeypatch.setattr(phase2_studio, "_run_render_command", fake_run)
     monkeypatch.setattr(phase2_studio.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
-        returncode=0, stdout='{"format":{"duration":"3.65","format_name":"mp4"}}', stderr=""
+        returncode=0, stdout='{"format":{"duration":"3.65","format_name":"mp4"},"streams":[{"codec_type":"video"},{"codec_type":"audio"}]}', stderr=""
     ))
     response = c.post(f"/api/phase2/projects/{project_id}/render", json={"aspect": "landscape"})
     assert response.status_code == 200, response.text
