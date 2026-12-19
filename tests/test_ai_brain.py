@@ -455,6 +455,8 @@ def test_groq_native_request_uses_browser_user_agent_and_configured_model(monkey
 
 
 def test_groq_model_defaults_to_gpt_oss_120b(monkeypatch):
+    # Isolate this Groq-only test from a real Gemini key loaded from .env.
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_MODEL", raising=False)
     monkeypatch.setenv("GROQ_API_KEY", "groq-test-key")
     monkeypatch.setattr(ai_brain, "_ollama_status", lambda: {
