@@ -704,7 +704,7 @@ def test_cloudflare_flux_helper_decodes_real_image_in_zero_cost_mode(monkeypatch
     def fake_urlopen(request, timeout):
         assert "flux-1-schnell" in request.full_url
         assert request.get_header("Authorization") == "Bearer test-token"
-        assert timeout == 120
+        assert timeout == 45
         return FakeResponse()
 
     monkeypatch.setattr(phase2_studio.urllib.request, "urlopen", fake_urlopen)
