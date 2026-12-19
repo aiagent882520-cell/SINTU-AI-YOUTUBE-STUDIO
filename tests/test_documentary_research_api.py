@@ -24,6 +24,9 @@ def test_mysterious_ancient_temple_topic_fetches_five_official_sources(monkeypat
     assert len(calls) == 5
     assert len(result["sources"]) == 5
     assert len(result["claims"]) == 5
+    assert calls[2][1] == "https://whc.unesco.org/en/list/243/"
+    assert calls[3][1] == "https://whc.unesco.org/en/list/249/"
+    assert all("asi.gov.in" not in url for _, url, _ in calls)
     assert all(source["source_type"] == "official_heritage_reference" for source in result["sources"])
     assert all(claim["source_ids"] for claim in result["claims"])
     assert "supernatural stories are not narrated as verified facts." in " ".join(result["limitations"])
