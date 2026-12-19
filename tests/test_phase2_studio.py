@@ -424,57 +424,31 @@ def test_one_click_auto_produce_builds_voice_srt_and_wikimedia_fallback_images(m
         raise phase2_studio.image_generator.CommonsImageUnavailable("offline")
 
     monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image", no_commons)
-    buffer = BytesIO()
-    Image.new("RGB", (128, 128), "darkgreen").save(buffer, format="PNG")
-    monkeypatch.setattr(phase2_studio.image_generator, "generate_procedural_scene_bytes",
-                        lambda prompt, width, height: (events.append("procedural"), buffer.getvalue())[1])
-
+    monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
     response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
                       json={"voice": "pratham", "rate": "+0%", "aspect": "portrait"})
-    assert response.status_code == 200, response.text
-    data = response.json()
-    assert len(data["audio"]) == len(data["images"]) == 2
-    assert data["audio"][0]["duration_seconds"] == 7.25
-    assert data["images"][0]["audio_duration_seconds"] == 7.25
-    assert all(image["source"] == "procedural" for image in data["images"])
-    assert all(c.get(image["url"]).status_code == 200 for image in data["images"])
-    assert c.get(data["subtitle"]["url"]).status_code == 200
-    assert "00:00:07,000" in c.get(data["subtitle"]["url"]).text
+    assert response.status_code == 503, response.text
+    assert "CLOUDFLARE_ACCOUNT_ID" in response.json()["detail"]
+    assert "Wikimedia/Procedural fallback नहीं होगा" in response.json()["detail"]
     assert events[:2] == ["voice", "voice"]
-    assert events[2:] == ["wikimedia", "procedural", "wikimedia", "procedural"]
-    with phase2_studio._connect() as conn:
-        rows = conn.execute(
-            "SELECT metadata_json FROM phase2_assets WHERE project_id=? AND asset_type='image'",
-            (project_id,),
-        ).fetchall()
-    assert len(rows) == 2
-    assert all(json.loads(row["metadata_json"])["auto_produced"] is True for row in rows)
+    assert c.get("/api/phase2/library/videos").json()["count"] == 0
 
 
 def test_one_click_auto_produce_prefers_wikimedia_and_records_license(monkeypatch, tmp_path):
     c = client(monkeypatch, tmp_path)
-    # This test exercises the documented Wikimedia/procedural fallback path.
+    # Automatic documentary mode must not silently switch to Wikimedia.
     monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image", lambda prompt: None)
     project_id = create_project(c)
     monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "audio")
     monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "images")
     monkeypatch.setattr(phase2_studio, "_generate_edge_mp3_with_boundaries", fake_edge_mp3)
-    monkeypatch.setattr(phase2_studio, "_audio_duration_seconds",
-                        lambda path, fallback: (fallback, "test_planned"))
-    buffer = BytesIO()
-    Image.new("RGB", (128, 128), "navy").save(buffer, format="PNG")
-    license_data = {"license": "CC BY-SA 4.0", "source_url": "https://commons.wikimedia.org/test",
-                    "artist": "Test Artist", "attribution_required": True}
-    monkeypatch.setattr(phase2_studio.image_generator, "fetch_documentary_image",
-                        lambda prompt: (buffer.getvalue(), license_data))
-    response = c.post(f"/api/phase2/projects/{project_id}/auto-produce",
-                      json={"voice": "priyamvada"})
-    assert response.status_code == 200, response.text
-    data = response.json()
-    assert data["voice_id"] == "hi-IN-SwaraNeural"
-    assert all(image["source"] == "wikimedia" for image in data["images"])
-    assert data["images"][0]["license_provenance"] == license_data
-    assert c.get(data["audio"][0]["url"]).status_code == 200
+    monkeypatch.setattr(phase2_studio, "_audio_duration_seconds", lambda path, fallback: (fallback, "test_planned"))
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
+    response = c.post(f"/api/phase2/projects/{project_id}/auto-produce", json={"voice": "priyamvada"})
+    assert response.status_code == 502, response.text
+    assert "कोई Wikimedia/Procedural fallback नहीं किया गया" in response.json()["detail"]
 
 
 def test_one_click_auto_produce_validates_voice_before_generating(monkeypatch, tmp_path):
@@ -836,6 +810,9 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
     assert "auto-generated -18 dB cinematic ambient drone" in response.json()["notice"]
     assert any("volume=0.126" in " ".join(command) for command in commands)
     assert response.json()["renderer"] == "FFmpeg"
+    assert response.json()["source_mode"] == "ffmpeg_motion"
+    assert response.json()["is_image_to_video"] is False
+    assert response.json()["ai_video_generated"] is False
 
 
 

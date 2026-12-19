@@ -9,7 +9,7 @@ from app import phase1_studio
 
 def valid_output():
     return {
-        "research_outline": [{"question": "कौन से तथ्य सत्यापित करने हैं?", "notes": "प्राथमिक स्रोत देखें", "verification_needed": True}],
+        "research_outline": [{"question": "कौन से तथ्य सत्यापित करने हैं?", "notes": "प्राथमिक स्रोत देखें", "verification_needed": True, "source_ids": ["wiki-1"]}],
         "script": "यह हिंदी में एक नमूना कथन है।",
         "scenes": [{"scene": 1, "duration_seconds": 8, "purpose": "परिचय", "visual_description": "दृश्य विवरण", "image_prompt": "Detailed English documentary image prompt for the scene.", "visual_prompt": "English-only visual composition and lighting prompt.", "dialogue_or_narration": "नमस्ते", "transition": "cut", "story_beat": "hook"}],
         "character_bible": [{"name": "कथावाचक", "role": "narrator", "appearance": "लागू नहीं", "personality": "स्पष्ट", "continuity_rules": "एक जैसा स्वर"}],
@@ -216,6 +216,7 @@ def test_hindi_script_requires_english_visual_prompts_and_historical_fact_guard(
     assert "ENGLISH ONLY" in prompt
     assert "historical proper nouns" in prompt
     assert "FACT GUARD" in prompt
+    assert '"source_ids":["wiki-123"]' in prompt
     assert "Never rename, corrupt spelling" in prompt
 
 
@@ -286,6 +287,20 @@ def test_hindi_proofread_repairs_common_documentary_transcription_errors():
     assert "मानव शरीर" in text and "विंग्स" in text
     assert "तैरती" in text and "यह चमत्कार" in text
     assert len(changes) == 4
+
+
+def test_documentary_gate_rejects_non_english_visual_prompt():
+    output = valid_documentary_output()
+    output["scenes"][0]["image_prompt"] += " मंदिर"
+    with pytest.raises(Exception, match="केवल English"):
+        phase1_studio._validate_documentary_output(output, {"sources": [{"id": "wiki-1"}]}, "2d")
+
+
+def test_documentary_gate_requires_outline_source_citations():
+    output = valid_documentary_output()
+    output["research_outline"][0]["source_ids"] = ["missing-source"]
+    with pytest.raises(Exception, match="research outline"):
+        phase1_studio._validate_documentary_output(output, {"sources": [{"id": "wiki-1"}]}, "2d")
 
 
 def test_hindi_proofread_preserves_valid_sharif_word():

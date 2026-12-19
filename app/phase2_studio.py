@@ -292,24 +292,15 @@ def _generate_auto_scene_image(project: dict, index: int, request: Request,
 
     style_suffix = ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos" if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos")
     cloudflare_prompt = (prompt[:1500].rstrip() + " " + style_suffix + ", no random close-up faces, no unrelated monks, no text, no watermark, no logos")
+    if not os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() or not os.getenv("CLOUDFLARE_API_TOKEN", "").strip():
+        raise HTTPException(status_code=503, detail="Cloudflare FLUX सेट नहीं है। .env में CLOUDFLARE_ACCOUNT_ID और CLOUDFLARE_API_TOKEN दोनों भरें; फिर worker restart करें। Auto mode में Wikimedia/Procedural fallback नहीं होगा।")
     cloudflare = _cloudflare_workers_ai_image(cloudflare_prompt)
-    if cloudflare is not None:
-        raw, model = cloudflare
-        provider = "Cloudflare Workers AI (Flux Schnell)"
-        source = "cloudflare_workers_ai_flux_schnell"
-        notice = "असली AI image Cloudflare Workers AI FLUX.1 schnell से बनी।"
-    else:
-        # Strict ₹0 automatic path: never fall through to a paid image API.
-        try:
-            raw, provenance = image_generator.fetch_documentary_image(prompt)
-            provider = "Wikimedia Commons (licensed real photograph)"
-            source = "wikimedia"
-            notice = "Wikimedia Commons की वास्तविक फोटो; AI-generated नहीं। License और attribution metadata देखें।"
-        except Exception:
-            raw = image_generator.generate_procedural_scene_bytes(prompt, width, height)
-            provider = "SINTU Procedural Art (offline)"
-            source = "procedural"
-            notice = "Offline procedural illustration; generative-AI image नहीं। Wikimedia अनुपलब्ध होने पर automatic fallback।"
+    if cloudflare is None:
+        raise HTTPException(status_code=502, detail="Cloudflare FLUX image generation असफल हुई (API/quota/network/invalid response)। कोई Wikimedia/Procedural fallback नहीं किया गया। Cloudflare dashboard में Workers AI quota और token permissions जाँचें।")
+    raw, model = cloudflare
+    provider = "Cloudflare Workers AI (Flux Schnell)"
+    source = "cloudflare_workers_ai_flux_schnell"
+    notice = "असली AI image Cloudflare Workers AI FLUX.1 schnell से बनी।"
 
     image_id, image, path = image_generator._save_generated_image(raw)
     metadata = {
@@ -784,7 +775,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
         "provider": "SINTU local subtitle formatter",
     })
 
-    # Phase B: each scene gets a Wikimedia attempt and an offline procedural fallback.
+    # Phase B: Cloudflare FLUX only. No silent Wikimedia/Procedural fallback.
     images = []
     try:
         for item in prepared:
@@ -793,10 +784,9 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
             ))
             _job_progress_step(f"AI image Scene {item['scene']}/{len(prepared)} तैयार।")
     except Exception as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"Auto image generation Scene {len(images) + 1} पर असफल हुई ({type(exc).__name__})। पहले बने audio/SRT सुरक्षित हैं; कोई scene सफल output में छिपाया नहीं गया।",
-        ) from None
+        if isinstance(exc, HTTPException):
+            raise HTTPException(status_code=exc.status_code, detail=f"Scene {len(images) + 1}: {exc.detail} पहले बने audio/SRT सुरक्षित हैं।") from None
+        raise HTTPException(status_code=502, detail=f"Auto image generation Scene {len(images) + 1} पर असफल हुई ({type(exc).__name__})। पहले बने audio/SRT सुरक्षित हैं; कोई fallback नहीं किया गया।") from None
 
     return {
         "project_id": project_id, "mode": "zero_cost_auto",
@@ -809,7 +799,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
             "timing": "WordBoundary-synchronized cues; scene offsets follow actual MP3 duration.",
         },
         "images": images,
-        "notice": "पहले सभी Hindi MP3 और WordBoundary-synchronized SRT बने, फिर हर loaded scene की image अपने आप attach हुई। Edge TTS/Wikimedia के लिए internet जरूरी है; Wikimedia न मिलने पर offline Procedural Art लगा।",
+        "notice": "Hindi MP3/SRT तैयार हुए और हर scene की image Cloudflare Workers AI FLUX.1 schnell से बनी। Wikimedia/Procedural fallback disabled है।",
     }
 
 
@@ -1262,8 +1252,14 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         actual_duration = float(info.get("format", {}).get("duration") or 0)
         if actual_duration <= 0 or "mp4" not in str(info.get("format", {}).get("format_name", "")):
             raise HTTPException(status_code=502, detail="Output container MP4 नहीं है या duration invalid है।")
+        with _connect() as conn:
+            image_rows = conn.execute("SELECT metadata_json FROM phase2_assets WHERE owner_username=? AND project_id=? AND asset_type='image' ORDER BY scene_number", (owner, project_id)).fetchall()
+        image_sources = [json.loads(row["metadata_json"]).get("source", "unknown") for row in image_rows]
         metadata = {
-            "renderer": "FFmpeg", "render_label": "FFmpeg rendered video",
+            "renderer": "FFmpeg", "render_label": "FFmpeg Motion (Ken Burns / crossfade; not AI video)",
+            "source_mode": "ffmpeg_motion", "video_source": "ffmpeg_motion",
+            "is_image_to_video": False, "ai_video_generated": False,
+            "image_sources": image_sources,
             "topic": project.get("topic", "Untitled documentary"),
             "visual_style": project.get("output", {}).get("visual_style", "2d"),
             "aspect": payload.aspect, "width": width, "height": height, "fps": fps,
@@ -1284,7 +1280,10 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         "project_id": project_id, "asset_id": video_id,
         "url": f"/api/phase2/assets/{video_id}",
         "download_url": f"/api/phase2/assets/{video_id}?download=1",
-        "renderer": "FFmpeg", "render_label": "FFmpeg rendered video",
+        "renderer": "FFmpeg", "render_label": "FFmpeg Motion (not AI I2V)",
+        "source_mode": metadata["source_mode"], "video_source": metadata["video_source"],
+        "is_image_to_video": metadata["is_image_to_video"], "ai_video_generated": metadata["ai_video_generated"],
+        "image_sources": metadata["image_sources"],
         "aspect": payload.aspect, "width": width, "height": height,
         "duration_seconds": actual_duration, "size_bytes": metadata["size_bytes"],
         "codec": metadata["codec"], "motion": metadata["motion"],

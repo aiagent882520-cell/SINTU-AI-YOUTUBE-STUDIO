@@ -253,9 +253,20 @@ def _validate_documentary_output(output: dict, research: dict, visual_style: str
         "hand-crafted 2D cinematic documentary film illustration"
         if visual_style == "2d" else "photorealistic 3D CGI documentary render"
     )
+    outline = output.get("research_outline") or []
+    if not any(isinstance(item, dict) and str(item.get("question") or "").strip() for item in outline):
+        raise HTTPException(status_code=502, detail="Documentary research gate: research_outline में सत्यापन योग्य प्रश्न नहीं हैं।")
+    for item in outline:
+        if not isinstance(item, dict) or not str(item.get("question") or "").strip():
+            raise HTTPException(status_code=502, detail="Documentary research gate: हर research outline entry में question जरूरी है।")
+        cited_outline = item.get("source_ids") or []
+        if not isinstance(cited_outline, list) or not any(str(source_id) in source_ids for source_id in cited_outline):
+            raise HTTPException(status_code=502, detail="Documentary research gate: हर research outline entry में valid source_ids जरूरी हैं।")
     for index, scene in enumerate(scenes, 1):
         for field in ("image_prompt", "visual_prompt"):
             prompt = str(scene.get(field) or "").strip()
+            if re.search(r"[\u0900-\u097F]", prompt):
+                raise HTTPException(status_code=502, detail=f"Documentary scene {index}: {field} केवल English में होना चाहिए।")
             if len(re.findall(r"\b[\w'-]+\b", prompt)) < 25:
                 raise HTTPException(status_code=502, detail=f"Documentary scene {index}: {field} में कम से कम 25 English words चाहिए। Output save नहीं हुआ।")
             if required_style not in prompt:
@@ -315,7 +326,7 @@ For short, long, documentary, film, and series, choose a sensible scene count an
 The "character_bible" MUST ALWAYS be a non-empty JSON list/array of character objects, never null, never an empty list, and never a bare dictionary/object. Include at least one Narrator or Host entry for documentaries and educational topics; include main characters when applicable. If no on-screen character is needed, use a voice-over Narrator/Host with continuity rules. Each entry must include name, role, appearance, personality, continuity_rules.
 Return this exact JSON shape:
 {{
- "research_outline":[{{"question":"...","notes":"...","verification_needed":true}}],
+ "research_outline":[{{"question":"...","notes":"...","verification_needed":true,"source_ids":["wiki-123"]}}],
  "script":"Full narration/dialogue script",
  "scenes":[{{"scene":1,"duration_seconds":10,"purpose":"...","visual_description":"...","image_prompt":"Detailed English-only image prompt...","visual_prompt":"Detailed English-only visual prompt...","source_ids":["wiki-123"],"dialogue_or_narration":"...","transition":"...","story_beat":"..."}}],
  "character_bible":[{{"name":"...","role":"...","appearance":"...","personality":"...","continuity_rules":"..."}}],
