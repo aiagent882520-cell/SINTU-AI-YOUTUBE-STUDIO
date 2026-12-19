@@ -132,8 +132,8 @@ def normalize_character_bible(value) -> list[dict]:
 
 def _json_object_candidate(raw: str) -> str:
     """Extract one complete JSON object, tolerating fences or brief model preambles."""
-    value = raw.strip().lstrip("\\ufeff")
-    fenced = re.fullmatch(r"```(?:json)?\\s*([\\s\\S]*?)\\s*```", value, re.IGNORECASE)
+    value = raw.strip().lstrip("\ufeff")
+    fenced = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", value, re.IGNORECASE)
     if fenced:
         value = fenced.group(1).strip()
     start = value.find("{")
@@ -147,7 +147,7 @@ def _json_object_candidate(raw: str) -> str:
         if in_string:
             if escaped:
                 escaped = False
-            elif char == "\\\\":
+            elif char == "\\":
                 escaped = True
             elif char == '"':
                 in_string = False
