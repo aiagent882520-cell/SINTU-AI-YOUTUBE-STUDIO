@@ -947,12 +947,12 @@ def image_provider_status():
     return {
         "zero_cost_mode": os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true",
         "default_provider": "cloudflare_workers_ai_flux_schnell",
-        "automatic_provider": "cloudflare_workers_ai_flux_schnell_then_wikimedia_then_procedural",
+        "automatic_provider": "cloudflare_workers_ai_flux_schnell_only_fail_closed",
         "providers": [
-            {"id": "cloudflare_workers_ai_flux_schnell", "label": "Cloudflare Workers AI (Free Tier) · FLUX Schnell",
+            {"id": "cloudflare_workers_ai_flux_schnell", "label": "Cloudflare Workers AI · FLUX Schnell (plan/quota check required)",
              "status": "configured" if os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() and os.getenv("CLOUDFLARE_API_TOKEN", "").strip() else "needs_setup",
-             "zero_cost": True, "automatic": True, "optional": False,
-             "reason": "FLUX.1 schnell auto-priority. Workers Free includes 10,000 Neurons/day; configure Account ID + API Token in .env."},
+             "zero_cost": False, "automatic": True, "optional": False,
+             "reason": "Credentials are configured, but account plan and remaining daily Neurons are not verified. Workers Free includes 10,000 Neurons/day; Workers Paid usage above the allowance can be billed."},
             {"id": "comfyui_local", "label": "ComfyUI Local AI (Optional)", "status": "available" if local.get("available") else "not_ready",
              "zero_cost": True, "automatic": False, "optional": True, "reason": local.get("reason") or "Local model and workflow required."},
             {"id": "gemini_image_api", "label": "Gemini API Image", "status": "locked",
@@ -966,7 +966,7 @@ def image_provider_status():
             {"id": "openai_paid_image", "label": "OpenAI Paid Image API", "status": "locked",
              "zero_cost": False, "automatic": False, "reason": "Blocked while SINTU_ZERO_COST_MODE=true; no automatic paid fallback."}
         ],
-        "notice": "One-Click Auto tries Cloudflare Workers AI FLUX.1 schnell first when configured, then Wikimedia Commons, then offline procedural art. In SINTU_ZERO_COST_MODE=true Cloudflare is allowed; all other paid APIs remain locked. Workers Free includes 10,000 Neurons/day; keep the account on Workers Free for strict ₹0."
+        "notice": "Automatic documentary mode calls only Cloudflare Workers AI FLUX.1 schnell and stops on failure; it does not fall back to Wikimedia or procedural art. Credentials do not prove zero-cost access. Verify Workers Free plan and remaining daily Neurons before live generation; Workers Paid usage above the included allowance can be billed."
     }
 
 
