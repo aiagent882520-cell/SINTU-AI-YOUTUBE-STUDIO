@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
 AUDIO_DIR = DATA_DIR / "generated_audio" / "phase2"
 IMAGE_DIR = DATA_DIR / "generated_images" / "phase2"
-VIDEO_DIR = DATA_DIR / "generated_videos" / "phase4"
+VIDEO_DIR = DATA_DIR / "videos"
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 MAX_UPLOAD_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_SCENES = 80
@@ -1452,6 +1452,60 @@ def get_auto_film_job(job_id: str, request: Request):
         return {key: value for key, value in job.items() if key not in {"owner", "progress_base", "progress_span", "total_steps", "completed_steps"}}
 
 
+@router.get("/library/videos")
+def list_saved_videos(request: Request):
+    """List the signed-in user's durable MP4 library."""
+    ensure_schema()
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT a.id,a.project_id,a.path,a.metadata_json,a.created_at,p.topic "
+            "FROM phase2_assets a LEFT JOIN phase1_projects p ON p.id=a.project_id "
+            "WHERE a.owner_username=? AND a.asset_type='video' ORDER BY a.created_at DESC",
+            (_owner(request),),
+        ).fetchall()
+    videos = []
+    for row in rows:
+        path = Path(row["path"])
+        base = VIDEO_DIR if path.resolve().is_relative_to(VIDEO_DIR.resolve()) else DATA_DIR / "generated_videos" / "phase4"
+        try:
+            _safe_store(path, base)
+            metadata = json.loads(row["metadata_json"] or "{}")
+        except (HTTPException, ValueError, TypeError):
+            continue
+        videos.append({
+            "asset_id": row["id"], "project_id": row["project_id"],
+            "topic": row["topic"] or metadata.get("topic") or "Untitled documentary",
+            "created_at": row["created_at"], "duration_seconds": metadata.get("duration_seconds"),
+            "visual_style": metadata.get("visual_style") or metadata.get("style") or "2d",
+            "aspect": metadata.get("aspect"), "width": metadata.get("width"),
+            "height": metadata.get("height"), "renderer": metadata.get("renderer", "FFmpeg"),
+            "url": f"/api/phase2/assets/{row['id']}",
+            "download_url": f"/api/phase2/assets/{row['id']}?download=1",
+        })
+    return {"videos": videos, "storage": "SQLite + data/videos", "count": len(videos)}
+
+
+@router.delete("/library/videos/{asset_id}")
+def delete_saved_video(asset_id: str, request: Request):
+    """Delete only the caller's saved MP4 and its library row."""
+    if not re.fullmatch(r"[a-f0-9]{32}", asset_id):
+        raise HTTPException(status_code=400, detail="Invalid video asset ID.")
+    ensure_schema()
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT path FROM phase2_assets WHERE id=? AND owner_username=? AND asset_type='video'",
+            (asset_id, _owner(request)),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Saved video नहीं मिली।")
+        path = Path(row["path"])
+        base = VIDEO_DIR if path.resolve().is_relative_to(VIDEO_DIR.resolve()) else DATA_DIR / "generated_videos" / "phase4"
+        safe_path = _safe_store(path, base)
+        conn.execute("DELETE FROM phase2_assets WHERE id=? AND owner_username=?", (asset_id, _owner(request)))
+    safe_path.unlink(missing_ok=True)
+    return {"deleted": True, "asset_id": asset_id}
+
+
 @router.get("/assets/{asset_id}")
 def get_asset(asset_id: str, request: Request, download: int = 0):
     if not re.fullmatch(r"[a-f0-9]{32}", asset_id):
@@ -1462,8 +1516,11 @@ def get_asset(asset_id: str, request: Request, download: int = 0):
     if not row:
         raise HTTPException(status_code=404, detail="Media asset not found.")
     kind = row["asset_type"]
-    base = AUDIO_DIR if kind in {"audio", "subtitle"} else VIDEO_DIR if kind == "video" else image_generator.IMAGE_DIR
-    path = _safe_store(Path(row["path"]), base)
+    base = AUDIO_DIR if kind in {"audio", "subtitle"} else image_generator.IMAGE_DIR
+    stored_path = Path(row["path"])
+    if kind == "video":
+        base = VIDEO_DIR if stored_path.resolve().is_relative_to(VIDEO_DIR.resolve()) else DATA_DIR / "generated_videos" / "phase4"
+    path = _safe_store(stored_path, base)
     mime = "audio/mpeg" if kind == "audio" else "application/x-subrip; charset=utf-8" if kind == "subtitle" else "video/mp4" if kind == "video" else "image/jpeg"
     suffix = path.suffix.lower()
     filename = f"sintu-{kind}-scene-{row['scene_number']}{suffix}"
