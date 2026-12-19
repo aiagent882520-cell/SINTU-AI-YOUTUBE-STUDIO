@@ -1264,6 +1264,8 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             raise HTTPException(status_code=502, detail="Output container MP4 नहीं है या duration invalid है।")
         metadata = {
             "renderer": "FFmpeg", "render_label": "FFmpeg rendered video",
+            "topic": project.get("topic", "Untitled documentary"),
+            "visual_style": project.get("output", {}).get("visual_style", "2d"),
             "aspect": payload.aspect, "width": width, "height": height, "fps": fps,
             "duration_seconds": actual_duration, "expected_audio_seconds": round(total_duration, 3),
             "audio_video_sync": "per-scene MP3 muxed with its scene image; scene duration measured from MP3",
