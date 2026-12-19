@@ -289,6 +289,23 @@ def test_hindi_proofread_repairs_common_documentary_transcription_errors():
     assert len(changes) == 4
 
 
+def test_documentary_style_is_added_before_strict_validation():
+    output = valid_documentary_output()
+    output["scenes"][0]["image_prompt"] = "Ancient temple exterior, wide aerial view at sunrise with detailed stone carvings and historically accurate surroundings."
+    output["scenes"][0]["visual_prompt"] = "Ancient temple courtyard, low angle view with warm morning light, historically grounded architecture and landscape."
+    phase1_studio._enforce_documentary_visual_style(output, "2d")
+    phase1_studio._validate_documentary_output(output, {"sources": [{"id": "wiki-1"}]}, "2d")
+    assert "hand-crafted 2D cinematic documentary film illustration" in output["scenes"][0]["image_prompt"]
+    assert "hand-crafted 2D cinematic documentary film illustration" in output["scenes"][0]["visual_prompt"]
+
+
+def test_documentary_style_rejects_explicit_opposite_style():
+    output = valid_documentary_output()
+    output["scenes"][0]["image_prompt"] += " photorealistic 3D CGI documentary render."
+    with pytest.raises(Exception, match="विपरीत style"):
+        phase1_studio._enforce_documentary_visual_style(output, "2d")
+
+
 def test_documentary_gate_rejects_non_english_visual_prompt():
     output = valid_documentary_output()
     output["scenes"][0]["image_prompt"] += " मंदिर"
