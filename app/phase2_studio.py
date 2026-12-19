@@ -391,10 +391,12 @@ def _save_asset(owner: str, project_id: str, scene_number: int, asset_type: str,
     return asset_id
 
 
-def _scene_text(scene: dict) -> str:
+def _scene_text(scene: dict, require_devanagari: bool = False) -> str:
     text = str(scene.get("dialogue_or_narration") or scene.get("narration") or "").strip()
     if not text or len(text) > 4000:
         raise HTTPException(status_code=422, detail="हर scene का dialogue 1 से 4000 characters का होना चाहिए।")
+    if require_devanagari and re.search(r"[A-Za-z]", text):
+        raise HTTPException(status_code=422, detail="Hindi TTS सुरक्षा: Roman Hinglish/English अक्षर मिले। Pratham/Priyामvada को भेजने से पहले Phase 1 में narration को देवनागरी हिंदी में सुधारें।")
     return text
 
 
@@ -665,7 +667,7 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
     generated = []
     try:
         for index, scene in enumerate(scenes, 1):
-            text = _scene_text(scene)
+            text = _scene_text(scene, require_devanagari=(project.get("language") == "hindi"))
             audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
             size, boundaries = _generate_edge_mp3_with_boundaries(text, voice_id, payload.rate, audio_path)
             boundary_duration = max((word["end_seconds"] for word in boundaries), default=None)
@@ -1114,13 +1116,13 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 center_y = "ih/2-(ih/zoom/2)"
                 if motion_kind == 0:
                     motion_name = "slow zoom-in"
-                    zoom_expr, x_expr, y_expr = "min(zoom+0.0008,1.12)", center_x, center_y
+                    zoom_expr, x_expr, y_expr = "min(zoom+0.0010,1.16)", center_x, center_y
                 elif motion_kind == 1:
                     motion_name = "slow zoom-out"
-                    zoom_expr, x_expr, y_expr = "max(1.0,1.12-on*0.0008)", center_x, center_y
+                    zoom_expr, x_expr, y_expr = "max(1.0,1.16-on*0.0010)", center_x, center_y
                 elif motion_kind == 2:
                     motion_name = "slow pan right-to-left"
-                    zoom_expr = "1.10"
+                    zoom_expr = "1.12"
                     x_expr = f"(iw-iw/zoom)*(1-on/{max(1, frames - 1)})"
                     y_expr = center_y
                 else:
@@ -1228,11 +1230,15 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         if not output_path.is_file() or output_path.stat().st_size < 1024:
             raise HTTPException(status_code=502, detail="FFmpeg ने valid MP4 output नहीं बनाया।")
         verify = subprocess.run([
-            ffprobe, "-v", "error", "-show_entries", "format=duration,format_name",
+            ffprobe, "-v", "error", "-show_entries", "format=duration,format_name:stream=codec_type",
             "-of", "json", str(output_path),
         ], capture_output=True, text=True, timeout=20, check=False)
         if verify.returncode != 0:
             raise HTTPException(status_code=502, detail="बनी MP4 FFprobe validation में असफल हुई।")
+        probe_data = json.loads(verify.stdout or "{}")
+        stream_types = {item.get("codec_type") for item in probe_data.get("streams", [])}
+        if not {"video", "audio"}.issubset(stream_types):
+            raise HTTPException(status_code=502, detail="Final MP4 में video और audio दोनों streams अनिवार्य हैं; audio/BGM gate असफल।")
         info = json.loads(verify.stdout or "{}")
         actual_duration = float(info.get("format", {}).get("duration") or 0)
         if actual_duration <= 0 or "mp4" not in str(info.get("format", {}).get("format_name", "")):
@@ -1242,7 +1248,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             "aspect": payload.aspect, "width": width, "height": height, "fps": fps,
             "duration_seconds": actual_duration, "expected_audio_seconds": round(total_duration, 3),
             "audio_video_sync": "per-scene MP3 muxed with its scene image; scene duration measured from MP3",
-            "motion": "alternating per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "transitions": f"smooth FFmpeg xfade/acrossfade, target 0.8 seconds (actual {crossfade_seconds:.3f}s)", "ambience": "FFmpeg-generated harmonic cinematic ambient drone mixed at -18 dB; no external music file required", "subtitles": "SRT burned into video",
+            "motion": "mandatory per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "motion_scene_count": len(scene_clips), "ambient_music_db": -18, "audio_stream_verified": True, "transitions": f"smooth FFmpeg xfade/acrossfade, target 0.8 seconds (actual {crossfade_seconds:.3f}s)", "ambience": "FFmpeg-generated harmonic cinematic ambient drone mixed at -18 dB; no external music file required", "subtitles": "SRT burned into video",
             "codec": "H.264 yuv420p + AAC 48 kHz stereo", "size_bytes": output_path.stat().st_size,
         }
         video_id = _save_asset(owner, project_id, 0, "video", output_path, metadata)
