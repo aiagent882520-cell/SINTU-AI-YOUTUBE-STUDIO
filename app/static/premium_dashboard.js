@@ -88,6 +88,27 @@
      updateNotification((online?"API online, ":"API offline, ")+"provider and automation status could not be verified.");
    }
  }
+ document.querySelectorAll("[data-category-open]").forEach(button=>{
+   button.addEventListener("click",()=>{
+     const id=button.getAttribute("data-category-open");
+     const panel=document.querySelector('[data-category-panel="'+id+'"]');
+     if(!panel)return;
+     document.querySelectorAll("[data-category-panel]").forEach(node=>{if(node!==panel)node.hidden=true;});
+     document.querySelectorAll("[data-category-open]").forEach(node=>node.setAttribute("aria-expanded",String(node===button)));
+     panel.hidden=false;
+     panel.scrollIntoView({behavior:"smooth",block:"nearest"});
+   });
+ });
+ document.querySelectorAll("[data-category-close]").forEach(button=>button.addEventListener("click",()=>{
+   const id=button.getAttribute("data-category-close");
+   const panel=document.querySelector('[data-category-panel="'+id+'"]');
+   if(panel)panel.hidden=true;
+   document.querySelectorAll('[data-category-open="'+id+'"]').forEach(node=>node.setAttribute("aria-expanded","false"));
+ }));
+ document.querySelectorAll("[data-category-topic]").forEach(button=>button.addEventListener("click",()=>{
+   const topic=button.getAttribute("data-category-topic")||button.textContent.trim();
+   location.href="/phase1?topic="+encodeURIComponent(topic);
+ }));
  document.querySelectorAll("[data-topic]").forEach(link=>{
    link.addEventListener("click",event=>{
      event.preventDefault();

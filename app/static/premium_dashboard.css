@@ -314,3 +314,27 @@ main{max-width:100vw}
   body.mobile-projects-mode #productionStudio>*:not(#offlineMediaPanel){display:none!important}
   body.mobile-projects-mode #productionStudio #offlineMediaPanel,body.mobile-projects-mode #productionStudio #offlineMediaPanel .panel{display:block!important}
 }
+
+
+/* Six dedicated documentary category workspaces */
+.premium-category-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.premium-topic{min-width:0;min-height:150px;justify-content:flex-end;text-align:left;cursor:pointer}
+.premium-topic small{display:block;color:#dbeafe;font-size:10px;line-height:1.35}
+.topic-news:before{background-image:url("/static/category-news.svg")}
+.topic-transport:before{background-image:url("/static/category-transport.svg")}
+.topic-wildlife:before{background-image:url("/static/category-wildlife.svg")}
+.topic-government:before{background-image:url("/static/category-government.svg")}
+.topic-industry:before{background-image:url("/static/category-industry.svg")}
+.topic-science:before{background-image:url("/static/category-science.svg")}
+.category-detail-panel{margin-top:12px;padding:18px;border:1px solid rgba(99,130,255,.24);border-radius:18px;background:rgba(17,26,56,.92);box-shadow:0 16px 42px #02061766;min-width:0}
+.category-detail-panel[hidden]{display:none}
+.category-detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.category-detail-head h3{margin:5px 0;font-size:22px;color:#f8fafc}
+.category-detail-head p{margin:0;color:#aebed8;font-size:13px;line-height:1.55}
+.category-close{flex:0 0 36px;width:36px;height:36px;border:1px solid #39527b;border-radius:50%;background:#0b1730;color:#fff;font-size:24px;cursor:pointer}
+.category-subtopics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:15px 0}
+.category-subtopic{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:12px;border:1px solid #30466c;border-radius:11px;background:#0a1429;color:#eaf2ff;text-align:left;font:inherit;font-size:12px;cursor:pointer}
+.category-subtopic:hover{border-color:#60a5fa;background:#12274a}
+.category-subtopic span{color:#facc15;font-size:17px}
+.category-start{display:inline-flex}
+@media(max-width:767px){.premium-category-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.premium-topic{min-height:125px;padding:12px;flex:initial}.category-detail-panel{padding:14px}.category-detail-head h3{font-size:18px}.category-subtopics{grid-template-columns:minmax(0,1fr)}.category-start{width:100%;font-size:12px}}
