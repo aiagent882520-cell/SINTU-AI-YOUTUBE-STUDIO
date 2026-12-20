@@ -1446,6 +1446,9 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
 
             joined = work / "joined.mp4"
             filters, final_video, final_audio, actual_render_duration = _timeline_transition_graph(scene_durations, [e.get("transition", "crossfade") for e in edits[:-1]])
+            # Use the graph helper duration: mixed Cut/Crossfade/Fade Black transitions
+            # have different overlaps, and a one-scene render has no transition overlap.
+            crossfade_seconds = max((0.0 if e.get("transition") == "cut" else 0.6 if e.get("transition") == "crossfade" else 0.5 for e in edits[:-1]), default=0.0)
             if len(scene_clips) == 1:
                 _run_render_command([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(scene_clips[0]), "-c", "copy", str(joined)], timeout=300)
             else:
@@ -1466,7 +1469,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             srt_copy = work / "captions.srt"
             srt_copy.write_text(build_scene_srt(edited_scenes), encoding="utf-8")
             subtitle_filter = "subtitles=filename='" + _escape_subtitle_filter_path(srt_copy) + "':force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
-            actual_render_duration = max(0.1, total_duration - crossfade_seconds * (len(scene_clips) - 1))
+            actual_render_duration = max(0.1, actual_render_duration)
             custom_audio_id = workspace.get("custom_audio_asset_id") if workspace else None
             custom_audio = None
             if custom_audio_id:
