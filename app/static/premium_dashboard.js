@@ -154,6 +154,7 @@
      if(tab==="projects")$("sintuVideoLibraryRefresh")?.click();
    });
  }
+ if(window.matchMedia("(max-width: 767px)").matches)setMobileTab("home");
  document.querySelectorAll(".premium-action[href^='#']").forEach(link=>{
    link.addEventListener("click",event=>{
      if(!window.matchMedia("(max-width: 767px)").matches)return;
