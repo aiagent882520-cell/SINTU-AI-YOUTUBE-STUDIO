@@ -132,6 +132,7 @@ class AutoProduceRequest(BaseModel):
 
 class RenderVideoRequest(BaseModel):
     aspect: str = Field(default="landscape", pattern=r"^(portrait|landscape)$")
+    camera_moves: list[str] = Field(default_factory=list, max_length=80)
 
 
 class AutoFilmRequest(BaseModel):
@@ -1119,26 +1120,35 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 total_duration += duration
                 frames = max(1, int(round(duration * fps)))
                 scene_mp4 = work / f"scene-{index:03d}.mp4"
-                # Cycle distinct camera moves so adjacent stills do not share one motion.
-                motion_kind = (index - 1) % 4
+                # Use the editor's per-scene camera choice when supplied. These are
+                # deterministic 2D FFmpeg moves, not a claim of 3D camera simulation.
+                requested_motion = payload.camera_moves[index - 1] if index - 1 < len(payload.camera_moves) else ""
                 center_x = "iw/2-(iw/zoom/2)"
                 center_y = "ih/2-(ih/zoom/2)"
-                if motion_kind == 0:
-                    motion_name = "slow zoom-in"
-                    zoom_expr, x_expr, y_expr = "min(zoom+0.0010,1.16)", center_x, center_y
-                elif motion_kind == 1:
-                    motion_name = "slow zoom-out"
-                    zoom_expr, x_expr, y_expr = "max(1.0,1.16-on*0.0010)", center_x, center_y
-                elif motion_kind == 2:
-                    motion_name = "slow pan right-to-left"
-                    zoom_expr = "1.12"
-                    x_expr = f"(iw-iw/zoom)*(1-on/{max(1, frames - 1)})"
-                    y_expr = center_y
+                phase = f"on/{max(1, frames - 1)}"
+                motion_map = {
+                    "Static": ("static hold", "1.0", center_x, center_y),
+                    "Slow Push-In": ("slow push-in", "min(zoom+0.0010,1.16)", center_x, center_y),
+                    "Dolly Zoom": ("dolly-zoom-style 2D approximation", "min(zoom+0.0010,1.16)", center_x, center_y),
+                    "Pan Left": ("pan left", "1.12", f"(iw-iw/zoom)*(1-{phase})", center_y),
+                    "Pan Right": ("pan right", "1.12", f"(iw-iw/zoom)*({phase})", center_y),
+                    "Tilt Up": ("tilt up", "1.12", center_x, f"(ih-ih/zoom)*(1-{phase})"),
+                    "Tilt Down": ("tilt down", "1.12", center_x, f"(ih-ih/zoom)*({phase})"),
+                    "Orbit": ("orbit-style 2D drift", "1.12", f"(iw-iw/zoom)*(0.5+0.18*sin(2*PI*{phase}))", f"(ih-ih/zoom)*(0.5+0.10*cos(2*PI*{phase}))"),
+                    "Drone Aerial": ("drone-aerial-style 2D pullback", f"max(1.0,1.14-0.0007*on)", center_x, f"(ih-ih/zoom)*(0.5-0.15*{phase})"),
+                }
+                if requested_motion in motion_map:
+                    motion_name, zoom_expr, x_expr, y_expr = motion_map[requested_motion]
                 else:
-                    motion_name = "slow pan left-to-right"
-                    zoom_expr = "1.12"
-                    x_expr = f"(iw-iw/zoom)*(on/{max(1, frames - 1)})"
-                    y_expr = center_y
+                    motion_kind = (index - 1) % 4
+                    if motion_kind == 0:
+                        motion_name, zoom_expr, x_expr, y_expr = "slow zoom-in", "min(zoom+0.0010,1.16)", center_x, center_y
+                    elif motion_kind == 1:
+                        motion_name, zoom_expr, x_expr, y_expr = "slow zoom-out", "max(1.0,1.16-on*0.0010)", center_x, center_y
+                    elif motion_kind == 2:
+                        motion_name, zoom_expr, x_expr, y_expr = "slow pan right-to-left", "1.12", f"(iw-iw/zoom)*(1-{phase})", center_y
+                    else:
+                        motion_name, zoom_expr, x_expr, y_expr = "slow pan left-to-right", "1.12", f"(iw-iw/zoom)*({phase})", center_y
                 zoom = (
                     f"scale={width*2}:{height*2}:force_original_aspect_ratio=increase,"
                     f"crop={width*2}:{height*2},"
