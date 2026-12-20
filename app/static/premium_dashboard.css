@@ -152,3 +152,5 @@ main,.premium-dashboard,.premium-dashboard>section,.premium-panel,.premium-tools
 @media(max-width:767px){main>[hidden]{display:none!important} .premium-notify svg{width:21px;height:21px;display:block}}
 
 @media(max-width:767px){.premium-notify:before,.premium-notify:after{display:none!important;content:none!important}}
+
+.premium-brand-mark{object-fit:contain;padding:3px;}
