@@ -1308,3 +1308,30 @@ def test_phase2_html_has_no_duplicate_dom_ids():
     ids = re.findall(r"""\bid=["']([^"']+)["']""", html)
     duplicates = sorted({value for value in ids if ids.count(value) > 1})
     assert not duplicates, f"Duplicate DOM IDs: {duplicates}"
+
+
+def test_unified_automation_engines_use_existing_persistent_worker(monkeypatch, tmp_path):
+    from app import automation_engines
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    app = FastAPI()
+    app.include_router(automation_engines.router)
+
+    @app.middleware("http")
+    async def identity(request: Request, call_next):
+        request.state.user = {"username": "engine-owner"}
+        return await call_next(request)
+
+    monkeypatch.setattr(automation_engines, "execute_run", lambda run_id, owner: None)
+    c = TestClient(app)
+    catalog = c.get("/api/automation/engines")
+    assert catalog.status_code == 200
+    assert [item["id"] for item in catalog.json()["engines"]] == ["21", "61"]
+    started = c.post("/api/automation/engines/61/start", json={"topic": "SINTU catalog verification"})
+    assert started.status_code == 200
+    assert started.json()["total"] == 61
+    status = c.get(f"/api/automation/engines/61/runs/{started.json()['run_id']}")
+    assert status.status_code == 200
+    assert status.json()["total"] == 61
+    assert status.json()["completed"] == 0
+    assert status.json()["paid_auto_activation"] is False
+    assert c.get(f"/api/automation/engines/21/runs/{started.json()['run_id']}").status_code == 409

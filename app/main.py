@@ -54,6 +54,7 @@ from . import access_control
 from .phase1_studio import router as phase1_studio_router
 from .phase2_studio import router as phase2_studio_router
 from .phase3_roles import router as phase3_roles_router, is_emergency_stopped
+from .automation_engines import router as automation_engines_router
 from . import phase3_roles
 from .video_renderer import render_storyboard, render_ai_clips, render_mixed_timeline, verify_publishable_mp4, create_video_frame_thumbnail, RendererUnavailable, RenderFailed, OUTPUT_DIR
 from .format_rendering import all_format_render_profiles, format_render_profile
@@ -117,6 +118,7 @@ app.include_router(termux_bridge_router)
 app.include_router(phase1_studio_router)
 app.include_router(phase2_studio_router)
 app.include_router(phase3_roles_router)
+app.include_router(automation_engines_router)
 
 
 # Application firewall: IP allowlist, API request throttling and browser CSRF checks.
