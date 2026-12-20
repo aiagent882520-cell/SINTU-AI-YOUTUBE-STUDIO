@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#080d1a">
+  <meta name="theme-color" content="#060D21">
   <meta name="description" content="SINTU AI YOUTUBE STUDIO — Hindi-first AI filmmaking workspace for scripts, videos, thumbnails, courses and social content.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
   <link rel="manifest" href="/static/manifest.json">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/production_studio.css">
-  <link rel="stylesheet" href="/static/premium_dashboard.css?v=8">
+  <link rel="stylesheet" href="/static/premium_dashboard.css?v=9">
   <link rel="stylesheet" href="/static/agent_catalog.css?v=2">
 </head>
 <body>
@@ -27,7 +27,7 @@
   <div class="studio-sidebar-brand"><span class="side-logo">S<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#fff"/></svg></span><b>SINTU <em>AI</em></b></div>
   <nav>
     <a class="is-active" href="#dashboard" data-feature="dashboard"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H5V10m4 10v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Dashboard</a>
-    <a href="/phase1?focus=research" data-feature="ai_assistant"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" stroke="currentColor" stroke-width="2"/></svg>Research</a>
+    <a href="/phase1" data-feature="ai_assistant"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" stroke="currentColor" stroke-width="2"/></svg>Research</a>
     <a href="/phase1" data-feature="ai_assistant"><svg viewBox="0 0 24 24"><path d="m4 20 4-.7L20 7a2.2 2.2 0 0 0-3-3L5 16z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Script Writer</a>
     <a href="/phase2" data-feature="video_editor"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 9 5-3v12l-5-3z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Video Creator</a>
     <a href="/phase2#flow-editor" data-feature="video_editor"><svg viewBox="0 0 24 24"><path d="m4 7 5-3 3 5-5 3zm8 8 5-3 3 5-5 3zM4 17l5-5m6-4 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Editor</a>
@@ -51,24 +51,24 @@
       <a class="premium-action action-video" href="/phase2"><span class="action-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="m10 8 6 4-6 4z" fill="currentColor"/></svg></span><b>Video Creator</b></a>
       <a class="premium-action action-editor" href="/phase2#flow-editor"><span class="action-icon"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><b>Editor</b></a>
       <a class="premium-action action-upload" href="#offlineMediaPanel" data-mobile-tab="tools"><span class="action-icon"><svg viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><b>Upload</b></a>
-      <a class="premium-action action-analytics" href="/earnings"><span class="action-icon"><svg viewBox="0 0 24 24"><path d="M4 20V4m0 16h17M8 15v-5m5 5V7m5 8V9" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><b>Analytics</b></a>
+      <a class="premium-action action-analytics" href="#earningsPanel" data-mobile-tab="tools"><span class="action-icon"><svg viewBox="0 0 24 24"><path d="M4 20V4m0 16h17M8 15v-5m5 5V7m5 8V9" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><b>Analytics</b></a>
     </section>
     <section class="premium-home-trending">
       <div class="premium-section-title"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2c1 5-3 5-1 9 1-2 3-2 4-5 5 5 6 13 0 16-5 3-12 0-12-7 0-3 2-5 4-7 0 4 2 5 3 5-1-5 2-8 2-11z" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linejoin="round"/></svg>Trending Topics</h2><a href="#topicGrid">View All →</a></div>
       <div class="premium-trending" id="topicGrid">
-        <a class="premium-topic topic-news" href="/phase1?topic=World%20News"><span class="topic-art" aria-hidden="true"><svg viewBox="0 0 120 90"><circle cx="60" cy="43" r="36" fill="#1479bd" stroke="#9be8ff" stroke-width="3"/><path d="m28 28 14-9 12 6-4 11-13 4-9 13-7-8zm38-12 16 6 9 13-9 8-12-6-7-12zM44 48l15-6 13 8 4 16-17 13-12-8-8-13z" fill="#55c88c"/></svg></span><b>World News</b></a>
-        <a class="premium-topic topic-transport" href="/phase1?topic=Travel%20%26%20Transport"><span class="topic-art" aria-hidden="true"><svg viewBox="0 0 120 90"><path d="M4 52h112v18H4z" fill="#d8e6f4"/><path d="m18 45 13-25h62l13 25z" fill="#c5d8eb" stroke="#526b86" stroke-width="3"/><path d="M38 26h19v17H30zm27 0h19v17H65z" fill="#17608f"/><path d="M0 72h120" stroke="#e11d48" stroke-width="7"/><circle cx="24" cy="76" r="9" fill="#17243b"/><circle cx="98" cy="76" r="9" fill="#17243b"/></svg></span><b>Travel &amp; Transport</b></a>
-        <a class="premium-topic topic-wildlife" href="/phase1?topic=Wildlife"><span class="topic-art" aria-hidden="true"><svg viewBox="0 0 120 90"><path d="m0 90 25-55 22 55m4 0 27-70 24 70" fill="#2f7b4c"/><ellipse cx="60" cy="55" rx="33" ry="25" fill="#c88935"/><path d="m30 42-13-20 27 8m46 12 13-20-27 8" fill="#b87529" stroke="#422b1d" stroke-width="4"/><circle cx="48" cy="53" r="4" fill="#172033"/><circle cx="72" cy="53" r="4" fill="#172033"/><path d="m54 64 6 5 6-5" fill="none" stroke="#422b1d" stroke-width="3"/></svg></span><b>Wildlife &amp; Env.</b></a>
-        <a class="premium-topic topic-government" href="/phase1?topic=Law%20%26%20Government"><span class="topic-art" aria-hidden="true"><svg viewBox="0 0 120 90"><path d="M8 35 60 8l52 27zM16 39h88M22 39v38m25-38v38m26-38v38m25-38v38M10 80h100" fill="#c9d4e1" stroke="#52647d" stroke-width="5"/></svg></span><b>Law &amp; Govt.</b></a>
-        <a class="premium-topic topic-industry" href="/phase1?topic=Economy%20%26%20Industry"><span class="topic-art" aria-hidden="true"><svg viewBox="0 0 120 90"><path d="M8 78V42h20V28h18v50m0 0V48h20V19h18v59m0 0V37h20v41" fill="#9db5c9" stroke="#e2e8f0" stroke-width="4"/><path d="M0 82h120" stroke="#64748b" stroke-width="5"/></svg></span><b>Economy &amp; Ind.</b></a>
-        <a class="premium-topic topic-science" href="/phase1?topic=Science"><span class="topic-art" aria-hidden="true"><svg viewBox="0 0 120 90"><path d="M48 10h24M55 10v31L27 78q-5 8 8 8h50q13 0 8-9L65 41V10" fill="none" stroke="#d8f5ff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M39 68q20-14 43 0" fill="none" stroke="#58d6ad" stroke-width="6"/></svg></span><b>Science</b></a>
-        <a class="premium-topic topic-geography" href="/phase1?topic=Geography"><span class="topic-art" aria-hidden="true"><svg viewBox="0 0 120 90"><path d="m0 82 34-52 22 30 18-42 46 64z" fill="#6d9db8" stroke="#d4e8f5" stroke-width="3"/><path d="m0 82 34-52 22 30 18-42" fill="none" stroke="#e9f4ff" stroke-width="4"/></svg></span><b>Geography</b></a>
-        <a class="premium-topic topic-politics" href="/phase1?topic=Social%20%26%20Politics"><span class="topic-art" aria-hidden="true"><svg viewBox="0 0 120 90"><path d="M10 80V22h100v58M23 22v58m25-58v58m25-58v58m25-58v58M5 80h110" fill="#d4dce8" stroke="#4d617e" stroke-width="4"/><path d="M10 20 60 5l50 15" fill="#e8edf5" stroke="#60748e" stroke-width="4"/></svg></span><b>Social &amp; Pol.</b></a>
-        <a class="premium-topic topic-engineering" href="/phase1?topic=Engineering"><span class="topic-art" aria-hidden="true"><svg viewBox="0 0 120 90"><path d="M14 78h92M25 78V38h70v40M25 38l17-18h36l17 18" fill="none" stroke="#d7e4ef" stroke-width="5"/><circle cx="60" cy="52" r="12" fill="#e3a63b"/></svg></span><b>Engineering</b></a>
-        <a class="premium-topic topic-tech" href="/phase1?topic=Technology%20%26%20Electronics"><span class="topic-art" aria-hidden="true"><svg viewBox="0 0 120 90"><rect x="27" y="15" width="66" height="60" rx="8" fill="#152d52" stroke="#36bde9" stroke-width="4"/><path d="M40 29h40v32H40zM60 6v9m0 60v9M18 30h9m66 0h9M18 60h9m66 0h9" fill="none" stroke="#a6e8ff" stroke-width="4"/></svg></span><b>Tech &amp; Elect.</b></a>
+        <a class="premium-topic" href="/phase1?topic=World%20News"><img src="/static/categories/world_news.jpg" alt="World News" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>World News</b></a>
+        <a class="premium-topic" href="/phase1?topic=Travel%20%26%20Transport"><img src="/static/categories/travel_transport.jpg" alt="Travel & Transport" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Travel &amp; Transport</b></a>
+        <a class="premium-topic" href="/phase1?topic=Wildlife"><img src="/static/categories/wildlife_env.jpg" alt="Wildlife & Env." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Wildlife &amp; Env.</b></a>
+        <a class="premium-topic" href="/phase1?topic=Law%20%26%20Government"><img src="/static/categories/law_govt.jpg" alt="Law & Govt." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Law &amp; Govt.</b></a>
+        <a class="premium-topic" href="/phase1?topic=Economy%20%26%20Industry"><img src="/static/categories/economy_industry.jpg" alt="Economy & Ind." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Economy &amp; Ind.</b></a>
+        <a class="premium-topic" href="/phase1?topic=Science"><img src="/static/categories/science.jpg" alt="Science" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Science</b></a>
+        <a class="premium-topic" href="/phase1?topic=Geography"><img src="/static/categories/geography.jpg" alt="Geography" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Geography</b></a>
+        <a class="premium-topic" href="/phase1?topic=Social%20%26%20Politics"><img src="/static/categories/social_political.jpg" alt="Social & Pol." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Social &amp; Pol.</b></a>
+        <a class="premium-topic" href="/phase1?topic=Engineering"><img src="/static/categories/engineering.jpg" alt="Engineering" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Engineering</b></a>
+        <a class="premium-topic" href="/phase1?topic=Technology%20%26%20Electronics"><img src="/static/categories/tech_electrical.jpg" alt="Tech & Elect." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Tech &amp; Elect.</b></a>
       </div>
     </section>
-    <a class="premium-mobile-cta" href="/phase1">Start Your AI Video Project <span aria-hidden="true">→</span></a>
+    <a class="premium-mobile-cta" href="/phase1"><svg class="premium-rocket" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.2c2.2-1.6 4.2-1.8 5.3-1.8 0 1.1-.2 3.1-1.8 5.3l-5.4 7.1-5.2-5.2zM7.4 9.1l-3.7.8-1.5 3.2 5.1.1m5.3 1.5-.8 3.7-3.2 1.5-.1-5.1M6.1 17.9c-1.6.1-2.8 1.3-2.9 2.9 1.6-.1 2.8-1.3 2.9-2.9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="premium-cta-copy">Start Your<br>AI Video Project</span><span class="premium-cta-arrow" aria-hidden="true">→</span></a>
     <section class="premium-bottom-grid">
       <section class="premium-panel"><div class="premium-section-title"><div><h2>AI Tools Hub</h2><p>Live provider status · no simulated readiness.</p></div><span class="premium-ready-count" id="premiumToolReadyCount">Checking…</span><a class="premium-more-tools" href="#agentCatalogPanel" data-open-tools>More Tools →</a></div>
         <div class="premium-tools">
