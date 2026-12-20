@@ -1118,7 +1118,8 @@ def co_director(project_id: str, payload: CoDirectorRequest, request: Request):
     instruction = (
         "You are SINTU documentary AI Co-Director. Analyze only the supplied project context. "
         "Do not invent facts or names. Return JSON with keys: analysis (Hindi), improvements (array of "
-        "short Hindi strings), camera_shot (English shot name), updated_prompt (English visual prompt). "
+        "short Hindi strings), camera_shot (exactly one of Static, Slow Push-In, Dolly Zoom, Pan Left, "
+        "Pan Right, Tilt Up, Tilt Down, Orbit, Drone Aerial), updated_prompt (English visual prompt). "
         "Keep narration unchanged. The updated_prompt must be specific, scene-relevant, text-free, "
         "and preserve historical accuracy. Context: " + json.dumps(context, ensure_ascii=False) +
         " User request: " + payload.instruction
