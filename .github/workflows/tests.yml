@@ -2,7 +2,7 @@ name: SINTU CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/premium-dark-gold-dashboard-pwa"]
   pull_request:
   workflow_dispatch:
   schedule:
