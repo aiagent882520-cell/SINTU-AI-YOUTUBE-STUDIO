@@ -22,6 +22,7 @@ def test_agent_catalog_tools_tab_exposes_pipeline_and_all_core_agents():
 def test_agent_catalog_uses_real_backend_status_and_persistent_validation_api():
     assert 'api("/api/agents")' in JS
     assert 'api("/api/providers")' in JS
+    assert 'api("/api/capabilities")' in JS
     assert 'api("/api/admin/agent-system/status")' in JS
     assert '"/api/production-factory/plan"' in JS
     assert '"/api/admin/agent-catalog/validate"' in JS
