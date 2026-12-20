@@ -125,7 +125,7 @@
      if(tab==="projects"){
        const target=$("offlineMediaPanel");
        if(target)window.setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"start"}),80);
-     }else window.scrollTo({top:0,behavior:"smooth"});
+     }else if(tab==="tools"){const target=$("agentCatalogPanel");if(target)window.setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"start"}),80);else window.scrollTo({top:0,behavior:"smooth"});}else window.scrollTo({top:0,behavior:"smooth"});
    });
  }
  document.querySelectorAll(".premium-action[href^='#']").forEach(link=>{
@@ -148,7 +148,7 @@
    card.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();open();}});
  });
  document.querySelectorAll("[data-open-tools]").forEach(link=>link.addEventListener("click",event=>{
-   if(window.matchMedia("(max-width: 767px)").matches){event.preventDefault();setMobileTab("tools");window.scrollTo({top:0,behavior:"smooth"});}
+   if(window.matchMedia("(max-width: 767px)").matches){event.preventDefault();setMobileTab("tools");const target=$("agentCatalogPanel");if(target)window.setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"start"}),80);}
  }));
  const bell=$("premiumNotify"),notice=$("premiumNotifications");
  if(bell&&notice){
