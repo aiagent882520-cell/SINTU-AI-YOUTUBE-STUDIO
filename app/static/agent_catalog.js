@@ -21,9 +21,72 @@
    return "management";
  }
  const labels={research:"Research & Facts",writing:"Writing & Strategy",visual:"Visual & Animation",audio:"Voice & Audio",editing:"Editing & Quality",publishing:"Publishing & Analytics",management:"Management & System",security:"Security & Compliance"};
+ const missions={
+  "Master AI":"पूरे प्रोजेक्ट के एजेंट, काम और गुणवत्ता gates का समन्वय करता है।",
+  "Task Manager":"बड़े काम को छोटे, क्रमबद्ध और track होने वाले tasks में बाँटता है।",
+  "Workflow Agent":"विषय के अनुसार सही production workflow और format चुनता है।",
+  "Memory Agent":"प्रोजेक्ट की स्वीकृत जानकारी और continuity notes व्यवस्थित रखता है।",
+  "Automation Agent":"दोहराए जाने वाले workflow steps और hand-offs व्यवस्थित करता है।",
+  "Web Research":"वेब स्रोतों से संबंधित तथ्य और संदर्भ जुटाता है।",
+  "Fact Checker":"स्क्रिप्ट के दावों को उपलब्ध साक्ष्य से जाँचता है।",
+  "Trend Detector":"लोकप्रिय होते विषय और दर्शकों की रुचि पहचानता है।",
+  "Competitor Analyst":"दूसरे चैनलों के content patterns और gaps का विश्लेषण करता है।",
+  "Keyword Research":"खोजे जाने वाले keywords और search intent ढूँढता है।",
+  "Topic Predictor":"दर्शक रुचि के आधार पर संभावित अगले विषय सुझाता है।",
+  "Content Planner":"वीडियो ideas, content pillars और publishing plan बनाता है।",
+  "Channel Strategist":"चैनल के लक्ष्य, niche और growth दिशा तय करने में मदद करता है।",
+  "Audience Analyst":"दर्शकों की जरूरत, भाषा और viewing behavior का विश्लेषण करता है।",
+  "Content Calendar":"विषयों को तारीख और publishing schedule में व्यवस्थित करता है।",
+  "Language Specialist":"हिंदी और चुनी हुई भाषा की स्पष्टता व शुद्धता सुधारता है।",
+  "Script Writer":"वीडियो के लिए बोलने योग्य structured script लिखता है।",
+  "Storytelling":"कहानी में hook, flow, tension और payoff बेहतर करता है।",
+  "Course Designer":"सीखने के लक्ष्य के अनुसार course structure बनाता है।",
+  "Lesson Creator":"पाठ, उदाहरण और अभ्यास सामग्री तैयार करता है।",
+  "Educational Expert":"शैक्षिक सामग्री की उपयोगिता और स्तर जाँचता है।",
+  "Quiz & Assessment":"समझ जाँचने के लिए प्रश्न और assessment बनाता है।",
+  "Image Generator":"सीन के लिए image prompts और visual asset brief तैयार करता है।",
+  "2D Animation":"2D motion, timing और frame sequence की योजना बनाता है।",
+  "3D Animation":"3D scene, camera और character motion की योजना बनाता है।",
+  "AI Video Generator":"वीडियो generation के लिए scene और motion निर्देश तैयार करता है।",
+  "Google Flow Specialist":"Google Flow के लिए copy-ready scene prompts बनाता है।",
+  "Documentary Producer":"साक्ष्य-आधारित documentary की संरचना और narrative तय करता है।",
+  "Filmmaking Director":"shot composition, camera movement और lighting निर्देश देता है।",
+  "Visual Effects Artist":"VFX shots और compositing requirements की योजना बनाता है।",
+  "Voice Generator":"उपलब्ध TTS engine के लिए voice output तैयार करता है।",
+  "Narration Director":"narration की गति, भाव और delivery निर्देशित करता है।",
+  "Music Composer":"मूल संगीत और background score की रचना योजना बनाता है।",
+  "Sound Designer":"ambience, effects और audio layers की योजना बनाता है।",
+  "Video Editor":"timeline, cuts, transitions और edit sequence तैयार करता है।",
+  "Subtitle Creator":"voiceover के अनुरूप timed subtitles और captions बनाता है।",
+  "Motion Graphics":"titles, charts और animated graphic elements की योजना बनाता है।",
+  "Quality Enhancer":"वीडियो और assets में सुधार योग्य quality issues पहचानता है।",
+  "Final Render Agent":"स्वीकृत timeline के final render settings और checks तैयार करता है।",
+  "Thumbnail Designer":"क्लिक योग्य thumbnail concept और layout तैयार करता है।",
+  "CTR Optimizer":"thumbnail और title को बेहतर click-through के लिए परखता है।",
+  "Title Generator":"विषय के लिए स्पष्ट और आकर्षक वीडियो titles सुझाता है।",
+  "Description Writer":"वीडियो description, context और chapters लिखता है।",
+  "Hashtag & Tag Expert":"संबंधित hashtags और metadata tags सुझाता है।",
+  "YouTube Publisher":"अनुमति और OAuth मिलने पर YouTube publishing workflow संभालता है।",
+  "Social Media Publisher":"स्वीकृत सामग्री को जुड़े social platforms के लिए तैयार करता है।",
+  "Scheduler":"स्वीकृत content का publishing schedule बनाता है।",
+  "Distribution Manager":"वीडियो को उपयुक्त platforms और audiences तक पहुँचाने की योजना बनाता है।",
+  "Comment Analyzer":"दर्शकों के comments को विषय और sentiment के अनुसार वर्गीकृत करता है।",
+  "Reply Assistant":"comments के लिए review योग्य जवाबों के drafts बनाता है।",
+  "Spam Detector":"spam और संदिग्ध comments पहचानने में सहायता करता है।",
+  "Community Manager":"community engagement और moderation tasks व्यवस्थित करता है।",
+  "Channel Analytics":"चैनल के performance metrics का विश्लेषण करता है।",
+  "CTR & Retention Analyst":"click-through और audience retention patterns का विश्लेषण करता है।",
+  "Revenue Analyst":"उपलब्ध वास्तविक revenue data का विश्लेषण करता है।",
+  "Sponsorship Finder":"ब्रांड partnership के संभावित अवसरों की सूची तैयार करता है।",
+  "Affiliate & Profit Analyst":"affiliate performance और लागत-लाभ का विश्लेषण करता है।",
+  "Cyber Security Agent":"सिस्टम और workflow के security risks पहचानता है।",
+  "Privacy & Access Agent":"privacy, account access और permission rules की जाँच करता है।",
+  "Testing & QA Agent":"acceptance criteria के अनुसार output और workflow tests करता है।",
+  "System Health Agent":"backend, worker और configured services की health जाँचता है।"
+ };
  function mission(name) {
    const c=category(name);
-   const map={
+   const fallback={
     research:"विषय पर स्रोत, तथ्य और खोज-संबंधी जानकारी जुटाता है।",
     writing:"स्क्रिप्ट, कहानी और दर्शकों के अनुसार सामग्री तैयार करता है।",
     visual:"दृश्य, चित्र, animation और shot की योजना बनाता है।",
@@ -33,7 +96,7 @@
     management:"काम को क्रमबद्ध करता है और production workflow संभालता है।",
     security:"सुरक्षा, privacy, copyright और compliance की जाँच करता है।"
    };
-   return map[c];
+   return missions[name] || fallback[c];
  }
  function phaseFor(name) {
    const c=category(name);
