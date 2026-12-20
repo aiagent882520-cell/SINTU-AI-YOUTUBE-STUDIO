@@ -153,10 +153,13 @@ body.sidebar-collapsed main{padding-left:24px}
  .premium-bottom-nav a.active{color:#facc15}
  main> :not(.premium-dashboard):not(.premium-bottom-nav){display:none!important}
  body.mobile-tools-mode main>.premium-dashboard,body.mobile-projects-mode main>.premium-dashboard,body.mobile-profile-mode main>.premium-dashboard{display:none!important}
- body.mobile-tools-mode main>#agentCatalogPanel,body.mobile-tools-mode main>#agentOperationsPanel,body.mobile-tools-mode main>#productionStudio{display:block!important}
- body.mobile-projects-mode main>#sintuVideoLibrary,body.mobile-projects-mode main>#offlineMediaPanel{display:block!important;width:100%;max-width:100%;margin:0}
+ body.mobile-tools-mode main>#agentCatalogPanel,body.mobile-tools-mode main>#agentOperationsPanel,body.mobile-tools-mode main>#create,body.mobile-tools-mode main>#aiChat,body.mobile-tools-mode main>#videoEditor,body.mobile-tools-mode main>#productionStudio{display:block!important}
+ body.mobile-tools-mode main>#productionStudio>*:not(#offlineMediaPanel){display:none!important}
+ body.mobile-projects-mode main>#sintuVideoLibrary,body.mobile-projects-mode main>#productionStudio{display:block!important;width:100%;max-width:100%;margin:0}
+ body.mobile-projects-mode main>#productionStudio>*:not(#offlineMediaPanel){display:none!important}
+ body.mobile-projects-mode main>#productionStudio #offlineMediaPanel{display:block!important;width:100%;max-width:100%;margin:0}
  body.mobile-profile-mode main>#studioPlanSettings,body.mobile-profile-mode main>#providerAdminPanel,body.mobile-profile-mode main>#principalAICouncilPanel{display:block!important;width:100%;max-width:100%;margin:0 0 12px}
- body.mobile-tools-mode main>#agentCatalogPanel,body.mobile-tools-mode main>#agentOperationsPanel,body.mobile-tools-mode main>#productionStudio,body.mobile-projects-mode main>#sintuVideoLibrary,body.mobile-projects-mode main>#offlineMediaPanel,body.mobile-profile-mode main>#studioPlanSettings,body.mobile-profile-mode main>#providerAdminPanel,body.mobile-profile-mode main>#principalAICouncilPanel{min-width:0}
+ body.mobile-tools-mode main>#agentCatalogPanel,body.mobile-tools-mode main>#agentOperationsPanel,body.mobile-tools-mode main>#create,body.mobile-tools-mode main>#aiChat,body.mobile-tools-mode main>#videoEditor,body.mobile-tools-mode main>#productionStudio,body.mobile-projects-mode main>#sintuVideoLibrary,body.mobile-projects-mode main>#productionStudio,body.mobile-projects-mode main>#productionStudio #offlineMediaPanel,body.mobile-profile-mode main>#studioPlanSettings,body.mobile-profile-mode main>#providerAdminPanel,body.mobile-profile-mode main>#principalAICouncilPanel{min-width:0}
  .premium-panel,.premium-tools,.premium-tool,.premium-automation,.premium-check{min-width:0;max-width:100%}
 }
 @media(max-width:380px){
