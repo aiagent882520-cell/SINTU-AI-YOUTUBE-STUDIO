@@ -51,7 +51,7 @@
      const image=capabilities.image_generation||{};
      const cf=providers.cloudflare||providers.cloudflare_workers_ai||{};
      const cfConfigured=Boolean(cf.configured||image.cloudflare_configured||image.provider==="cloudflare_workers_ai_flux_schnell"||image.provider==="cloudflare");
-     providerCard("Cloudflare",statusOf(cfConfigured),cfConfigured?"Workers AI configured":"Cloudflare Workers AI credentials not detected");
+     providerCard("Cloudflare",statusOf(cfConfigured,!Object.keys(cf).length),cfConfigured?"Workers AI configured":"Provider status is not exposed by the live backend");
      const workflowIds=(workflows.workflows||[]).map(x=>x.id);
      const researchReady=workflowIds.includes("research") && Array.isArray(agents.agents);
      const scriptReady=workflowIds.includes("script") && Boolean(gemini.configured||groq.configured||local.configured);
