@@ -245,3 +245,7 @@ main{max-width:100vw}
  body.mobile-projects-mode #productionStudio #offlineMediaPanel{display:block!important}
  body.mobile-projects-mode #productionStudio #offlineMediaPanel .panel{display:block!important}
 }
+
+[hidden]{display:none!important}
+.studio-sidebar nav a svg{width:18px;height:18px;flex:0 0 18px;stroke:currentColor}
+.premium-menu-toggle svg{stroke:currentColor}
