@@ -81,6 +81,8 @@ jobs:
           node --check app/static/earnings.js
           node --check app/static/login.js
           node --check app/static/register-sw.js
+          node --check app/static/phase2.js
+          node --check app/static/flow_filmmaker.js
       - name: Run browser timeline preview lifecycle tests
         run: node --test tests/*.test.cjs
       - name: Run test suite
