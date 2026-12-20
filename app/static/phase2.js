@@ -52,6 +52,8 @@ $("makeVoice").addEventListener("click",async()=>{if(!current)return;const b=$("
 
 
 $("renderFinalVideo").addEventListener("click",async()=>{
+  const safetyChecks=[...document.querySelectorAll("#copyrightSafetyChecklist .copyright-safety-check")];
+  if(safetyChecks.length!==4||safetyChecks.some(box=>!box.checked)){$("renderNotice").textContent="Final Export से पहले Copyright & Monetization Safety के सभी 4 items confirm करें।";return;}
   if(!current){$("renderNotice").textContent="पहले Phase 1 project लोड करें।";return;}
   const button=$("renderFinalVideo");button.disabled=true;
   $("renderNotice").textContent="FFmpeg सभी scene MP3, images और SRT को जोड़कर MP4 बना रहा है। फोन पर कई मिनट लग सकते हैं…";
