@@ -1274,3 +1274,36 @@ def test_flow_render_uses_sqlite_workspace_as_authoritative_timeline():
     render = source[source.index("def render_final_video"):source.index("@router.", source.index("def render_final_video") + 1)]
     assert "SELECT workspace_json FROM phase2_flow_workspace" in render
     assert 'timeline_scenes = workspace.get("scenes")' in render
+
+
+def test_render_transition_duration_is_defined_from_graph_before_audio_mix():
+    from pathlib import Path
+    source = Path("app/phase2_studio.py").read_text(encoding="utf-8")
+    render = source[source.index("def render_final_video"):source.index("@router.", source.index("def render_final_video") + 1)]
+    assert "crossfade_seconds = max(" in render
+    assert "actual_render_duration = max(0.1, actual_render_duration)" in render
+
+
+def test_flow_external_mp4_ingest_saves_owner_scoped_clip(monkeypatch, tmp_path):
+    import base64
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    # Minimal ISO BMFF signature is sufficient for this endpoint-level storage test.
+    raw = b"\\x00\\x00\\x00\\x18ftypisom" + b"mock-mp4-payload"
+    data = "data:video/mp4;base64," + base64.b64encode(raw).decode()
+    response = c.post(f"/api/phase2/projects/{project_id}/flow-video",
+                      json={"filename": "external.mp4", "video_data": data})
+    assert response.status_code == 200, response.text
+    assert response.json()["saved"] is True
+    assert c.get(response.json()["url"]).status_code == 200
+    denied = c.get(response.json()["url"], headers={"x-test-user": "other"})
+    assert denied.status_code == 404
+
+
+def test_phase2_html_has_no_duplicate_dom_ids():
+    from pathlib import Path
+    import re
+    html = Path("app/static/phase2.html").read_text(encoding="utf-8")
+    ids = re.findall(r'\\bid=["\\']([^"\\']+)["\\']', html)
+    duplicates = sorted({value for value in ids if ids.count(value) > 1})
+    assert not duplicates, f"Duplicate DOM IDs: {duplicates}"
