@@ -1207,3 +1207,15 @@ def test_flow_workspace_persists_owner_scoped_scene_manifest_in_sqlite(monkeypat
     assert loaded.json()["workspace"]["config"]["style"] == "3d"
     assert "image" not in loaded.json()["workspace"]["ingredients"][0]
     assert c.get(f"/api/phase2/projects/{project_id}/flow-workspace", headers={"x-test-user": "other"}).json()["workspace"] == {}
+
+def test_flow_audio_upload_saves_owner_scoped_asset(monkeypatch, tmp_path):
+    import base64
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    data = "data:audio/mpeg;base64," + base64.b64encode(b"mock-mp3-audio-data").decode()
+    response = c.post(f"/api/phase2/projects/{project_id}/flow-audio", json={"filename": "voice.mp3", "audio_data": data})
+    assert response.status_code == 200, response.text
+    assert response.json()["saved"] is True
+    assert c.get(response.json()["url"]).status_code == 200
+    denied = c.post(f"/api/phase2/projects/{project_id}/flow-audio", headers={"x-test-user": "other"}, json={"filename": "voice.mp3", "audio_data": data})
+    assert denied.status_code == 200

@@ -155,6 +155,10 @@ class FrameGenerationRequest(BaseModel):
 class FlowWorkspaceRequest(BaseModel):
     workspace: dict = Field(default_factory=dict)
 
+class FlowAudioUploadRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=180)
+    audio_data: str = Field(min_length=100, max_length=28_000_000)
+
 class FrameUploadRequest(BaseModel):
     frame_type: str = Field(pattern=r"^(start|end)$")
     image_data: str = Field(min_length=100, max_length=22_000_000)
@@ -1276,7 +1280,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         if number < 1 or number > len(scenes) or not 0 <= trim_in <= 3600 or not 0 <= trim_out <= 3660:
             raise HTTPException(status_code=422, detail="Timeline में invalid scene number या trim range है।")
         camera = str(item.get("camera") or "")[:40]
-        allowed_cameras = {"Static", "Slow Push-In", "Dolly Zoom", "Pan Left", "Pan Right",
+        allowed_cameras = {"Static", "Slow Push-In", "Pull-Out", "Dolly Zoom", "Pan Left", "Pan Right",
                            "Tilt Up", "Tilt Down", "Orbit", "Drone Aerial"}
         if camera and camera not in allowed_cameras:
             raise HTTPException(status_code=422, detail=f"Scene {number}: चुना गया camera motion मान्य नहीं है।")
@@ -1808,6 +1812,26 @@ def put_flow_workspace(project_id: str, payload: FlowWorkspaceRequest, request: 
     with _connect() as conn:
         conn.execute("INSERT INTO phase2_flow_workspace(project_id,owner_username,workspace_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(project_id,owner_username) DO UPDATE SET workspace_json=excluded.workspace_json, updated_at=excluded.updated_at", (project_id, owner, encoded, now))
     return {"saved": True, "storage": "SQLite", "updated_at": now, "scene_count": len(scenes)}
+
+
+@router.post("/projects/{project_id}/flow-audio")
+def upload_flow_audio(project_id: str, payload: FlowAudioUploadRequest, request: Request):
+    _project(project_id, request); ensure_schema()
+    match = re.match(r"^data:(audio/(?:mpeg|wav|mp4|x-m4a));base64,([A-Za-z0-9+/=]+)$", payload.audio_data)
+    if not match:
+        raise HTTPException(status_code=422, detail="केवल MP3/WAV/M4A audio upload करें।")
+    try:
+        raw = base64.b64decode(match.group(2), validate=True)
+    except Exception:
+        raise HTTPException(status_code=422, detail="Audio data सही नहीं है।") from None
+    if not raw or len(raw) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Audio 20 MB से छोटी रखें।")
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", Path(payload.filename).name)[:100] or "custom-audio.mp3"
+    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    path = AUDIO_DIR / f"flow-{uuid.uuid4().hex}-{safe_name}"
+    path.write_bytes(raw)
+    asset_id = _save_asset(_owner(request), project_id, 0, "custom_audio", path, {"filename": safe_name, "source": "user_upload"})
+    return {"saved": True, "asset_id": asset_id, "url": f"/api/phase2/assets/{asset_id}", "notice": "Custom audio asset saved; custom-track mix is not yet connected to final MP4."}
 
 @router.get("/video-capabilities")
 def video_capabilities():
