@@ -971,8 +971,17 @@ def list_project_image_assets(project_id: str, request: Request):
 def image_provider_status():
     """Report only providers verified as zero-cost; never make a billable probe call."""
     local = comfyui_client.image_workflow_status()
+    cloudflare_ready = bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() and os.getenv("CLOUDFLARE_API_TOKEN", "").strip())
     return {
         "zero_cost_mode": os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true",
+        "frame_generation": {
+            "cloudflare_flux": {"status": "configured_unverified_quota" if cloudflare_ready else "needs_setup",
+                                "label": "Cloudflare FLUX Schnell",
+                                "reason": "Credentials मिले हैं, लेकिन Free-plan entitlement और शेष Neurons की पुष्टि API से नहीं होती।" if cloudflare_ready else "CLOUDFLARE_ACCOUNT_ID और CLOUDFLARE_API_TOKEN सेट करें।"},
+            "comfyui": {"status": "available" if local.get("available") else "not_ready",
+                        "label": "ComfyUI Local", "reason": local.get("reason") or "Local workflow/model required."},
+            "veo": {"status": "locked", "label": "Veo 3.1", "reason": "Paid provider locked; कोई paid request नहीं भेजी जाएगी।"},
+        },
         "default_provider": "cloudflare_workers_ai_flux_schnell",
         "automatic_provider": "cloudflare_workers_ai_flux_schnell_only_fail_closed",
         "providers": [
@@ -1190,6 +1199,9 @@ def generate_scene_frame(project_id: str, scene_number: int, payload: FrameGener
         raise
     except comfyui_client.ComfyUIUnavailable as exc:
         raise HTTPException(status_code=502, detail="ComfyUI frame generation असफल: " + str(exc)) from None
+    except Exception as exc:
+        provider_name = "Cloudflare FLUX" if payload.provider == "cloudflare_flux" else "ComfyUI"
+        raise HTTPException(status_code=502, detail=f"{provider_name} frame generation में त्रुटि ({type(exc).__name__})। कोई silent fallback नहीं किया गया। Provider logs, credentials और quota जाँचें।") from None
 
 
 @router.post("/projects/{project_id}/scenes/{scene_number}/frames/upload")
@@ -1258,7 +1270,13 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             raise HTTPException(status_code=422, detail="Timeline scene number और trim values valid होने चाहिए।") from None
         if number < 1 or number > len(scenes) or not 0 <= trim_in <= 3600 or not 0 <= trim_out <= 3660:
             raise HTTPException(status_code=422, detail="Timeline में invalid scene number या trim range है।")
-        camera = str(item.get("camera") or "")[:40]
+        camera = str(item.get("camera") or "Static")[:40]
+        allowed_cameras = {"Static", "Slow Push-In", "Dolly Zoom", "Pan Left", "Pan Right",
+                           "Tilt Up", "Tilt Down", "Orbit", "Drone Aerial"}
+        if camera not in allowed_cameras:
+            raise HTTPException(status_code=422, detail=f"Scene {number}: चुना गया camera motion मान्य नहीं है।")
+        if trim_out > 0 and trim_out <= trim_in:
+            raise HTTPException(status_code=422, detail=f"Scene {number}: Trim Out, Trim In से आगे होना चाहिए।")
         normalized_edits.append({"number": number, "trim_in": trim_in, "trim_out": trim_out, "camera": camera})
     edits = normalized_edits
     missing_audio = [e["number"] for e in edits if e["number"] not in audio_assets]
@@ -1491,7 +1509,12 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             "timeline_order": [edit["number"] for edit in edits],
             "timeline_edits_applied": True,
             "start_frames_used": [e["number"] for e in edits if e["number"] in start_frames],
+            "end_frames_used": [e["number"] for e in edits if e["number"] in end_frames],
             "end_frames_saved": [e["number"] for e in edits if e["number"] in end_frames],
+            "timeline_scene_edits": [
+                {"scene": e["number"], "trim_in": e["trim_in"], "trim_out": e["trim_out"],
+                 "camera": e["camera"]} for e in edits
+            ],
             "duration_seconds": actual_duration, "expected_audio_seconds": round(total_duration, 3),
             "audio_video_sync": "per-scene MP3 muxed with its scene image; scene duration measured from MP3",
             "motion": "mandatory per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "motion_scene_count": len(scene_clips), "ambient_music_db": -18, "audio_stream_verified": True, "transitions": f"smooth FFmpeg xfade/acrossfade, target 0.8 seconds (actual {crossfade_seconds:.3f}s)", "ambience": "FFmpeg-generated multi-harmonic cinematic ambient music pad mixed at -18 dB; no external music file required", "subtitles": "SRT burned into video",
@@ -1517,6 +1540,10 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         "duration_seconds": actual_duration, "size_bytes": metadata["size_bytes"],
         "codec": metadata["codec"], "motion": metadata["motion"],
         "motion_scene_count": metadata["motion_scene_count"],
+        "timeline_order": metadata["timeline_order"],
+        "timeline_scene_edits": metadata["timeline_scene_edits"],
+        "start_frames_used": metadata["start_frames_used"],
+        "end_frames_used": metadata["end_frames_used"],
         "ambient_music_db": metadata["ambient_music_db"],
         "audio_stream_verified": metadata["audio_stream_verified"],
         "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, अनिवार्य Ken Burns zoom/pan, smooth scene crossfade, SRT subtitles और auto-generated -18 dB multi-harmonic cinematic ambient music शामिल है। FFprobe ने video और audio दोनों streams की पुष्टि की है।",
