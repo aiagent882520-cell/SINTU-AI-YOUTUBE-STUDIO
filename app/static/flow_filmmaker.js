@@ -58,8 +58,6 @@ root.addEventListener("change",async e=>{const t=e.target;if(t.dataset.useIngred
 });
 $("flowPromptGallery").innerHTML=TEMPLATES.map((t,i)=>'<article class="flow-template"><b>'+esc(t[0])+'</b><small>'+t[1].toUpperCase()+' · Prompt template</small><p>'+esc(t[2])+'</p><button type="button" data-template="'+i+'">इस Scene में लोड करें</button></article>').join("");
 document.addEventListener("sintu:phase2-project-loaded",e=>{projectId=e.detail&&e.detail.id||null;scenes=[];hydrate()});
-if($("projectSelect"))$("projectSelect").addEventListener("change",()=>{projectId=$("projectSelect").value||null;scenes=[];hydrate()});
-$("flowNewProjectScene").addEventListener("click",addScene);
 $("flowScenePrompt").addEventListener("input",()=>{if(scene()){scene().prompt=$("flowScenePrompt").value;$("flowPromptPreview").textContent=scenePrompt(scene());save()}});
 hydrate();
 })();
