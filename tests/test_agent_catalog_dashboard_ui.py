@@ -42,3 +42,9 @@ def test_agent_catalog_layout_is_responsive_and_overflow_safe():
     assert "minmax(0,1fr)" in CSS
     assert "@media(max-width:767px)" in CSS
     assert "overflow-wrap:anywhere" in CSS
+
+def test_dashboard_has_unique_dom_ids_and_pipeline_contract_is_21_stages():
+    from app.production_factory_orchestrator import _STAGE_DEFINITIONS
+    ids = [match.split('"')[0] for match in __import__("re").findall(r'id="([^"]+)"', HTML)]
+    assert len(ids) == len(set(ids))
+    assert len(_STAGE_DEFINITIONS) == 21
