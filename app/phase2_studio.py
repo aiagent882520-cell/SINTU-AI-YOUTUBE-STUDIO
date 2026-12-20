@@ -1431,41 +1431,17 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 scene_durations.append(duration)
 
             joined = work / "joined.mp4"
-            crossfade_seconds = min(0.8, max(0.05, min(scene_durations) / 3.0))
+            filters, final_video, final_audio, actual_render_duration = _timeline_transition_graph(scene_durations, [e.get("transition", "crossfade") for e in edits[:-1]])
             if len(scene_clips) == 1:
-                _run_render_command([
-                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-                    "-i", str(scene_clips[0]), "-c", "copy", str(joined),
-                ], timeout=300)
+                _run_render_command([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(scene_clips[0]), "-c", "copy", str(joined)], timeout=300)
             else:
                 inputs = []
                 for clip in scene_clips:
                     inputs.extend(["-i", str(clip)])
-                filters = []
-                previous_video, previous_audio = "[0:v]", "[0:a]"
-                cumulative_offset = scene_durations[0]
-                for clip_index in range(1, len(scene_clips)):
-                    video_label, audio_label = f"[v{clip_index}]", f"[a{clip_index}]"
-                    offset = cumulative_offset - crossfade_seconds * clip_index
-                    filters.append(
-                        f"{previous_video}[{clip_index}:v]xfade=transition=fade:"
-                        f"duration={crossfade_seconds:.3f}:offset={offset:.3f}{video_label}"
-                    )
-                    filters.append(
-                        f"{previous_audio}[{clip_index}:a]acrossfade="
-                        f"d={crossfade_seconds:.3f}:c1=tri:c2=tri{audio_label}"
-                    )
-                    previous_video, previous_audio = video_label, audio_label
-                    cumulative_offset += scene_durations[clip_index]
-                _run_render_command([
-                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-                    *inputs, "-filter_complex", ";".join(filters),
-                    "-map", previous_video, "-map", previous_audio,
-                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
-                    "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
-                    str(joined),
-                ], timeout=600)
+                _run_render_command([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", *inputs,
+                    "-filter_complex", ";".join(filters), "-map", final_video, "-map", final_audio,
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(joined)], timeout=600)
             # Rebuild subtitle timing in the exact edited timeline order. Trimmed/extended
             # scenes use their visible narration span; source audio remains the authoritative voice track.
             edited_scenes = []
