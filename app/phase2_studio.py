@@ -1243,8 +1243,8 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         {"number": i, "trim_in": 0, "trim_out": 0, "camera": ""}
         for i in range(1, len(scenes) + 1)
     ]
-    if not edits or len(edits) > len(scenes):
-        raise HTTPException(status_code=422, detail="Timeline manifest में कम से कम 1 और project scenes से अधिक entries नहीं हो सकतीं।")
+    if not edits or len(edits) > MAX_SCENES:
+        raise HTTPException(status_code=422, detail=f"Timeline manifest में 1 से {MAX_SCENES} clips हो सकते हैं।")
     seen = set()
     normalized_edits = []
     for item in edits:
