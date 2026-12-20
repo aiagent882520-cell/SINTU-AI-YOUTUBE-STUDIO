@@ -1,17 +1,13 @@
-
 (() => {
+ "use strict";
  const $ = id => document.getElementById(id);
  const setState = (node, state, label) => {
    if (!node) return;
    node.className = "premium-state " + state;
    node.textContent = label;
  };
- const statusOf = (configured, locked=false, running=false) => {
-   if (locked) return ["locked","Locked"];
-   if (configured) return ["ready","Ready"];
-   if (running) return ["unknown","Running · not ready"];
-   return ["missing","Missing Key"];
- };
+ const statusOf = (configured, locked=false) => locked ? ["locked","Locked"] : configured ? ["ready","Ready"] : ["missing","Missing Key"];
+ let latestSummary = "Live status is loading…";
  async function getJSON(path) {
    const response = await fetch(path,{headers:{"Accept":"application/json"},cache:"no-store"});
    if (!response.ok) throw new Error(path+" HTTP "+response.status);
@@ -29,11 +25,22 @@
    const value=el.querySelector("b");if(value)value.textContent=state;
    const hint=el.querySelector("small");if(hint)hint.textContent=detail||"";
  }
+ function setRing(percent) {
+   const ring=$("premiumAutomationRing");
+   if(ring){const circle=ring.querySelector(".ring-value");if(circle)circle.style.strokeDashoffset=String(314.16-(314.16*percent/100));}
+   const number=$("premiumAutomationPercent");if(number)number.textContent=percent+"%";
+ }
+ function updateNotification(text) {
+   latestSummary=text;
+   const node=$("premiumNotificationText");if(node)node.textContent=text;
+ }
  async function refreshDashboardStatus(){
    const health=$("health");
+   let online=false;
    try{
-     await getJSON("/api/health");
-     if(health){health.textContent="● Online";health.dataset.live="true";}
+     const data=await getJSON("/api/health");
+     online=data.status==="ok";
+     if(health){health.textContent=online?"● Online":"● Degraded";health.dataset.live=online?"true":"false";}
    }catch(error){
      if(health){health.textContent="● Offline";health.dataset.live="false";}
    }
@@ -44,35 +51,41 @@
      const paid=Boolean(providers.paid_upgrades_allowed);
      const gemini=providers.gemini||{},groq=providers.groq||{},local=providers.local||{},claude=providers.claude||{},openai=providers.openai||{};
      providerCard("Gemini",statusOf(Boolean(gemini.configured)),gemini.model||"Model not reported by backend");
-     providerCard("Groq",statusOf(Boolean(groq.configured)),groq.model||"Server configuration");
-     providerCard("Ollama",statusOf(Boolean(local.configured),false,Boolean(local.service_running)),local.backend||"Local model runtime");
-     providerCard("Claude",statusOf(Boolean(claude.configured),!paid),paid?"Optional provider":"Paid upgrades disabled");
-     providerCard("ChatGPT",statusOf(Boolean(openai.configured),!paid),paid?"OpenAI API configuration":"Manual app bridge; API locked");
-     const image=capabilities.image_generation||{};
+     providerCard("Groq",statusOf(Boolean(groq.configured)),groq.model||"Configured model not reported");
+     providerCard("Ollama",statusOf(Boolean(local.configured)),local.backend||"Local model runtime");
+     providerCard("Claude",statusOf(Boolean(claude.configured),!paid),paid?"Optional provider configuration":"Paid upgrades disabled by owner policy");
+     providerCard("ChatGPT",statusOf(Boolean(openai.configured),!paid),paid?"OpenAI API configuration":"Manual app bridge · API locked");
      const cf=providers.cloudflare||providers.cloudflare_workers_ai||{};
+     const image=capabilities.image_generation||{};
      const cfConfigured=Boolean(cf.configured||image.cloudflare_configured||image.provider==="cloudflare_workers_ai_flux_schnell"||image.provider==="cloudflare");
-     providerCard("Cloudflare",statusOf(cfConfigured,!Object.keys(cf).length),cfConfigured?"Workers AI configured":"Provider status is not exposed by the live backend");
+     providerCard("Cloudflare",statusOf(cfConfigured),cf.model||"Workers AI configuration from backend");
+     const flowAvailable=Boolean($("openGoogleFlow"));
+     providerCard("Flow",statusOf(flowAvailable),flowAvailable?"Prompt handoff control available":"Flow handoff unavailable");
      const workflowIds=(workflows.workflows||[]).map(x=>x.id);
      const researchReady=workflowIds.includes("research") && Array.isArray(agents.agents);
-     const scriptReady=workflowIds.includes("script") && Boolean(gemini.configured||groq.configured||local.configured);
+     const textReady=Boolean(gemini.configured||groq.configured||local.configured);
+     const scriptReady=workflowIds.includes("script") && textReady;
      const videoReady=Boolean(capabilities.storyboard_renderer&&capabilities.storyboard_renderer.available);
-     const uploadLocked=Array.isArray(capabilities.requires_external_integration)&&capabilities.requires_external_integration.includes("youtube_oauth");
+     const external=Array.isArray(capabilities.requires_external_integration)?capabilities.requires_external_integration:[];
+     const uploadCapability=capabilities.youtube_upload||capabilities.upload_assistant||{};
+     const uploadReady=Boolean(uploadCapability.available||uploadCapability.configured||capabilities.external_publishing_enabled);
+     const uploadLocked=external.includes("youtube_oauth")||!uploadReady;
      const items=[
-       ["Research Bot",researchReady?"Ready":"Unavailable",researchReady?"Research workflow endpoint available":"Research workflow not reported"],
-       ["Script Generator",scriptReady?"Ready":"Blocked",scriptReady?"At least one configured text provider":"No configured free text provider"],
-       ["Video Builder",videoReady?"Ready":"Blocked",videoReady?"FFmpeg renderer detected":"FFmpeg renderer unavailable"],
-       ["Upload Assistant",uploadLocked?"Locked":"Check required",uploadLocked?"YouTube OAuth integration not configured":"Connection status needs verification"]
+       ["Research Bot",researchReady?"Ready":"Unavailable",researchReady?"Research workflow and agent catalog verified":"Research workflow not reported by backend"],
+       ["Script Generator",scriptReady?"Ready":"Blocked",scriptReady?"Script workflow and configured text provider verified":"No configured free text provider or script workflow"],
+       ["Video Builder",videoReady?"Ready":"Blocked",videoReady?"Storyboard / FFmpeg renderer reported available":"Renderer capability unavailable"],
+       ["Upload Assistant",uploadReady?"Ready":(uploadLocked?"Locked":"Blocked"),uploadReady?"Upload capability reported by backend":"YouTube OAuth / owner publishing capability is not configured"]
      ];
      items.forEach(([name,state,detail])=>check(name,state,detail));
      const ready=items.filter(x=>x[1]==="Ready").length;
-     const pct=Math.round(ready/items.length*100);
-     const ring=$("premiumAutomationRing");if(ring){ring.style.setProperty("--progress",String(pct));}
-     const number=$("premiumAutomationPercent");if(number)number.textContent=pct+"%";
+     setRing(Math.round(ready/items.length*100));
+     const missing=[["Gemini",gemini.configured],["Groq",groq.configured],["Cloudflare FLUX",cfConfigured]].filter(x=>!x[1]).map(x=>x[0]);
+     updateNotification((online?"API online. ":"API unavailable. ")+ready+"/4 automation capabilities verified. "+(missing.length?"Missing configuration: "+missing.join(", ")+".":"Provider configuration checks passed."));
    }catch(error){
-     ["Gemini","Groq","Ollama","Claude","ChatGPT","Cloudflare"].forEach(name=>providerCard(name,["unknown","Unavailable"],"Status API unavailable"));
+     ["Gemini","Groq","Ollama","Claude","ChatGPT","Cloudflare","Flow"].forEach(name=>providerCard(name,["unknown","Unavailable"],"Status API unavailable"));
      ["Research Bot","Script Generator","Video Builder","Upload Assistant"].forEach(name=>check(name,"Unknown","Backend status could not be verified"));
-     const ring=$("premiumAutomationRing");if(ring)ring.style.setProperty("--progress","0");
-     const number=$("premiumAutomationPercent");if(number)number.textContent="—";
+     setRing(0);
+     updateNotification((online?"API online, ":"API offline, ")+"provider and automation status could not be verified.");
    }
  }
  document.querySelectorAll("[data-topic]").forEach(link=>{
@@ -83,15 +96,23 @@
    });
  });
  const search=$("premiumSearch");
- if(search)search.addEventListener("keydown",event=>{
-   if(event.key!=="Enter")return;
-   const query=search.value.trim();if(!query)return;
-   location.href="/phase1?topic="+encodeURIComponent(query);
- });
+ if(search){
+   search.addEventListener("input",()=>{
+     const query=search.value.trim().toLocaleLowerCase();
+     document.querySelectorAll(".premium-topic,.premium-tool,.studio-sidebar nav a").forEach(node=>{
+       node.hidden=Boolean(query)&&!node.textContent.toLocaleLowerCase().includes(query);
+     });
+   });
+   search.addEventListener("keydown",event=>{
+     if(event.key!=="Enter")return;
+     const query=search.value.trim();if(!query)return;
+     location.href="/phase1?topic="+encodeURIComponent(query);
+   });
+ }
  const nav=document.querySelector(".premium-bottom-nav");
  function setMobileTab(tab){
-   document.body.classList.toggle("mobile-tools-mode",tab==="tools"||tab==="projects");
-   document.body.classList.remove("mobile-projects-mode");
+   document.body.classList.toggle("mobile-tools-mode",tab==="tools");
+   document.body.classList.toggle("mobile-projects-mode",tab==="projects");
    if(nav)nav.querySelectorAll("a").forEach(a=>a.classList.toggle("active",a.dataset.mobileTab===tab));
  }
  if(nav){
@@ -102,7 +123,7 @@
      event.preventDefault();
      setMobileTab(tab);
      if(tab==="projects"){
-       const target=document.getElementById("offlineMediaPanel");
+       const target=$("offlineMediaPanel");
        if(target)window.setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"start"}),80);
      }else window.scrollTo({top:0,behavior:"smooth"});
    });
@@ -116,8 +137,34 @@
      if(target)window.setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"start"}),80);
    });
  });
- document.querySelectorAll(".premium-action[href^='/phase']").forEach(link=>{
-   link.addEventListener("click",()=>setMobileTab("home"));
+ document.querySelectorAll(".premium-tool[data-tool-target]").forEach(card=>{
+   const open=()=>{
+     const target=card.getAttribute("data-tool-target");
+     if(window.matchMedia("(max-width: 767px)").matches)setMobileTab("tools");
+     const node=document.querySelector(target);
+     if(node)node.scrollIntoView({behavior:"smooth",block:"start"});
+   };
+   card.addEventListener("click",open);
+   card.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();open();}});
+ });
+ document.querySelectorAll("[data-open-tools]").forEach(link=>link.addEventListener("click",event=>{
+   if(window.matchMedia("(max-width: 767px)").matches){event.preventDefault();setMobileTab("tools");window.scrollTo({top:0,behavior:"smooth"});}
+ }));
+ const bell=$("premiumNotify"),notice=$("premiumNotifications");
+ if(bell&&notice){
+   bell.addEventListener("click",()=>{
+     notice.hidden=!notice.hidden;
+     bell.setAttribute("aria-expanded",String(!notice.hidden));
+     if(!notice.hidden)notice.focus?.();
+   });
+   document.addEventListener("click",event=>{
+     if(!notice.hidden&&!notice.contains(event.target)&&!bell.contains(event.target)){notice.hidden=true;bell.setAttribute("aria-expanded","false");}
+   });
+ }
+ const toggle=$("sidebarToggle");
+ if(toggle)toggle.addEventListener("click",()=>{
+   const collapsed=document.body.classList.toggle("sidebar-collapsed");
+   toggle.setAttribute("aria-expanded",String(!collapsed));
  });
  refreshDashboardStatus();
  window.setInterval(refreshDashboardStatus,60000);
