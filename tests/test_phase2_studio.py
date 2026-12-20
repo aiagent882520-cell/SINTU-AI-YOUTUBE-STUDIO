@@ -1375,7 +1375,8 @@ def test_external_mp4_ingest_persists_clip_in_clips_folder(monkeypatch, tmp_path
     c = client(monkeypatch, tmp_path)
     project_id = create_project(c)
     import base64
-    raw = b"\\x00\\x00\\x00\\x18ftypisom" + b"\\x00" * 24
+    from pathlib import Path
+    raw = bytes.fromhex("000000186674797069736f6d") + b"\\x00" * 24
     data = "data:video/mp4;base64," + base64.b64encode(raw).decode("ascii")
     response = c.post(f"/api/phase2/projects/{project_id}/flow-video",
                       json={"filename": "external.mp4", "video_data": data})
