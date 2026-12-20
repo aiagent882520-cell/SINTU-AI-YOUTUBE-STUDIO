@@ -1891,7 +1891,7 @@ $("executeRenderQueueButton")?.addEventListener("click",async()=>{
 
 
 $("loadYoutubeAnalytics")?.addEventListener("click",async()=>{
- const notice=$("youtubeAnalyticsNotice"),output=$("youtubeAnalyticsOutput"),days=Number($("youtubeAnalyticsDays").value||28);
+ const notice=$("youtubeAnalyticsLegacyNotice"),output=$("youtubeAnalyticsOutput"),days=Number($("youtubeAnalyticsDays").value||28);
  notice.textContent="Connected YouTube Analytics report load ho rahi hai…";output.hidden=true;
  try{
   const end=new Date();end.setUTCDate(end.getUTCDate()-1);const start=new Date(end);start.setUTCDate(start.getUTCDate()-(days-1));
