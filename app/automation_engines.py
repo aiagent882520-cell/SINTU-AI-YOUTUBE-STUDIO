@@ -76,6 +76,7 @@ def build_agent2_launch_pack(run: dict) -> dict:
         ],
         "qa_report": qa,
         "final_mp4": {"video_id": video_id, "url": video_url, "available": bool(video_url)},
+        "video_url": video_url,
         "youtube_publish_approval_required": True,
         "paid_upgrades_allowed": False,
     }
@@ -165,6 +166,8 @@ def automation_engine_status(engine_id: str, run_id: str, request: Request):
         "blocked": blocked, "progress_percent": round(completed * 100 / max(total, 1)),
         "items": items, "progress_basis": basis,
         "pipeline_stage_execution_implemented": run.get("pipeline_stage_execution_implemented", False),
+        "video_id": ((run.get("result") or {}).get("render") or {}).get("video_id"),
+        "video_url": ((run.get("result") or {}).get("render") or {}).get("url"),
         "runtime_providers": resolve_runtime_providers(),
         "paid_auto_activation": False, "publishing_enabled": False,
     }

@@ -16,6 +16,13 @@ function addLaunchPack(label,runId){
  }catch(error){label.textContent="Launch Pack error: "+error.message;}finally{button.disabled=false;}});
  label.parentNode.appendChild(button);
 }
+function addVideoPreview(label,videoUrl,videoId){
+ if(!videoUrl)return;
+ const parent=label.parentNode;let box=parent.querySelector("[data-agent-video-preview]");
+ if(!box){box=document.createElement("div");box.dataset.agentVideoPreview="1";parent.appendChild(box);}
+ box.innerHTML='<video controls playsinline preload="metadata" style="width:100%;max-height:420px;background:#000" src="'+String(videoUrl).replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'"></video><a download href="'+String(videoUrl).replace(/&/g,"&amp;").replace(/"/g,"&quot;')+'">Download MP4</a>';
+ if(videoId)box.dataset.videoId=videoId;
+}
 function bind(prefix){
  const topic=$(prefix+"AutomationTopic"),controls=[
   {id:prefix+"Run21",engine:"21",total:21,progress:prefix+"Progress21",status:prefix+"Status21",noun:"Stage"},
@@ -23,7 +30,7 @@ function bind(prefix){
  controls.forEach(c=>{const b=$(c.id),bar=$(c.progress),label=$(c.status);if(!b||!bar||!label)return;
  b.addEventListener("click",async()=>{const value=(topic?.value||window.sintuPhase2Project?.topic||"").trim();if(!value){label.textContent="पहले project topic लिखें।";return;}b.disabled=true;label.textContent="Queue में भेज रहे हैं…";
  try{const started=await req("/api/automation/engines/"+c.engine+"/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic:value,format_id:"youtube-long"})});label.textContent="Queued · "+started.run_id;
- const poll=async()=>{try{const d=await req("/api/automation/engines/"+c.engine+"/runs/"+started.run_id);bar.value=Math.min(c.total,Number(d.completed||0));label.textContent=c.noun+" "+bar.value+"/"+c.total+" · "+d.status+(d.blocked?" · blocked "+d.blocked:"");if(["completed","failed","blocked","cancelled","paused"].includes(d.status)){b.disabled=false;if(c.engine==="61")addLaunchPack(label,started.run_id);return;}setTimeout(poll,2500);}catch(err){label.textContent="Status error: "+err.message;b.disabled=false;}};poll();
+ const poll=async()=>{try{const d=await req("/api/automation/engines/"+c.engine+"/runs/"+started.run_id);bar.value=Math.min(c.total,Number(d.completed||0));label.textContent=c.noun+" "+bar.value+"/"+c.total+" · "+d.status+(d.blocked?" · blocked "+d.blocked:"");if(d.video_url||d.video_id)addVideoPreview(label,d.video_url||(d.video_id?"/api/videos/"+d.video_id:""),d.video_id);if(["completed","failed","blocked","cancelled","paused","awaiting_approval"].includes(d.status)){b.disabled=false;if(c.engine==="61")addLaunchPack(label,started.run_id);return;}setTimeout(poll,2500);}catch(err){label.textContent="Status error: "+err.message;b.disabled=false;}};poll();
  }catch(err){label.textContent="Start failed: "+err.message;b.disabled=false;}});
  });
 }

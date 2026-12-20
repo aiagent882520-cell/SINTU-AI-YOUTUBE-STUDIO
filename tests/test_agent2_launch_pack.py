@@ -19,3 +19,14 @@ def test_agent2_launch_pack_uses_persisted_outputs_and_does_not_invent_mp4():
     assert pack["qa_report"]["passed_checker_steps"] == 1
     assert pack["final_mp4"] == {"video_id": None, "url": None, "available": False}
     assert pack["youtube_publish_approval_required"] is True
+
+
+def test_agent2_launch_pack_exposes_verified_video_url():
+    run = {
+        "id": "run-video", "topic": "इतिहास", "status": "completed",
+        "result": {"render": {"video_id": "a" * 32, "url": "/api/videos/" + "a" * 32}},
+        "steps": [],
+    }
+    pack = build_agent2_launch_pack(run)
+    assert pack["video_url"] == "/api/videos/" + "a" * 32
+    assert pack["final_mp4"]["available"] is True

@@ -958,26 +958,39 @@ def list_project_image_assets(project_id: str, request: Request):
     ensure_schema()
     with _connect() as conn:
         rows = conn.execute(
-            "SELECT id,scene_number,path,metadata_json,created_at FROM phase2_assets "
-            "WHERE owner_username=? AND project_id=? AND asset_type='image' ORDER BY scene_number,created_at",
+            "SELECT id,scene_number,asset_type,path,metadata_json,created_at FROM phase2_assets "
+            "WHERE owner_username=? AND project_id=? AND asset_type IN ('image','audio','subtitle') "
+            "ORDER BY scene_number,created_at",
             (_owner(request), project_id),
         ).fetchall()
-    assets = []
+    images, audio, subtitles = [], [], []
     for row in rows:
-        _safe_store(Path(row["path"]), image_generator.IMAGE_DIR)
+        path = Path(row["path"])
+        kind = row["asset_type"]
+        base = image_generator.IMAGE_DIR if kind == "image" else AUDIO_DIR
+        _safe_store(path, base)
         try:
             metadata = json.loads(row["metadata_json"] or "{}")
         except (TypeError, ValueError):
             metadata = {}
-        assets.append({
+        item = {
             "scene": row["scene_number"], "asset_id": row["id"],
             "url": f"/api/phase2/assets/{row['id']}",
             "download_url": f"/api/phase2/assets/{row['id']}?download=1",
-            "provider": metadata.get("provider", "Saved scene image"),
-            "width": metadata.get("width"), "height": metadata.get("height"),
+            "provider": metadata.get("provider", "Saved " + kind),
             "created_at": row["created_at"],
-        })
-    return {"project_id": project_id, "images": assets}
+        }
+        if kind == "image":
+            item.update(width=metadata.get("width"), height=metadata.get("height"))
+            images.append(item)
+        elif kind == "audio":
+            item.update(duration_seconds=metadata.get("duration_seconds"),
+                        voice_alias=metadata.get("voice_alias"), voice_id=metadata.get("voice_id"))
+            audio.append(item)
+        else:
+            item.update(format=metadata.get("format", "SRT"), timing=metadata.get("timing", ""))
+            subtitles.append(item)
+    return {"project_id": project_id, "images": images, "audio": audio, "subtitles": subtitles}
 
 
 @router.get("/image-providers")
