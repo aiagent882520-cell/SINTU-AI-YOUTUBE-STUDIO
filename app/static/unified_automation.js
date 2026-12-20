@@ -15,4 +15,5 @@ function bind(prefix){
  });
 }
 bind("dashboard");bind("flow");
+document.addEventListener("sintu:phase2-project-loaded",event=>{const topic=$("flowAutomationTopic");if(topic&&event.detail?.topic)topic.value=event.detail.topic;});
 })();
