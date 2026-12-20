@@ -239,23 +239,29 @@ function renderLocalAiRuntime(providers) {
   if (!target) return;
   const local = providers?.local || {};
   const compatible = local.openai_compatible || {};
+  const runtime = providers?.runtime_providers || {};
   const state = local.model_available ? "READY" : local.service_running ? "SERVER RUNNING · MODEL MISSING" : "SERVER NOT RUNNING";
   const compatibleState = compatible.model_available ? "READY" : compatible.service_running ? "SERVER RUNNING · MODEL MISSING" : "NOT RUNNING";
   const rows = [
     ["Selected local engine", local.backend || "none", "Preference: " + (local.backend_preference || "auto")],
     ["Ollama", local.service_running && local.backend === "ollama" ? "ACTIVE" : (local.service_running ? "SERVICE DETECTED" : "NOT DETECTED"), (local.base_url || "http://127.0.0.1:11434") + " · model: " + (local.model || "qwen2.5:3b")],
-    ["Local model readiness", state, local.model_available ? "Local model is available for inference." : "A running server alone is not enough; its model must also be loaded."],
+    ["Local model readiness", state, local.model_available ? "Local model is available for inference." : "Optional fallback only; Groq can run without a local model."],
     ["llama.cpp / OpenAI-compatible", compatibleState, (compatible.base_url || "http://127.0.0.1:8080/v1") + " · model: " + (compatible.model || "auto")],
+    ["Active text provider", runtime.text?.provider || "unknown", runtime.text?.ready ? "Zero-cost provider resolver" : "No configured free text provider"],
+    ["Image provider", runtime.image?.provider || "unknown", runtime.image?.cloudflare_configured ? "Cloudflare credentials configured; quota not verified" : "Wikimedia / Procedural fallback available"],
+    ["Hindi TTS", runtime.voice?.provider || "unavailable", "edge-tts → Piper → eSpeak NG"],
+    ["MP4 renderer", runtime.renderer?.ready ? "FFmpeg READY · H.264/AAC" : "FFmpeg NOT DETECTED", "Local renderer capability check"],
     ["Paid fallback", providers?.paid_upgrades_allowed ? "OWNER POLICY ENABLED" : "LOCKED", "No automatic paid-provider fallback."]
   ];
   target.innerHTML = rows.map(([label, value, detail]) =>
     '<div><b>' + escapeHtml(label) + '</b><span><strong>' + escapeHtml(value) + '</strong><br>' + escapeHtml(detail) + '</span></div>'
   ).join("");
 }
-function renderProductionReadiness(capabilities) {
+function renderProductionReadiness(capabilities, health) {
   const target = $("productionReadinessStatus");
   if (!target) return;
   const local = capabilities?.providers || {};
+  const runtime = health?.providers || {};
   const image = capabilities?.image_generation || {};
   const video = capabilities?.ai_video_generation || {};
   const voice = capabilities?.voiceover || {};
@@ -264,12 +270,12 @@ function renderProductionReadiness(capabilities) {
   const blender = capabilities?.blender_3d || {};
   const status = (ready, fallback) => ready ? "READY · LOCAL" : fallback;
   const rows = [
-    ["Master text AI", local.local ? "READY · LOCAL MODEL" : "BLOCKED · LOCAL MODEL NOT READY", "Paid upgrades " + (capabilities?.paid_upgrades_allowed ? "owner-enabled" : "locked") + "; automatic paid fallback is disabled."],
-    ["Image generation", status(image.comfyui_available, image.local_available ? "PROCEDURAL FALLBACK · NOT AI" : "BLOCKED"), image.provider || "No image provider detected."],
+    ["Master text AI", runtime.text?.ready ? "READY · " + String(runtime.text.provider || "FREE PROVIDER").toUpperCase() : (local.local ? "READY · LOCAL MODEL" : "BLOCKED · NO FREE TEXT PROVIDER"), "Groq / local fallback readiness; paid upgrades remain " + (capabilities?.paid_upgrades_allowed ? "owner-enabled" : "locked") + "."],
+    ["Image generation", runtime.image?.cloudflare_configured ? "CONFIGURED · CLOUDFLARE FLUX" : status(image.comfyui_available, runtime.image?.fallback_available ? "READY · WIKIMEDIA / PROCEDURAL FALLBACK" : "BLOCKED"), runtime.image?.cloudflare_configured ? "Cloudflare credentials present; free-plan quota is not verified." : (image.provider || "Fallback provider available.")],
     ["AI video generation", status(video.local_available, "BLOCKED · LOCAL VIDEO WORKFLOW MISSING"), video.provider || "ComfyUI/video workflow needs a compatible host and model."],
-    ["Hindi voiceover", voice.local_available ? ((voice.local_engine || "").toLowerCase().includes("espeak") ? "READY · BASIC SYNTHETIC" : "READY · " + (voice.local_engine || "LOCAL TTS")) : "BLOCKED · PIPER / HINDI TTS MODEL MISSING", voice.local_engine || "No local Hindi TTS engine detected."],
+    ["Hindi voiceover", runtime.voice?.provider && runtime.voice.provider !== "unavailable" ? "READY · " + runtime.voice.provider : (voice.local_available ? "READY · " + (voice.local_engine || "LOCAL TTS") : "BLOCKED · TTS MISSING"), runtime.voice?.provider || voice.local_engine || "No supported TTS engine detected."],
     ["Music generation", music.local_available ? "READY · LOCAL" : "BLOCKED · LOCAL MUSIC ENGINE MISSING", music.provider || "Music generation unavailable."],
-    ["MP4 renderer", renderer.available ? "READY · FFMPEG" : "BLOCKED · FFMPEG MISSING", renderer.output || "FFmpeg renderer not available."],
+    ["MP4 renderer", runtime.renderer?.ready || renderer.available ? "READY · FFMPEG" : "BLOCKED · FFMPEG MISSING", renderer.output || "FFmpeg H.264/AAC renderer status."],
     ["3D / Blender", blender.available ? "READY · BLENDER" : "OPTIONAL · BLENDER MISSING", blender.engine || "3D rendering requires Blender."]
   ];
   target.innerHTML = rows.map(([label, value, detail]) =>
@@ -280,7 +286,8 @@ async function refreshProductionReadiness() {
   const button = $("productionReadinessRefresh");
   if (button) button.disabled = true;
   try {
-    renderProductionReadiness(await request("/api/capabilities"));
+    const results = await Promise.all([request("/api/capabilities"), request("/api/health")]);
+    renderProductionReadiness(results[0], results[1]);
   } catch (error) {
     const target = $("productionReadinessStatus");
     if (target) target.textContent = "Production readiness check unavailable: " + error.message;

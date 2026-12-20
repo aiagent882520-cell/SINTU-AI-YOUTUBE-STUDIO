@@ -46,7 +46,7 @@ from . import studio_engine, durable_render_queue, render_process
 from .policy import paid_upgrades_allowed, production_actions_allowed, external_publishing_allowed
 from .blender_renderer import BLENDER_DIR, blender_status, render_scene, BlenderUnavailable, BlenderRenderFailed
 from .agent_orchestrator import workflow_team, orchestration_summary
-from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, provider_status, WORKFLOW_GUIDES
+from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
 from .provider_registry import list_providers, provider_summary
 from .production_factory_orchestrator import build_pipeline_plan
 from . import principal_ai_council, principal_knowledge_graph
@@ -975,6 +975,7 @@ def admin_provider_settings():
             key: {"configured": value["configured"], "model": value["model"]}
             for key, value in status.items() if key in {"local", "openai", "gemini", "groq", "deepseek", "claude"}
         },
+        "runtime_providers": status.get("runtime", resolve_runtime_providers()),
         "secret_policy": "API keys are read only from server environment variables and are never accepted or returned by this dashboard."
     }
 
@@ -1456,7 +1457,7 @@ def service_worker():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "SINTU AI YOUTUBE STUDIO", "version": app.version}
+    return {"status": "ok", "app": "SINTU AI YOUTUBE STUDIO", "version": app.version, "providers": resolve_runtime_providers()}
 
 @app.get("/api/workflows")
 def workflows():
@@ -1800,7 +1801,7 @@ def get_blender_render(render_id: str):
 @app.get("/api/studio/summary")
 def studio_summary():
     return {"scope": scope_summary(), "orchestration": orchestration_summary(),
-            "execution": "Persistent worker/checker queue is available; actual model calls require local Ollama.",
+            "execution": "Persistent worker/checker queue uses the active zero-cost text provider; media stages remain separately gated.",
             "free_policy": "No paid API, subscription or GPU can be enabled before revenue and explicit user approval."}
 
 @app.post("/api/admin/agent-catalog/validate", status_code=202)
@@ -1820,7 +1821,7 @@ def validate_all_agent_roles(payload: dict, background_tasks: BackgroundTasks, r
         "started": True,
         "registered_agent_roles": 61,
         "expected_worker_checker_pairs": 61,
-        "note": "All 61 roles run sequentially with independent checker calls and five final reviewers. Local Ollama must be reachable; a failed gate pauses the run. This validation does not publish or spend money.",
+        "note": "All 61 roles run sequentially with independent checker calls and five final reviewers using the active zero-cost provider. A failed gate pauses the run. This validation does not publish or spend money.",
     }
 
 
@@ -1847,6 +1848,7 @@ def agent_system_status(request: Request):
         "checker_pairs": registry["checker_pairs"],
         "local_model_configured": bool(local_provider.get("configured")),
         "local_model_status": local_provider,
+        "runtime_providers": providers.get("runtime", resolve_runtime_providers()),
         "recent_runs_limit": 20,
         "recent_run_counts": counts,
         "recent_runs": [{

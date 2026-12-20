@@ -1341,7 +1341,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                         "Revision instructions: " + json.dumps(verdict["revision_instructions"], ensure_ascii=False) + "\n"
                         "Previous deliverable:\n" + previous_output
                     )
-                worker = run_generate(current_worker_prompt, "content", "local")
+                worker = run_generate(current_worker_prompt, "content", "auto")
                 previous_output = worker["output"]
                 sequence += 1
                 save_step(run_id, sequence, role, "builder", "completed",
@@ -1356,7 +1356,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     + f"Revision attempt: {attempt + 1} of {MAX_REVISION_ATTEMPTS + 1}\n"
                     + f"Submitted work:\n{worker['output']}"
                 )
-                checked = run_generate(checker_prompt, "content", "local")
+                checked = run_generate(checker_prompt, "content", "auto")
                 verdict = _checker_payload(checked["output"])
                 sequence += 1
                 save_step(run_id, sequence, checker, "checker", verdict["decision"].lower(),
@@ -1412,7 +1412,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                 + research_context_instruction
                 + f"Package summary: {json.dumps({k:v[:3500] for k,v in {**deliverables, **management_reports}.items()}, ensure_ascii=False)}"
             )
-            review = run_generate(review_prompt, "content", "local")
+            review = run_generate(review_prompt, "content", "auto")
             verdict = _review_payload(review["output"])
             review_results[reviewer] = {
                 "decision": verdict["decision"],
@@ -1461,7 +1461,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                         "Instructions: " + json.dumps(owner_verdict["revision_instructions"], ensure_ascii=False) + "\n"
                         "Previous owner report: " + owner_output
                     )
-                owner_worker = run_generate(current_prompt, "content", "local")
+                owner_worker = run_generate(current_prompt, "content", "auto")
                 owner_output = owner_worker["output"]
                 sequence += 1
                 save_step(run_id, sequence, "Owner Agent", "builder", "completed",
@@ -1477,7 +1477,7 @@ def execute_run(run_id: str, owner_username: str | None = None) -> None:
                     "Owner report: " + owner_output + "\n"
                     "Reviewer evidence: " + json.dumps(review_results, ensure_ascii=False)
                 )
-                owner_checked = run_generate(owner_checker_prompt, "content", "local")
+                owner_checked = run_generate(owner_checker_prompt, "content", "auto")
                 owner_verdict = _checker_payload(owner_checked["output"])
                 sequence += 1
                 save_step(run_id, sequence, "Owner Agent Checker", "checker",

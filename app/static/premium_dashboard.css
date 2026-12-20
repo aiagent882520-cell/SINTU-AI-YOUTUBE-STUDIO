@@ -198,3 +198,9 @@ body.sidebar-collapsed main{padding-left:24px}
 .unified-automation-engines{display:grid;gap:12px}
 .unified-automation-engines progress{display:block;width:100%;max-width:100%;accent-color:#22c55e}
 .unified-automation-engines button{max-width:100%}
+
+.legacy-catalog{margin:14px 0;border:1px solid rgba(212,175,55,.28);border-radius:14px;background:rgba(8,16,32,.72);overflow:hidden}
+.legacy-catalog>summary{cursor:pointer;list-style:none;padding:14px 16px;color:#e8c66a;font-weight:800}
+.legacy-catalog>summary::-webkit-details-marker{display:none}
+.legacy-catalog[open]>summary{border-bottom:1px solid rgba(212,175,55,.2)}
+.legacy-catalog>#agentCatalogPanel{margin:0;border:0;box-shadow:none}

@@ -984,9 +984,12 @@ def list_project_image_assets(project_id: str, request: Request):
 def image_provider_status():
     """Report only providers verified as zero-cost; never make a billable probe call."""
     local = comfyui_client.image_workflow_status()
-    cloudflare_ready = bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() and os.getenv("CLOUDFLARE_API_TOKEN", "").strip())
+    from .ai_brain import resolve_runtime_providers
+    runtime = resolve_runtime_providers()
+    cloudflare_ready = bool(runtime["image"]["cloudflare_configured"])
     return {
         "zero_cost_mode": os.getenv("SINTU_ZERO_COST_MODE", "true").strip().lower() == "true",
+        "runtime_providers": runtime,
         "frame_generation": {
             "cloudflare_flux": {"status": "configured_unverified_quota" if cloudflare_ready else "needs_setup",
                                 "label": "Cloudflare FLUX Schnell",

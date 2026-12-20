@@ -16,6 +16,7 @@ from .agents import AGENTS
 from .documentary_research import DOCUMENTARY_FORMAT_IDS, validate_documentary_evidence_for_production
 from .production_runtime import create_run, execute_run, get_run
 from .research_evidence_store import save_research_evidence
+from .ai_brain import resolve_runtime_providers
 
 
 def _evidence_db_path() -> Path:
@@ -49,6 +50,7 @@ def list_automation_engines():
              "progress_source": "persisted specialist/checker steps",
              "available": len(AGENTS) == 61},
         ],
+        "runtime_providers": resolve_runtime_providers(),
         "paid_auto_activation": False,
         "publishing_enabled": False,
     }
@@ -125,5 +127,6 @@ def automation_engine_status(engine_id: str, run_id: str, request: Request):
         "blocked": blocked, "progress_percent": round(completed * 100 / max(total, 1)),
         "items": items, "progress_basis": progress_basis,
         "pipeline_stage_execution_implemented": run.get("pipeline_stage_execution_implemented", False),
+        "runtime_providers": resolve_runtime_providers(),
         "paid_auto_activation": False, "publishing_enabled": False,
     }

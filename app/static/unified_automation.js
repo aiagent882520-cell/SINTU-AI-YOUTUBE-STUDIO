@@ -10,7 +10,7 @@ function bind(prefix){
  controls.forEach(c=>{const b=$(c.id),bar=$(c.progress),label=$(c.status);if(!b||!bar||!label)return;
  b.addEventListener("click",async()=>{const value=(topic?.value||window.sintuPhase2Project?.topic||"").trim();if(!value){label.textContent="पहले project topic लिखें।";return;}b.disabled=true;label.textContent="Queue में भेज रहे हैं…";
  try{const started=await req("/api/automation/engines/"+c.engine+"/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic:value,format_id:"youtube-long"})});label.textContent="Queued · "+started.run_id;
- const poll=async()=>{try{const d=await req("/api/automation/engines/"+c.engine+"/runs/"+started.run_id);bar.value=Math.min(c.total,Number(d.completed||0));label.textContent=c.noun+" "+bar.value+"/"+c.total+" · "+d.status+(d.blocked?" · blocked "+d.blocked:"");if(["completed","failed","blocked","cancelled"].includes(d.status)){b.disabled=false;return;}setTimeout(poll,2500);}catch(err){label.textContent="Status error: "+err.message;b.disabled=false;}};poll();
+ const poll=async()=>{try{const d=await req("/api/automation/engines/"+c.engine+"/runs/"+started.run_id);bar.value=Math.min(c.total,Number(d.completed||0));label.textContent=c.noun+" "+bar.value+"/"+c.total+" · "+d.status+(d.blocked?" · blocked "+d.blocked:"");if(["completed","failed","blocked","cancelled","paused"].includes(d.status)){b.disabled=false;return;}setTimeout(poll,2500);}catch(err){label.textContent="Status error: "+err.message;b.disabled=false;}};poll();
  }catch(err){label.textContent="Start failed: "+err.message;b.disabled=false;}});
  });
 }
