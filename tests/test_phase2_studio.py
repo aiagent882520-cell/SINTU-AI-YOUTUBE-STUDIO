@@ -823,7 +823,16 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
     monkeypatch.setattr(phase2_studio.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
         returncode=0, stdout='{"format":{"duration":"3.65","format_name":"mp4"},"streams":[{"codec_type":"video"},{"codec_type":"audio"}]}', stderr=""
     ))
-    response = c.post(f"/api/phase2/projects/{project_id}/render", json={"aspect": "landscape"})
+    end_frame = phase2_studio.image_generator.IMAGE_DIR / "xfade-end.jpg"
+    Image.new("RGB", (160, 90), "gold").save(end_frame, format="JPEG")
+    phase2_studio._save_asset("phase2-owner", project_id, 1, "end_frame", end_frame, {"frame_type": "end"})
+    response = c.post(f"/api/phase2/projects/{project_id}/render", json={
+        "aspect": "landscape",
+        "scene_edits": [
+            {"number": 2, "trim_in": 0.25, "trim_out": 1.75, "camera": "Pan Left"},
+            {"number": 1, "trim_in": 0.0, "trim_out": 1.5, "camera": "Slow Push-In"},
+        ],
+    })
     assert response.status_code == 200, response.text
     assert any("xfade=transition=fade" in " ".join(command) for command in commands)
     assert any("acrossfade=" in " ".join(command) for command in commands)
@@ -837,6 +846,10 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
     assert response.json()["source_mode"] == "ffmpeg_motion"
     assert response.json()["is_image_to_video"] is False
     assert response.json()["ai_video_generated"] is False
+    assert response.json()["timeline_order"] == [2, 1]
+    assert response.json()["timeline_scene_edits"][0]["camera"] == "Pan Left"
+    assert response.json()["timeline_scene_edits"][0]["trim_in"] == 0.25
+    assert response.json()["end_frames_used"] == [1]
 
 
 
@@ -1061,3 +1074,83 @@ def test_video_capabilities_exposes_paid_locked_image_to_video(monkeypatch, tmp_
     assert data["image_to_video"]["status"] == "locked"
     assert data["image_to_video"]["paid_gated"] is True
     assert data["ffmpeg_motion"]["is_image_to_video"] is False
+
+
+@pytest.mark.parametrize("scene_edit", [
+    {"number": 1, "trim_in": 2.0, "trim_out": 1.0, "camera": "Pan Left"},
+    {"number": 1, "trim_in": 0.0, "trim_out": 1.0, "camera": "Teleport"},
+])
+def test_render_rejects_invalid_timeline_trim_and_camera(monkeypatch, tmp_path, scene_edit):
+    from types import SimpleNamespace
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.subprocess, "run", lambda *args, **kwargs:
+                        SimpleNamespace(returncode=0, stdout="", stderr=""))
+    response = c.post(f"/api/phase2/projects/{project_id}/render",
+                      json={"aspect": "landscape", "scene_edits": [scene_edit]})
+    assert response.status_code == 422
+    assert "Scene 1" in response.json()["detail"]
+
+
+def test_frame_provider_status_exposes_cloudflare_comfyui_and_veo(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
+    monkeypatch.setattr(phase2_studio.comfyui_client, "image_workflow_status",
+                        lambda: {"available": False, "reason": "Termux memory gate"})
+    status = phase2_studio.image_provider_status()["frame_generation"]
+    assert status["cloudflare_flux"]["status"] == "configured_unverified_quota"
+    assert status["comfyui"]["status"] == "not_ready"
+    assert status["veo"]["status"] == "locked"
+
+
+def test_veo_frame_generation_is_paid_locked(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/scenes/1/frames/generate",
+        json={"frame_type": "start", "provider": "veo", "prompt": "Ancient Indian fort cinematic frame"},
+    )
+    assert response.status_code == 403
+    assert "Paid Locked" in response.json()["detail"]
+    assert "कोई paid request नहीं" in response.json()["detail"]
+
+
+def test_comfyui_frame_generation_reports_not_ready_in_hindi(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.comfyui_client, "image_workflow_status",
+                        lambda: {"available": False, "reason": "Local model missing"})
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/scenes/1/frames/generate",
+        json={"frame_type": "end", "provider": "comfyui", "prompt": "Ancient Indian fort cinematic frame"},
+    )
+    assert response.status_code == 503
+    assert "ComfyUI तैयार नहीं है" in response.json()["detail"]
+
+
+def test_co_director_reads_project_and_returns_supported_camera(monkeypatch, tmp_path):
+    import app.ai_brain
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    captured = {}
+    output = {"analysis": "दृश्य में स्थापत्य का संदर्भ स्पष्ट करें।",
+              "improvements": ["प्रकाश और दृश्य कोण सुधारें।"],
+              "camera_shot": "Slow Push-In",
+              "updated_prompt": "Historically accurate ancient Indian fort, cinematic slow push-in, no text."}
+    monkeypatch.setattr(app.ai_brain, "generate_text",
+                        lambda prompt, workflow: (captured.update(prompt=prompt, workflow=workflow) or
+                                                  {"output": json.dumps(output, ensure_ascii=False),
+                                                   "provider": "free-test", "model": "test-model"}))
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/co-director",
+        json={"scene_number": 1, "prompt": "Ancient fort", "camera": "Static",
+              "instruction": "Improve camera and historical details"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["camera_shot"] == "Slow Push-In"
+    assert response.json()["provider"] == "free-test"
+    assert captured["workflow"] == "phase2_co_director"
+    saved = c.put(f"/api/phase2/projects/{project_id}/scene-prompt",
+                  json={"scene_number": 1, "prompt": output["updated_prompt"]})
+    assert saved.status_code == 200
+    assert saved.json()["saved"] is True
