@@ -1244,3 +1244,33 @@ def test_flow_render_uses_sqlite_workspace_as_authoritative_timeline():
     render = source[source.index("def render_final_video"):source.index("@router.", source.index("def render_final_video") + 1)]
     assert "SELECT workspace_json FROM phase2_flow_workspace" in render
     assert 'timeline_scenes = workspace.get("scenes")' in render
+
+def test_flow_timeline_transition_graph_uses_selected_ffmpeg_transition_flags():
+    from app.phase2_studio import _timeline_transition_graph
+    filters, video, audio, duration = _timeline_transition_graph([6.0, 8.0, 4.0], ["cut", "fade_black"])
+    assert "xfade=transition=fade:duration=0.001" in filters[0]
+    assert "acrossfade=d=0.001" in filters[1]
+    assert "xfade=transition=fadeblack:" in filters[2]
+    assert video == "[v2]" and audio == "[a2]" and duration < 18.0
+
+
+def test_flow_custom_audio_mix_ducks_music_under_narration_at_minus_18_db():
+    from app.phase2_studio import _custom_audio_mix_filter
+    graph = _custom_audio_mix_filter(12.5)
+    assert "volume=0.126" in graph
+    assert "sidechaincompress" in graph
+    assert "amix=inputs=2" in graph
+
+
+def test_flow_devanagari_guard_flags_roman_hinglish():
+    from app.phase2_studio import _has_roman_hindi
+    assert _has_roman_hindi("Aaj hum Sanchi Stupa dekhenge")
+    assert not _has_roman_hindi("आज हम साँची स्तूप देखेंगे")
+
+
+def test_flow_render_uses_sqlite_workspace_as_authoritative_timeline():
+    from pathlib import Path
+    source = Path("app/phase2_studio.py").read_text(encoding="utf-8")
+    render = source[source.index("def render_final_video"):source.index("@router.", source.index("def render_final_video") + 1)]
+    assert "SELECT workspace_json FROM phase2_flow_workspace" in render
+    assert 'timeline_scenes = workspace.get("scenes")' in render
