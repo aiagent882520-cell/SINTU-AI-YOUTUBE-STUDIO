@@ -14,7 +14,8 @@
    if(/security|privacy|cyber|copyright|fact checker|qa|quality|compliance/.test(n)) return "security";
    if(/youtube|publisher|social media|scheduler|distribution|analytics|ctr|revenue|sponsorship|affiliate|hashtag|thumbnail|title|description|comment|reply|spam|community/.test(n)) return "publishing";
    if(/voice|narrat|music|sound|audio|subtitle|recording/.test(n)) return "audio";
-   if(/video editor|editor|render|motion graphics|visual effects|animation|filmmak|cinemat|image generator|3d|2d|thumbnail designer|visual|graphic|character/.test(n)) return "visual";
+   if(/video editor|editor|render|editing|color correction|compositing/.test(n)) return "editing";
+   if(/motion graphics|visual effects|animation|filmmak|cinemat|image generator|3d|2d|thumbnail designer|visual|graphic|character/.test(n)) return "visual";
    if(/research|fact|trend|competitor|keyword|topic predictor/.test(n)) return "research";
    if(/script|story|language|course|lesson|educational|quiz|content planner|audience|channel strategist/.test(n)) return "writing";
    return "management";
