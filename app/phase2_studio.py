@@ -1463,7 +1463,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(output_path)], timeout=900)
             else:
-            ambience_value = os.getenv("SINTU_DOCUMENTARY_AMBIENCE_FILE", "").strip()
+                ambience_value = os.getenv("SINTU_DOCUMENTARY_AMBIENCE_FILE", "").strip()
                 ambience_path = Path(ambience_value).expanduser() if ambience_value else None
                 if ambience_path and ambience_path.is_file() and not ambience_path.is_symlink():
                     fade_out_start = max(0.0, actual_render_duration - 1.0)
