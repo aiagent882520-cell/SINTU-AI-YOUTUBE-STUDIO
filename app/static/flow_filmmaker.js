@@ -25,10 +25,10 @@ function hydrate(){
  if(p&&p.scenes&&p.scenes.length){
   const savedScenes=Array.isArray(read().scenes)?read().scenes:[];
   const serverScenes=p.scenes.map((x,i)=>({number:Number(x.scene||i+1),sourceNumber:Number(x.scene||i+1),title:x.purpose||("Scene "+(i+1)),prompt:x.image_prompt||x.visual_prompt||x.visual_description||"",duration:Number(x.duration_seconds||6),narration:x.dialogue_or_narration||x.narration||"",camera:"Static",ingredient_ids:[],startFrame:"",endFrame:"",trimIn:0,trimOut:Number(x.duration_seconds||6)}));
-  if(savedScenes.length){
-   const bySource=new Map(serverScenes.map(x=>[x.sourceNumber,x]));
-   scenes=savedScenes.map((prior,i)=>{const source=Number(prior.sourceNumber||prior.number||i+1),base=bySource.get(source)||{};return Object.assign({},base,prior,{number:Number(prior.number||source),sourceNumber:source,prompt:typeof prior.prompt==="string"?prior.prompt:(base.prompt||""),duration:Number(prior.duration||base.duration||6),camera:prior.camera||"Static",ingredient_ids:Array.isArray(prior.ingredient_ids)?prior.ingredient_ids:[],startFrame:prior.startFrame||"",endFrame:prior.endFrame||"",trimIn:Number(prior.trimIn||0),trimOut:Number(prior.trimOut||prior.duration||base.duration||6)})});
-  }else scenes=serverScenes;
+  const savedBySource=new Map(savedScenes.map((prior,i)=>[Number(prior.sourceNumber||prior.number||i+1),prior]));
+  // Phase 1 remains authoritative for scene count, narration and English prompts.
+  // Preserve only editor-specific fields from a saved timeline draft.
+  scenes=serverScenes.map(base=>{const prior=savedBySource.get(base.sourceNumber)||{};return Object.assign({},base,{duration:Number(prior.duration||base.duration||6),camera:prior.camera||"Static",ingredient_ids:Array.isArray(prior.ingredient_ids)?prior.ingredient_ids:[],startFrame:prior.startFrame||"",endFrame:prior.endFrame||"",trimIn:Number(prior.trimIn||0),trimOut:Number(prior.trimOut||prior.duration||base.duration||6),transition:prior.transition||config.transition||"crossfade",externalClipAssetId:prior.externalClipAssetId||"",externalClipUrl:prior.externalClipUrl||"",externalClipName:prior.externalClipName||""})});
  }
  else if(!scenes.length)scenes=[{number:1,title:"New scene",prompt:"Cinematic documentary establishing shot",duration:6,camera:"Static",ingredient_ids:[],startFrame:"",endFrame:"",trimIn:0,trimOut:6,narration:""}];
  config.aspect=config.aspect||"16:9";config.mode=config.mode||"text";config.duration=config.duration||"6";config.outputs=config.outputs||1;config.style=config.style||"2d";config.transition=config.transition||"crossfade";save();render();loadWorkspaceFromServer();
