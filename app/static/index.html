@@ -17,8 +17,8 @@
   <link rel="stylesheet" href="/static/premium_dashboard.css?v=1">
 </head>
 <body>
-  <header class="top">
-    <div><img src="/static/brand-logo.svg" alt="SINTU AI YOUTUBE STUDIO" style="width:68px;height:52px;object-fit:contain;margin-right:12px"><div><h1>SINTU AI YOUTUBE STUDIO</h1><p>AI Video Production Workspace</p></div></div>
+  <header class="top premium-top">
+    <div class="premium-brand"><span class="premium-brand-mark" aria-hidden="true">S</span><div class="premium-brand-copy"><strong>SINTU <em>AI</em></strong><small>YouTube Studio</small></div></div>
     <div class="actions"><input id="premiumSearch" class="premium-search" type="search" aria-label="Search tools and topics" placeholder="Search tools, topics…"><span id="health" class="status" role="status">Connecting…</span><span class="premium-avatar" aria-label="SINTU profile">S</span><button class="premium-notify" type="button" aria-label="Notifications">♧</button><a class="secondary" href="/phase1">Phase 1 Script & Scene Studio</a><a class="secondary" href="/panels">Role Panels</a><a class="secondary" href="/earnings">Earning System</a><a class="secondary" href="/static/factory.html">Production Factory</a><button id="logout" class="secondary" type="button">Logout</button></div>
   </header>
   <main><aside class="studio-sidebar" aria-label="Studio navigation">
@@ -41,19 +41,20 @@
 
   <section class="premium-dashboard" aria-label="SINTU dashboard overview">
     <section class="premium-hero" id="dashboard" data-feature="dashboard">
-      <div class="premium-hero-copy"><div class="premium-kicker">SINTU AI YOUTUBE STUDIO</div><h2>Welcome to <span>SINTU AI</span> YouTube Studio</h2><p>Create Videos Faster, Smarter &amp; 100% Original · Research, write, produce and manage your video projects in one workspace.</p><a class="premium-cta" href="/phase1">Start New Project <span aria-hidden="true">▶</span></a></div><div class="premium-hero-art" aria-hidden="true">✦</div>
+      <div class="premium-hero-copy"><div class="premium-kicker">SINTU AI YOUTUBE STUDIO</div><h2 class="desktop-hero-title">Welcome to <span>SINTU AI</span> YouTube Studio</h2><p class="desktop-hero-copy">Create Videos Faster, Smarter &amp; 100% Original</p><div class="mobile-hero-message">Create • Edit • Upload<br>with AI Power</div><a class="premium-cta desktop-hero-cta" href="/phase1">Start New Project <span aria-hidden="true">▶</span></a></div><div class="premium-hero-art" aria-hidden="true"><span class="hero-play">▶</span><span class="hero-bars"><i></i><i></i><i></i><i></i></span><span class="hero-arrow">↗</span></div>
     </section>
     <section class="premium-mobile-actions" aria-label="Quick actions">
-      <a class="premium-action" href="/phase1?focus=research"><span>⌕</span>Research</a><a class="premium-action" href="/phase1"><span>✎</span>Script</a><a class="premium-action" href="/phase2"><span>▶</span>Video Creator</a><a class="premium-action" href="#videoEditor"><span>▣</span>Editor</a><a class="premium-action" href="#youtubeAdminPanel"><span>⇧</span>Upload</a><a class="premium-action" href="#youtubeAnalyticsPanel"><span>▥</span>Analytics</a>
+      <a class="premium-action" href="/phase1?focus=research"><span class="action-icon" aria-hidden="true">⌕</span><b>Research</b></a><a class="premium-action" href="/phase1"><span class="action-icon" aria-hidden="true">▤</span><b>Script</b></a><a class="premium-action" href="/phase2"><span class="action-icon" aria-hidden="true">▶</span><b>Video Creator</b></a><a class="premium-action" href="#videoEditor"><span class="action-icon" aria-hidden="true">✂</span><b>Editor</b></a><a class="premium-action" href="#youtubeAdminPanel"><span class="action-icon" aria-hidden="true">⇧</span><b>Upload</b></a><a class="premium-action" href="#youtubeAnalyticsPanel"><span class="action-icon" aria-hidden="true">▥</span><b>Analytics</b></a>
     </section>
-    <section aria-labelledby="premiumTrendingTitle"><div class="premium-section-title"><div><h2 id="premiumTrendingTitle">🔥 Trending Topics</h2><p>Choose a topic to open it pre-filled in Phase 1.</p></div></div>
-      <div class="premium-trending"><a class="premium-topic" href="/phase1" data-topic="World News"><span class="topic-icon">🌍</span><b>World News</b><small>Global Updates</small></a><a class="premium-topic" href="/phase1" data-topic="Transport"><span class="topic-icon">🚄</span><b>Transport</b><small>Trains &amp; Aviation</small></a><a class="premium-topic" href="/phase1" data-topic="Wildlife"><span class="topic-icon">🐅</span><b>Wildlife</b><small>Nature &amp; Animals</small></a><a class="premium-topic" href="/phase1" data-topic="Government"><span class="topic-icon">🏛️</span><b>Government</b><small>Law &amp; Society</small></a></div>
+    <section class="premium-home-trending" aria-labelledby="premiumTrendingTitle"><div class="premium-section-title"><div><h2 id="premiumTrendingTitle">Trending Categories</h2></div><a href="/phase1">View all →</a></div>
+      <div class="premium-trending"><a class="premium-topic topic-news" href="/phase1" data-topic="World News"><b>News</b></a><a class="premium-topic topic-transport" href="/phase1" data-topic="Transport"><b>Transport</b></a><a class="premium-topic topic-wildlife" href="/phase1" data-topic="Wildlife"><b>Wildlife</b></a><a class="premium-topic topic-government" href="/phase1" data-topic="Government"><b>Govt.</b></a></div>
     </section>
+    <a class="premium-mobile-cta" href="/phase1"><span aria-hidden="true">🚀</span> Start Your AI Video Project <span aria-hidden="true">→</span></a>
     <div class="premium-bottom-grid">
       <section class="premium-panel"><div class="premium-section-title"><div><h2>✦ AI Tools Hub</h2><p>Live configuration from SINTU backend · no simulated readiness.</p></div></div>
         <div class="premium-tools">
-          <article class="premium-tool" data-provider="Gemini"><b>Gemini</b><small>Google AI · Free tier</small><span class="premium-state unknown">Checking…</span></article>
-          <article class="premium-tool" data-provider="Groq"><b>Groq</b><small>Free inference tier</small><span class="premium-state unknown">Checking…</span></article>
+          <article class="premium-tool" data-provider="Gemini"><b>Gemini</b><small>Model loading…</small><span class="premium-state unknown">Checking…</span></article>
+          <article class="premium-tool" data-provider="Groq"><b>Groq</b><small>Configured model</small><span class="premium-state unknown">Checking…</span></article>
           <article class="premium-tool" data-provider="Cloudflare"><b>Cloudflare FLUX</b><small>Workers AI image provider</small><span class="premium-state unknown">Checking…</span></article>
           <article class="premium-tool" data-provider="ChatGPT"><b>ChatGPT</b><small>App bridge / API policy</small><span class="premium-state unknown">Checking…</span></article>
           <article class="premium-tool" data-provider="Ollama"><b>Ollama</b><small>Local AI runtime</small><span class="premium-state unknown">Checking…</span></article>
@@ -67,7 +68,7 @@
       </section>
     </div>
   </section>
-  <nav class="premium-bottom-nav" aria-label="Mobile navigation"><a class="active" href="#dashboard"><span>⌂</span>Home</a><a href="#create"><span>✦</span>Tools</a><a href="#offlineMediaPanel"><span>▤</span>Projects</a><a href="/panels"><span>♙</span>Profile</a></nav>
+  <nav class="premium-bottom-nav" aria-label="Mobile navigation"><a class="active" href="#dashboard" data-mobile-tab="home"><span>⌂</span>Home</a><a href="#create" data-mobile-tab="tools"><span>✦</span>Tools</a><a href="#offlineMediaPanel" data-mobile-tab="projects"><span>▤</span>Projects</a><a href="/panels" data-mobile-tab="profile"><span>♙</span>Profile</a></nav>
     <section class="hero" id="legacyDashboard" data-feature="dashboard">
       <p class="eyebrow">SINTU AI YOUTUBE STUDIO · VIDEO PRODUCTION</p>
       <h2>Idea se <em>production plan</em> tak.</h2>
