@@ -1154,3 +1154,38 @@ def test_co_director_reads_project_and_returns_supported_camera(monkeypatch, tmp
                   json={"scene_number": 1, "prompt": output["updated_prompt"]})
     assert saved.status_code == 200
     assert saved.json()["saved"] is True
+
+
+def test_cloudflare_start_and_end_frame_generation_saves_real_provider_assets(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "generated_frames")
+    buffer = BytesIO()
+    Image.new("RGB", (96, 96), "gold").save(buffer, format="PNG")
+    monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image",
+                        lambda prompt: (buffer.getvalue(), "@cf/black-forest-labs/flux-1-schnell"))
+    for frame_type in ("start", "end"):
+        response = c.post(
+            f"/api/phase2/projects/{project_id}/scenes/1/frames/generate",
+            json={"frame_type": frame_type, "provider": "cloudflare_flux",
+                  "prompt": "Historically accurate ancient Indian fort at sunrise"},
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert "Cloudflare Workers AI" in data["provider"]
+        assert data["frame_type"] == frame_type
+        assert c.get(data["url"]).status_code == 200
+
+
+def test_cloudflare_frame_generation_failure_is_visible_and_has_no_fallback(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image", lambda prompt: None)
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/scenes/1/frames/generate",
+        json={"frame_type": "start", "provider": "cloudflare_flux",
+              "prompt": "Historically accurate ancient Indian fort at sunrise"},
+    )
+    assert response.status_code == 503
+    assert "Cloudflare FLUX उपलब्ध नहीं हुआ" in response.json()["detail"]
+    assert "quota" in response.json()["detail"].lower()
