@@ -159,6 +159,10 @@ class FlowAudioUploadRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=180)
     audio_data: str = Field(min_length=100, max_length=28_000_000)
 
+class FlowVideoUploadRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=180)
+    video_data: str = Field(min_length=100, max_length=140_000_000)
+
 class FrameUploadRequest(BaseModel):
     frame_type: str = Field(pattern=r"^(start|end)$")
     image_data: str = Field(min_length=100, max_length=22_000_000)
@@ -1822,10 +1826,10 @@ def get_asset(asset_id: str, request: Request, download: int = 0):
     kind = row["asset_type"]
     base = AUDIO_DIR if kind in {"audio", "subtitle", "custom_audio"} else image_generator.IMAGE_DIR
     stored_path = Path(row["path"])
-    if kind == "video":
+    if kind in {"video", "external_clip"}:
         base = VIDEO_DIR if stored_path.resolve().is_relative_to(VIDEO_DIR.resolve()) else DATA_DIR / "generated_videos" / "phase4"
     path = _safe_store(stored_path, base)
-    mime = ("audio/wav" if stored_path.suffix.lower() == ".wav" else "audio/mp4" if stored_path.suffix.lower() in {".m4a", ".mp4"} else "audio/mpeg") if kind in {"audio", "custom_audio"} else "application/x-subrip; charset=utf-8" if kind == "subtitle" else "video/mp4" if kind == "video" else "image/jpeg"
+    mime = ("audio/wav" if stored_path.suffix.lower() == ".wav" else "audio/mp4" if stored_path.suffix.lower() in {".m4a", ".mp4"} else "audio/mpeg") if kind in {"audio", "custom_audio"} else "application/x-subrip; charset=utf-8" if kind == "subtitle" else "video/mp4" if kind in {"video", "external_clip"} else "image/jpeg"
     suffix = path.suffix.lower()
     filename = f"sintu-{kind}-scene-{row['scene_number']}{suffix}"
     return FileResponse(path, media_type=mime, filename=filename if download else None)
@@ -1881,6 +1885,31 @@ def upload_flow_audio(project_id: str, payload: FlowAudioUploadRequest, request:
         workspace["custom_audio_asset_id"] = asset_id
         conn.execute("INSERT INTO phase2_flow_workspace(project_id,owner_username,workspace_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(project_id,owner_username) DO UPDATE SET workspace_json=excluded.workspace_json,updated_at=excluded.updated_at", (project_id, owner, json.dumps(workspace, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
     return {"saved": True, "asset_id": asset_id, "url": f"/api/phase2/assets/{asset_id}", "notice": "Custom audio linked to SQLite Flow workspace and mixed under narration during Final MP4 render."}
+
+@router.post("/projects/{project_id}/flow-video")
+def upload_flow_video(project_id: str, payload: FlowVideoUploadRequest, request: Request):
+    """Persist a user-supplied MP4 clip and attach it to the selected timeline scene."""
+    project = _project(project_id, request)
+    ensure_schema()
+    match = re.match(r"^data:video/mp4;base64,([A-Za-z0-9+/=]+)$", payload.video_data)
+    if not match:
+        raise HTTPException(status_code=415, detail="केवल MP4 video upload करें।")
+    try:
+        raw = base64.b64decode(match.group(1), validate=True)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="MP4 data सही नहीं है।") from None
+    if len(raw) < 16 or len(raw) > 100 * 1024 * 1024 or b"ftyp" not in raw[:64]:
+        raise HTTPException(status_code=413 if len(raw) > 100 * 1024 * 1024 else 415,
+                            detail="Valid MP4 clip आवश्यक है (अधिकतम 100 MB)।")
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", Path(payload.filename).name)[:100] or "external-clip.mp4"
+    VIDEO_DIR.joinpath("clips").mkdir(parents=True, exist_ok=True)
+    path = VIDEO_DIR / "clips" / f"flow-{uuid.uuid4().hex}-{safe_name}"
+    path.write_bytes(raw)
+    owner = _owner(request)
+    asset_id = _save_asset(owner, project_id, 0, "external_clip", path,
+                           {"filename": safe_name, "source": "external_editor_upload", "mime_type": "video/mp4"})
+    return {"saved": True, "asset_id": asset_id, "url": f"/api/phase2/assets/{asset_id}",
+            "notice": "MP4 clip SQLite में सेव हुआ। इसे Timeline scene से attach करें।"}
 
 @router.get("/video-capabilities")
 def video_capabilities():
