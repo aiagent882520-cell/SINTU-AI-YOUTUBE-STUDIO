@@ -1264,6 +1264,11 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
     ensure_schema()
     project = _project(project_id, request)
     scenes = project["output"]["scenes"]
+    owner = _owner(request)
+    with _connect() as conn:
+        workspace_row = conn.execute("SELECT workspace_json FROM phase2_flow_workspace WHERE project_id=? AND owner_username=?", (project_id, owner)).fetchone()
+    workspace = json.loads(workspace_row["workspace_json"]) if workspace_row else {}
+    timeline_scenes = workspace.get("scenes") if isinstance(workspace, dict) else None
     if not scenes or len(scenes) > MAX_SCENES:
         raise HTTPException(status_code=400, detail=f"Scenes की संख्या 1 से {MAX_SCENES} होनी चाहिए।")
     ffmpeg = os.getenv("SINTU_FFMPEG_BIN", "ffmpeg")
@@ -1275,16 +1280,15 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
     if probe.returncode != 0:
         raise HTTPException(status_code=503, detail="FFmpeg executable शुरू नहीं हुआ। Termux package जाँचें।")
 
-    owner = _owner(request)
     audio_assets = _latest_project_assets(project_id, owner, "audio")
     image_assets = _latest_project_assets(project_id, owner, "image")
     start_frames = _latest_project_assets(project_id, owner, "start_frame")
     end_frames = _latest_project_assets(project_id, owner, "end_frame")
     subtitle_assets = _latest_project_assets(project_id, owner, "subtitle")
-    edits = payload.scene_edits or [
-        {"number": i, "trim_in": 0, "trim_out": 0, "camera": ""}
-        for i in range(1, len(scenes) + 1)
-    ]
+    if timeline_scenes:
+        edits = [{"number":int(x.get("sourceNumber") or x.get("number") or 0),"trim_in":x.get("trimIn",0),"trim_out":x.get("trimOut",x.get("duration",0)),"camera":x.get("camera","Static"),"duration":x.get("duration",0),"transition":x.get("transition") or workspace.get("config",{}).get("transition","crossfade")} for x in timeline_scenes if isinstance(x,dict)]
+    else:
+        edits = payload.scene_edits or [{"number":i,"trim_in":0,"trim_out":0,"camera":"","transition":"crossfade"} for i in range(1,len(scenes)+1)]
     if not edits or len(edits) > MAX_SCENES:
         raise HTTPException(status_code=422, detail=f"Timeline manifest में 1 से {MAX_SCENES} clips हो सकते हैं।")
     seen = set()
@@ -1307,7 +1311,9 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             raise HTTPException(status_code=422, detail=f"Scene {number}: चुना गया camera motion मान्य नहीं है।")
         if trim_out > 0 and trim_out <= trim_in:
             raise HTTPException(status_code=422, detail=f"Scene {number}: Trim Out, Trim In से आगे होना चाहिए।")
-        normalized_edits.append({"number": number, "trim_in": trim_in, "trim_out": trim_out, "camera": camera})
+        transition = str(item.get("transition") or "crossfade")
+        if transition not in {"cut","crossfade","fade_black"}: raise HTTPException(status_code=422, detail="Timeline transition invalid.")
+        normalized_edits.append({"number":number,"trim_in":trim_in,"trim_out":trim_out,"camera":camera,"duration":float(item.get("duration") or 0),"transition":transition})
     edits = normalized_edits
     missing_audio = [e["number"] for e in edits if e["number"] not in audio_assets]
     missing_images = [e["number"] for e in edits if e["number"] not in image_assets and e["number"] not in start_frames]
@@ -1346,7 +1352,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 trim_in = min(edit["trim_in"], max(0.0, source_duration - 0.1))
                 trim_out = edit["trim_out"] if edit["trim_out"] > 0 else source_duration
                 # Trim-out beyond source audio is an intentional visual extension; audio is padded with silence.
-                duration = max(0.5, trim_out - trim_in)
+                duration = max(0.5, edit["duration"] if edit["duration"] > 0 and edit["trim_out"] <= 0 else trim_out - trim_in)
                 if duration > 600:
                     raise HTTPException(status_code=422, detail="एक scene की timeline duration अधिकतम 600 सेकंड हो सकती है।")
                 total_duration += duration
