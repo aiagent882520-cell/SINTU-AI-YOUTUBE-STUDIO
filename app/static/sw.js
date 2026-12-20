@@ -1,4 +1,4 @@
-const CACHE_NAME = "sintu-studio-shell-v17";
+const CACHE_NAME = "sintu-studio-shell-v18";
 const APP_SHELL = [
   "/login",
   "/static/manifest.json",
