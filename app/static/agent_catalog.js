@@ -47,7 +47,7 @@
    const active=state.recentRuns.some(run=>["running","reviewing"].includes(String(run.status).toLowerCase()) && String(run.current_role||"").toLowerCase()===agent.name.toLowerCase());
    if(active) return ["active","Active"];
    if(agent.external_integration) return ["needs-key","Needs Key"];
-   if(!state.localConfigured) return ["locked","Needs local model"];
+   if(!state.localConfigured) return ["needs-key","Needs local model"];
    return ["ready","Ready · on-demand"];
  }
  function renderAgents() {
@@ -105,7 +105,7 @@
    state.agents=Array.isArray(agentData.agents)?agentData.agents:[];
    if(results[1].status==="fulfilled")state.localConfigured=Boolean(results[1].value.local?.configured);
    if(results[2].status==="fulfilled")state.recentRuns=results[2].value.recent_runs||[];
-   renderAgents();renderStages();renderProjectRuns();
+   renderAgents();renderStages();void renderProjectRuns();
    if(summary)summary.textContent=state.agents.length+" registered core roles · "+(state.localConfigured?"local model configured":"local model not configured")+
      " · "+state.recentRuns.length+" recent persisted runs. Registered roles run on demand; no background fleet is claimed.";
  }
@@ -134,9 +134,20 @@
    }catch(error){notice.textContent="Run start nahi hua: "+error.message;}
    finally{button.disabled=false;}
  }
- function renderProjectRuns() {
+ async function renderProjectRuns() {
    const root=$("agentCatalogProjectRuns");if(!root)return;
-   root.innerHTML=state.recentRuns.map(run=>'<article class="agent-project-run"><b>'+esc(run.topic||run.id)+'</b><span class="agent-run-state">'+esc(run.status)+'</span><small>'+esc(run.format_id||"")+' · '+esc(run.steps_completed||0)+' saved steps · checker PASS '+esc(run.checker_passes||0)+' · FAIL '+esc(run.checker_failures||0)+'</small><small>Current role: '+esc(run.current_role||"—")+(run.error?" · "+esc(run.error):"")+'</small></article>').join("")||'<p class="muted">अभी कोई agent run record नहीं है।</p>';
+   const catalogRuns=state.recentRuns.filter(run=>run.format_id==="__agent_catalog__").slice(0,5);
+   if(!catalogRuns.length){root.innerHTML='<p class="muted">अभी कोई 61-agent catalog run record नहीं है। Run शुरू होने पर SQLite output और checker logs यहाँ दिखेंगे।</p>';return;}
+   const details=await Promise.all(catalogRuns.map(async run=>{
+     try{
+       const data=await api("/api/admin/agent-catalog/runs/"+encodeURIComponent(run.id));
+       return {run,steps:Array.isArray(data.run?.steps)?data.run.steps:[]};
+     }catch(error){return {run,steps:[],error:error.message};}
+   }));
+   root.innerHTML=details.map(({run,steps,error})=>{
+     const recent=steps.slice(-4).reverse().map(step=>'<div class="agent-project-step"><b>'+esc(step.role||"Agent")+' · '+esc(step.step_type||"step")+' · '+esc(step.status||"unknown")+'</b><p>'+esc(String(step.output_text||step.evidence||step.issues||"No output recorded").slice(0,650))+'</p></div>').join("");
+     return '<article class="agent-project-run"><b>'+esc(run.topic||run.id)+'</b><span class="agent-run-state">'+esc(run.status)+'</span><small>'+esc(run.id)+' · '+esc(run.steps_completed||0)+' saved steps · checker PASS '+esc(run.checker_passes||0)+' · FAIL '+esc(run.checker_failures||0)+'</small><small>Current role: '+esc(run.current_role||"—")+(run.error?" · "+esc(run.error):"")+'</small>'+(error?'<small>Step details: '+esc(error)+'</small>':recent||'<small>Worker output pending.</small>')+'<a class="agent-open-link" href="/static/factory.html">Open full production run details →</a></article>';
+   }).join("");
  }
  $("agentCatalogSearch")?.addEventListener("input",()=>{renderAgents();renderStages();});
  $("agentCatalogFilter")?.addEventListener("change",()=>{renderAgents();renderStages();});
