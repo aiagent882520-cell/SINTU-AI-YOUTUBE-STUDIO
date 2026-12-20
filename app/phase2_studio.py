@@ -97,6 +97,7 @@ def ensure_schema():
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_phase2_assets_owner_project ON phase2_assets(owner_username, project_id, created_at)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS phase2_flow_workspace (project_id TEXT NOT NULL, owner_username TEXT NOT NULL, workspace_json TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(project_id, owner_username))""")
 
 
 def _owner(request: Request) -> str:
@@ -150,6 +151,9 @@ class FrameGenerationRequest(BaseModel):
     prompt: str = Field(min_length=5, max_length=4000)
     aspect: str = Field(default="landscape", pattern=r"^(portrait|landscape|square)$")
 
+
+class FlowWorkspaceRequest(BaseModel):
+    workspace: dict = Field(default_factory=dict)
 
 class FrameUploadRequest(BaseModel):
     frame_type: str = Field(pattern=r"^(start|end)$")
@@ -1784,6 +1788,26 @@ def get_asset(asset_id: str, request: Request, download: int = 0):
     filename = f"sintu-{kind}-scene-{row['scene_number']}{suffix}"
     return FileResponse(path, media_type=mime, filename=filename if download else None)
 
+
+@router.get("/projects/{project_id}/flow-workspace")
+def get_flow_workspace(project_id: str, request: Request):
+    _project(project_id, request); ensure_schema(); owner = _owner(request)
+    with _connect() as conn:
+        row = conn.execute("SELECT workspace_json, updated_at FROM phase2_flow_workspace WHERE project_id=? AND owner_username=?", (project_id, owner)).fetchone()
+    return {"workspace": json.loads(row["workspace_json"]) if row else {}, "updated_at": row["updated_at"] if row else None}
+
+@router.put("/projects/{project_id}/flow-workspace")
+def put_flow_workspace(project_id: str, payload: FlowWorkspaceRequest, request: Request):
+    _project(project_id, request); ensure_schema(); owner = _owner(request); workspace = dict(payload.workspace)
+    scenes = workspace.get("scenes", [])
+    if not isinstance(scenes, list) or len(scenes) > MAX_SCENES: raise HTTPException(status_code=422, detail="अधिकतम 80 scenes सेव हो सकते हैं।")
+    workspace["ingredients"] = [{k:v for k,v in item.items() if k != "image"} for item in workspace.get("ingredients", []) if isinstance(item, dict)]
+    encoded = json.dumps(workspace, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > 2_000_000: raise HTTPException(status_code=413, detail="Flow workspace 2 MB से बड़ा है।")
+    now = datetime.now(timezone.utc).isoformat()
+    with _connect() as conn:
+        conn.execute("INSERT INTO phase2_flow_workspace(project_id,owner_username,workspace_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(project_id,owner_username) DO UPDATE SET workspace_json=excluded.workspace_json, updated_at=excluded.updated_at", (project_id, owner, encoded, now))
+    return {"saved": True, "storage": "SQLite", "updated_at": now, "scene_count": len(scenes)}
 
 @router.get("/video-capabilities")
 def video_capabilities():
