@@ -57,7 +57,7 @@ $("renderFinalVideo").addEventListener("click",async()=>{
   $("renderNotice").textContent="FFmpeg सभी scene MP3, images और SRT को जोड़कर MP4 बना रहा है। फोन पर कई मिनट लग सकते हैं…";
   $("renderPreview").hidden=true;$("renderPreview").innerHTML="";
   try{
-    const started=await api("/api/phase2/projects/"+current.id+"/render-jobs",{method:"POST",body:JSON.stringify({aspect:$("renderAspect").value,camera_moves:(()=>{try{return JSON.parse(localStorage.getItem("sintu_flow_studio_v1_"+current.id)||"{}").scenes?.map(s=>s.camera||"Static")||[]}catch(e){return []}})()})});
+    const started=await api("/api/phase2/projects/"+current.id+"/render-jobs",{method:"POST",body:JSON.stringify({aspect:($("flowAspect")?.value==="1:1"?"square":$("flowAspect")?.value==="9:16"?"portrait":"landscape"),camera_moves:(()=>{try{return JSON.parse(localStorage.getItem("sintu_flow_studio_v1_"+current.id)||"{}").scenes?.map(s=>s.camera||"Static")||[]}catch(e){return []}})()})});
     let job=started;
     while(job.status==="queued"||job.status==="running"){
       $("renderNotice").textContent="Background Render · "+job.progress+"% · "+job.message;
