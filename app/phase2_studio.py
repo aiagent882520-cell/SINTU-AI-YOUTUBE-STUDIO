@@ -1453,44 +1453,54 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             srt_copy.write_text(build_scene_srt(edited_scenes), encoding="utf-8")
             subtitle_filter = "subtitles=filename='" + _escape_subtitle_filter_path(srt_copy) + "':force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
             actual_render_duration = max(0.1, total_duration - crossfade_seconds * (len(scene_clips) - 1))
-            ambience_value = os.getenv("SINTU_DOCUMENTARY_AMBIENCE_FILE", "").strip()
-            ambience_path = Path(ambience_value).expanduser() if ambience_value else None
-            if ambience_path and ambience_path.is_file() and not ambience_path.is_symlink():
-                fade_out_start = max(0.0, actual_render_duration - 1.0)
-                filter_graph = (
-                    f"[0:v]{subtitle_filter}[v];"
-                    f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];"
-                    f"[1:a]volume=0.126,atrim=duration={actual_render_duration:.3f},"
-                    f"asetpts=PTS-STARTPTS[amb];"
-                    f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,"
-                    f"afade=t=in:st=0:d=1,afade=t=out:st={fade_out_start:.3f}:d=1[a]"
-                )
-                _run_render_command([
-                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-                    "-i", str(joined), "-stream_loop", "-1", "-i", str(ambience_path),
-                    "-filter_complex", filter_graph, "-map", "[v]", "-map", "[a]",
-                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
-                    "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
-                    str(output_path),
-                ], timeout=900)
+            custom_assets = _latest_project_assets(project_id, owner, "custom_audio")
+            custom_audio = next(iter(custom_assets.values()), None)
+            if custom_audio:
+                custom_path = _safe_store(Path(custom_audio["path"]), AUDIO_DIR)
+                graph = _custom_audio_mix_filter(actual_render_duration).replace("{subtitle_filter}", subtitle_filter)
+                _run_render_command([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(joined),
+                    "-stream_loop", "-1", "-i", str(custom_path), "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(output_path)], timeout=900)
             else:
-                _run_render_command([
-                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(joined),
-                    "-f", "lavfi", "-i",
-                    f"aevalsrc=0.14*sin(2*PI*55*t)+0.09*sin(2*PI*82.41*t)+0.06*sin(2*PI*110*t)+0.035*sin(2*PI*164.81*t)+0.02*sin(2*PI*220*t)+0.012*sin(2*PI*329.63*t)+0.02*sin(2*PI*0.08*t)*sin(2*PI*110*t):s=48000:d={actual_render_duration:.3f}",
-                    "-filter_complex",
-                    f"[0:v]{subtitle_filter}[v];"
-                    f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];"
-                    f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,lowpass=f=900,"
-                    f"volume=0.126,afade=t=in:st=0:d=2,"
-                    f"afade=t=out:st={max(0.0, actual_render_duration - 2.0):.3f}:d=2[amb];"
-                    f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[a]",
-                    "-map", "[v]", "-map", "[a]", 
-                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
-                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
-                    str(output_path),
-                ], timeout=900)
+            ambience_value = os.getenv("SINTU_DOCUMENTARY_AMBIENCE_FILE", "").strip()
+                ambience_path = Path(ambience_value).expanduser() if ambience_value else None
+                if ambience_path and ambience_path.is_file() and not ambience_path.is_symlink():
+                    fade_out_start = max(0.0, actual_render_duration - 1.0)
+                    filter_graph = (
+                        f"[0:v]{subtitle_filter}[v];"
+                        f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];"
+                        f"[1:a]volume=0.126,atrim=duration={actual_render_duration:.3f},"
+                        f"asetpts=PTS-STARTPTS[amb];"
+                        f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2:normalize=0,"
+                        f"afade=t=in:st=0:d=1,afade=t=out:st={fade_out_start:.3f}:d=1[a]"
+                    )
+                    _run_render_command([
+                        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                        "-i", str(joined), "-stream_loop", "-1", "-i", str(ambience_path),
+                        "-filter_complex", filter_graph, "-map", "[v]", "-map", "[a]",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                        "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
+                        str(output_path),
+                    ], timeout=900)
+                else:
+                    _run_render_command([
+                        ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(joined),
+                        "-f", "lavfi", "-i",
+                        f"aevalsrc=0.14*sin(2*PI*55*t)+0.09*sin(2*PI*82.41*t)+0.06*sin(2*PI*110*t)+0.035*sin(2*PI*164.81*t)+0.02*sin(2*PI*220*t)+0.012*sin(2*PI*329.63*t)+0.02*sin(2*PI*0.08*t)*sin(2*PI*110*t):s=48000:d={actual_render_duration:.3f}",
+                        "-filter_complex",
+                        f"[0:v]{subtitle_filter}[v];"
+                        f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];"
+                        f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,lowpass=f=900,"
+                        f"volume=0.126,afade=t=in:st=0:d=2,"
+                        f"afade=t=out:st={max(0.0, actual_render_duration - 2.0):.3f}:d=2[amb];"
+                        f"[main][amb]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[a]",
+                        "-map", "[v]", "-map", "[a]", 
+                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
+                        str(output_path),
+                    ], timeout=900)
         if not output_path.is_file() or output_path.stat().st_size < 1024:
             raise HTTPException(status_code=502, detail="FFmpeg ने valid MP4 output नहीं बनाया।")
         verify = subprocess.run([
