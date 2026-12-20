@@ -1148,7 +1148,7 @@ def co_director(project_id: str, payload: CoDirectorRequest, request: Request):
     instruction = (
         "You are SINTU documentary AI Co-Director. Analyze only the supplied project context. "
         "Do not invent facts or names. Return JSON with keys: analysis (Hindi), improvements (array of "
-        "short Hindi strings), camera_shot (exactly one of Static, Slow Push-In, Dolly Zoom, Pan Left, "
+        "short Hindi strings), camera_shot (exactly one of Static, Slow Push-In, Pull-Out, Dolly Zoom, Pan Left, "
         "Pan Right, Tilt Up, Tilt Down, Orbit, Drone Aerial), updated_prompt (English visual prompt). "
         "Return narration_devanagari as complete pure Hindi narration in Devanagari script; rewrite Roman Hinglish naturally and do not leave Latin letters. The updated_prompt must be specific, scene-relevant, text-free, "
         "and preserve historical accuracy. Context: " + json.dumps(context, ensure_ascii=False) +
@@ -1341,7 +1341,9 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
 
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     VIDEO_DIR.mkdir(parents=True, exist_ok=True)
-    width, height = {"landscape": (1280, 720), "portrait": (720, 1280), "square": (1080, 1080)}[payload.aspect]
+    render_aspect = str(workspace.get("config", {}).get("aspect", "16:9")) if workspace else payload.aspect
+    aspect_key = "portrait" if render_aspect == "9:16" else "landscape" if render_aspect == "16:9" else payload.aspect
+    width, height = {"landscape": (1280, 720), "portrait": (720, 1280), "square": (1080, 1080)}[aspect_key]
     fps = 24
     output_path = VIDEO_DIR / f"sintu-phase4-{uuid.uuid4().hex}.mp4"
     try:
