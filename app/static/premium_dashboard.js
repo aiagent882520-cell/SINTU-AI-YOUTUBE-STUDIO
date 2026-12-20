@@ -134,19 +134,19 @@
  function setMobileTab(tab){
    document.body.classList.toggle("mobile-tools-mode",tab==="tools");
    document.body.classList.toggle("mobile-projects-mode",tab==="projects");
+   document.body.classList.toggle("mobile-profile-mode",tab==="profile");
    if(nav)nav.querySelectorAll("a").forEach(a=>a.classList.toggle("active",a.dataset.mobileTab===tab));
  }
  if(nav){
    nav.addEventListener("click",event=>{
      const link=event.target.closest("a[data-mobile-tab]");if(!link)return;
      const tab=link.dataset.mobileTab;
-     if(tab==="profile")return;
      event.preventDefault();
      setMobileTab(tab);
-     if(tab==="projects"){
-       const target=$("offlineMediaPanel");
-       if(target)window.setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"start"}),80);
-     }else if(tab==="tools"){const target=$("agentCatalogPanel");if(target)window.setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"start"}),80);else window.scrollTo({top:0,behavior:"smooth"});}else window.scrollTo({top:0,behavior:"smooth"});
+     const target=tab==="projects"?$("sintuVideoLibrary"):tab==="tools"?$("agentCatalogPanel"):tab==="profile"?$("studioPlanSettings"):null;
+     if(target)window.setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"start"}),80);
+     else window.scrollTo({top:0,behavior:"smooth"});
+     if(tab==="projects")$("sintuVideoLibraryRefresh")?.click();
    });
  }
  document.querySelectorAll(".premium-action[href^='#']").forEach(link=>{
