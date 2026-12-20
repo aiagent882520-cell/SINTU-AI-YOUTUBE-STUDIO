@@ -131,7 +131,7 @@ class AutoProduceRequest(BaseModel):
 
 
 class RenderVideoRequest(BaseModel):
-    aspect: str = Field(default="landscape", pattern=r"^(portrait|landscape)$")
+    aspect: str = Field(default="landscape", pattern=r"^(portrait|landscape|square)$")
     camera_moves: list[str] = Field(default_factory=list, max_length=80)
 
 
@@ -1099,7 +1099,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
 
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     VIDEO_DIR.mkdir(parents=True, exist_ok=True)
-    width, height = (1280, 720) if payload.aspect == "landscape" else (720, 1280)
+    width, height = {"landscape": (1280, 720), "portrait": (720, 1280), "square": (1080, 1080)}[payload.aspect]
     fps = 24
     output_path = VIDEO_DIR / f"sintu-phase4-{uuid.uuid4().hex}.mp4"
     try:
