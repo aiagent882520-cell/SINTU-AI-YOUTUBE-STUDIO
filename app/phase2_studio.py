@@ -133,6 +133,27 @@ class AutoProduceRequest(BaseModel):
 class RenderVideoRequest(BaseModel):
     aspect: str = Field(default="landscape", pattern=r"^(portrait|landscape|square)$")
     camera_moves: list[str] = Field(default_factory=list, max_length=80)
+    # Ordered editor manifest; scene numbers always refer to original Phase 1 scene IDs.
+    scene_edits: list[dict] = Field(default_factory=list, max_length=80)
+
+
+class CoDirectorRequest(BaseModel):
+    scene_number: int = Field(ge=1, le=80)
+    prompt: str = Field(default="", max_length=5000)
+    camera: str = Field(default="Static", max_length=40)
+    instruction: str = Field(default="Improve this documentary scene and suggest a camera shot.", max_length=1200)
+
+
+class FrameGenerationRequest(BaseModel):
+    frame_type: str = Field(pattern=r"^(start|end)$")
+    provider: str = Field(default="cloudflare_flux", pattern=r"^(cloudflare_flux|comfyui|veo)$")
+    prompt: str = Field(min_length=5, max_length=4000)
+    aspect: str = Field(default="landscape", pattern=r"^(portrait|landscape|square)$")
+
+
+class FrameUploadRequest(BaseModel):
+    frame_type: str = Field(pattern=r"^(start|end)$")
+    image_data: str = Field(min_length=100, max_length=22_000_000)
 
 
 class AutoFilmRequest(BaseModel):
@@ -1062,6 +1083,110 @@ def _run_render_command(command: list[str], timeout: int = 900):
                 span = int(job.get("progress_span", 85))
                 job["progress"] = min(95, base + int(span * completed / total))
                 job["message"] = f"FFmpeg चरण {completed}/{total} पूरे हुए।"
+
+
+@router.post("/projects/{project_id}/co-director")
+def co_director(project_id: str, payload: CoDirectorRequest, request: Request):
+    """Use the configured free text provider to analyze and improve one scene."""
+    project = _project(project_id, request)
+    scenes = project["output"]["scenes"]
+    if payload.scene_number > len(scenes):
+        raise HTTPException(status_code=404, detail="यह scene project में नहीं मिला।")
+    scene = scenes[payload.scene_number - 1]
+    from .ai_brain import generate_text
+    context = {
+        "topic": project.get("topic"),
+        "research_outline": project["output"].get("research_outline", [])[:12],
+        "scene": scene,
+        "current_prompt": payload.prompt or scene.get("image_prompt") or scene.get("visual_prompt") or "",
+        "camera": payload.camera,
+    }
+    instruction = (
+        "You are SINTU documentary AI Co-Director. Analyze only the supplied project context. "
+        "Do not invent facts or names. Return JSON with keys: analysis (Hindi), improvements (array of "
+        "short Hindi strings), camera_shot (English shot name), updated_prompt (English visual prompt). "
+        "Keep narration unchanged. The updated_prompt must be specific, scene-relevant, text-free, "
+        "and preserve historical accuracy. Context: " + json.dumps(context, ensure_ascii=False) +
+        " User request: " + payload.instruction
+    )
+    try:
+        result = generate_text(instruction, workflow="phase2_co_director")
+        raw = str(result.get("output") or "").strip()
+        candidate = phase1_studio._json_object_candidate(raw)
+        parsed = json.loads(candidate)
+        if not all(key in parsed for key in ("analysis", "improvements", "camera_shot", "updated_prompt")):
+            raise ValueError("missing response fields")
+        parsed["provider"] = result.get("provider", "configured free provider")
+        parsed["model"] = result.get("model")
+        return parsed
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="AI Co-Director उपलब्ध नहीं: free AI provider configure/online करें। कोई नकली सुझाव नहीं बनाया गया (" + type(exc).__name__ + ")।") from None
+
+
+@router.post("/projects/{project_id}/scenes/{scene_number}/frames/generate")
+def generate_scene_frame(project_id: str, scene_number: int, payload: FrameGenerationRequest, request: Request):
+    project = _project(project_id, request)
+    if scene_number > len(project["output"]["scenes"]):
+        raise HTTPException(status_code=404, detail="यह scene project में नहीं मिला।")
+    if payload.provider == "veo":
+        raise HTTPException(status_code=403, detail="Veo 3.1 Paid Locked है। अभी ₹0 mode में कोई paid request नहीं भेजी गई। Revenue और Owner की स्पष्ट मंजूरी के बाद ही unlock होगा।")
+    width, height = {"portrait": (768, 1360), "landscape": (1360, 768), "square": (1024, 1024)}[payload.aspect]
+    prompt = payload.prompt + " Cinematic documentary frame, scene-specific composition, no text, no subtitles, no watermark."
+    try:
+        if payload.provider == "cloudflare_flux":
+            generated = _cloudflare_workers_ai_image(prompt)
+            if generated is None:
+                raise HTTPException(status_code=503, detail="Cloudflare FLUX उपलब्ध नहीं हुआ। CLOUDFLARE_ACCOUNT_ID और CLOUDFLARE_API_TOKEN, Workers AI permission तथा quota जाँचें।")
+            raw, model = generated
+            provider = "Cloudflare Workers AI · FLUX.1 schnell"
+        else:
+            status = comfyui_client.image_workflow_status()
+            if not status.get("available"):
+                raise HTTPException(status_code=503, detail="ComfyUI तैयार नहीं है: " + str(status.get("reason") or "API workflow configure करें।"))
+            raw = comfyui_client.generate_image_bytes(prompt, width, height)
+            model = "configured ComfyUI workflow"
+            provider = "ComfyUI Local AI"
+        image_id, image, path = image_generator._save_generated_image(raw)
+        metadata = {"image_id": image_id, "provider": provider, "model": model,
+                    "source": "scene_frame_generation", "frame_type": payload.frame_type,
+                    "scene": scene_number, "prompt": payload.prompt,
+                    "ai_generated_by_sintu": True, "created_at": datetime.now(timezone.utc).isoformat()}
+        image_generator._write_image_sidecar(path, metadata)
+        asset_id = _save_asset(_owner(request), project_id, scene_number,
+                               payload.frame_type + "_frame", path, metadata)
+        return {"asset_id": asset_id, "url": f"/api/phase2/assets/{asset_id}",
+                "provider": provider, "model": model, "frame_type": payload.frame_type,
+                "notice": "असली image provider से frame बना और project में सुरक्षित हुआ।"}
+    except HTTPException:
+        raise
+    except comfyui_client.ComfyUIUnavailable as exc:
+        raise HTTPException(status_code=502, detail="ComfyUI frame generation असफल: " + str(exc)) from None
+
+
+@router.post("/projects/{project_id}/scenes/{scene_number}/frames/upload")
+def upload_scene_frame(project_id: str, scene_number: int, payload: FrameUploadRequest, request: Request):
+    project = _project(project_id, request)
+    if scene_number > len(project["output"]["scenes"]):
+        raise HTTPException(status_code=404, detail="यह scene project में नहीं मिला।")
+    match = re.fullmatch(r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)", payload.image_data)
+    if not match:
+        raise HTTPException(status_code=422, detail="केवल PNG/JPG/WEBP frame स्वीकार है।")
+    try:
+        raw = base64.b64decode(match.group(2), validate=True)
+        if not 128 <= len(raw) <= MAX_UPLOAD_IMAGE_BYTES:
+            raise ValueError("image size")
+        image_id, image, path = image_generator._save_generated_image(raw)
+        metadata = {"image_id": image_id, "provider": "User upload", "source": "user_frame_upload",
+                    "frame_type": payload.frame_type, "scene": scene_number,
+                    "ai_generated_by_sintu": False, "created_at": datetime.now(timezone.utc).isoformat()}
+        image_generator._write_image_sidecar(path, metadata)
+        asset_id = _save_asset(_owner(request), project_id, scene_number,
+                               payload.frame_type + "_frame", path, metadata)
+        return {"asset_id": asset_id, "url": f"/api/phase2/assets/{asset_id}", "provider": "User upload"}
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=422, detail="Frame image invalid या unreadable है: " + str(exc)[:160]) from None
 
 
 @router.post("/projects/{project_id}/render")
