@@ -90,8 +90,8 @@
  });
  const nav=document.querySelector(".premium-bottom-nav");
  function setMobileTab(tab){
-   document.body.classList.toggle("mobile-tools-mode",tab==="tools");
-   document.body.classList.toggle("mobile-projects-mode",tab==="projects");
+   document.body.classList.toggle("mobile-tools-mode",tab==="tools"||tab==="projects");
+   document.body.classList.remove("mobile-projects-mode");
    if(nav)nav.querySelectorAll("a").forEach(a=>a.classList.toggle("active",a.dataset.mobileTab===tab));
  }
  if(nav){
@@ -100,7 +100,7 @@
      const tab=link.dataset.mobileTab;
      if(tab==="profile")return;
      event.preventDefault();
-     setMobileTab(tab==="projects"?"tools":tab);
+     setMobileTab(tab);
      if(tab==="projects"){
        const target=document.getElementById("offlineMediaPanel");
        if(target)window.setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"start"}),80);
