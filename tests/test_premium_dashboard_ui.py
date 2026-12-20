@@ -45,3 +45,14 @@ def test_premium_category_visuals_are_bundled_svg_artwork():
         assert asset.is_file()
         assert "<svg" in asset.read_text(encoding="utf-8")
         assert f"/static/category-{category}.svg" in css
+
+
+
+def test_android_touch_phone_uses_reference_mobile_shell_even_in_desktop_site_mode():
+    css = (STATIC / "premium_dashboard.css").read_text(encoding="utf-8")
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert "@media (hover:none) and (pointer:coarse)" in css
+    assert "grid-template-columns:repeat(4,minmax(0,1fr))" in css
+    assert "main> :not(.premium-dashboard):not(.premium-bottom-nav){display:none!important}" in css
+    assert "/static/premium_dashboard.css?v=4" in html
+    assert "/static/agent_catalog.css?v=2" in html
