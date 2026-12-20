@@ -1076,6 +1076,27 @@ def _latest_project_assets(project_id: str, owner: str, asset_type: str) -> dict
     return latest
 
 
+def _timeline_transition_graph(scene_durations, transitions):
+    filters=[]; pv,pa='[0:v]','[0:a]'; cumulative=float(scene_durations[0]); overlap_total=0.0
+    for i in range(1,len(scene_durations)):
+        mode=transitions[i-1] if i-1<len(transitions) else 'crossfade'
+        if mode not in {'cut','crossfade','fade_black'}: raise ValueError('unsupported transition')
+        overlap=0.001 if mode=='cut' else min(0.8,max(0.05,min(scene_durations[i-1],scene_durations[i])/3.0))
+        name='fadeblack' if mode=='fade_black' else 'fade'; vl,al=f'[v{i}]',f'[a{i}]'; offset=max(0.0,cumulative-overlap)
+        filters.append(f'{pv}[{i}:v]xfade=transition={name}:duration={overlap:.3f}:offset={offset:.3f}{vl}')
+        filters.append(f'{pa}[{i}:a]acrossfade=d={overlap:.3f}:c1=tri:c2=tri{al}')
+        pv,pa=vl,al; cumulative+=float(scene_durations[i]); overlap_total+=overlap
+    return filters,pv,pa,max(0.1,sum(scene_durations)-overlap_total)
+
+def _custom_audio_mix_filter(duration):
+    return (f'[0:v]{{subtitle_filter}}[v];[0:a]aformat=sample_rates=48000:channel_layouts=stereo[main];'
+            f'[1:a]volume=0.126,atrim=duration={duration:.3f},asetpts=PTS-STARTPTS[custom];'
+            f'[custom][main]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[ducked];'
+            f'[main][ducked]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[a]')
+
+def _has_roman_hindi(text):
+    return bool(re.search(r'[A-Za-z]',str(text or '')))
+
 def _escape_subtitle_filter_path(path: Path) -> str:
     value = str(path.resolve()).replace("\\", "\\\\")
     for char in (":", "'", ",", "[", "]"):
