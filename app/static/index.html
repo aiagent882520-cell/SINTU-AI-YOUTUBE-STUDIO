@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/production_studio.css">
   <link rel="stylesheet" href="/static/premium_dashboard.css?v=3">
+  <link rel="stylesheet" href="/static/agent_catalog.css?v=1">
 </head>
 <body>
   <header class="top premium-top">
@@ -29,7 +30,7 @@
     <a href="/phase1?focus=research" data-feature="ai_assistant"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11 19a8 8 0 1 1 5.65-2.35L21 21M11 7v8M7 11h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Research</a>
     <a href="/phase1" data-feature="ai_assistant"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4l11-11a2.1 2.1 0 0 0-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Script Writer</a>
     <a href="/phase2" data-feature="video_editor"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h11v14H4zM15 10l5-3v10l-5-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Video Creator</a>
-<a href="#create" data-feature="ai_assistant"><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span> AI Tools</a>
+<a href="#agentCatalogPanel" data-feature="agents"><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span> AI Tools</a>
     <a href="#videoEditor" data-feature="video_editor"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Editor</a>
     <a href="#offlineMediaPanel" data-feature="media_library"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v14H4zM8 9h8M8 13h8M8 17h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Projects / Video Library</a>
     <a href="#youtubeAdminPanel" data-feature="youtube"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg> Upload</a>
@@ -67,7 +68,7 @@
       </section>
     </div>
   </section>
-  <nav class="premium-bottom-nav" aria-label="Mobile navigation"><a class="active" href="#dashboard" data-mobile-tab="home"><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5M5.5 9v11h13V9M9 20v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Home</a><a href="#create" data-mobile-tab="tools"><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Tools</a><a href="#offlineMediaPanel" data-mobile-tab="projects"><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v14H4zM8 9h8M8 13h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Projects</a><a href="/panels" data-mobile-tab="profile"><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 8 0 0 1 16 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Profile</a></nav>
+  <nav class="premium-bottom-nav" aria-label="Mobile navigation"><a class="active" href="#dashboard" data-mobile-tab="home"><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5M5.5 9v11h13V9M9 20v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Home</a><a href="#agentCatalogPanel" data-mobile-tab="tools"><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Tools</a><a href="#offlineMediaPanel" data-mobile-tab="projects"><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5h16v14H4zM8 9h8M8 13h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Projects</a><a href="/panels" data-mobile-tab="profile"><span><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21a8 8 0 0 1 16 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Profile</a></nav>
     <section class="hero" id="legacyDashboard" data-feature="dashboard">
       <p class="eyebrow">SINTU AI YOUTUBE STUDIO · VIDEO PRODUCTION</p>
       <h2>Idea se <em>production plan</em> tak.</h2>
@@ -279,6 +280,30 @@
       <h3>Recent Production Runs</h3>
       <div id="agentSystemRuns" class="admin-list" aria-live="polite">Loading recent runs…</div>
     </section>
+
+    <section class="panel agent-catalog-panel" id="agentCatalogPanel" data-feature="agents">
+      <div class="panel-head"><div><h2>21-Stage Production Pipeline &amp; 61 Specialist Agents</h2><p>सभी catalog roles searchable हैं। Registered role का अर्थ लगातार चलने वाला background agent नहीं है।</p></div><button id="agentCatalogRefresh" class="secondary" type="button">Refresh live status</button></div>
+      <div class="agent-catalog-summary" id="agentCatalogSummary" role="status" aria-live="polite">Backend catalog और local model status लोड हो रहे हैं…</div>
+      <div class="agent-catalog-controls">
+        <label for="agentCatalogSearch">Search stages and agents</label><input id="agentCatalogSearch" type="search" placeholder="Agent, stage या काम खोजें…">
+        <label for="agentCatalogFilter">Category filter</label><select id="agentCatalogFilter"><option value="all">All categories</option><option value="research">Research &amp; Facts</option><option value="writing">Writing &amp; Strategy</option><option value="visual">Visual &amp; Animation</option><option value="audio">Voice &amp; Audio</option><option value="editing">Editing &amp; Quality</option><option value="publishing">Publishing &amp; Analytics</option><option value="management">Management &amp; System</option><option value="security">Security &amp; Compliance</option></select>
+      </div>
+      <section class="agent-catalog-subsection" aria-labelledby="agentPipelineHeading">
+        <div class="panel-head"><div><h3 id="agentPipelineHeading">21 Production Stages</h3><p>Pipeline plan/readiness only; stage executor लागू न होने पर execution का दावा नहीं किया जाता।</p></div><div class="agent-catalog-plan-controls"><label for="agentCatalogTopic">Topic</label><input id="agentCatalogTopic" value="भारत के 5 सबसे रहस्यमय प्राचीन मंदिर" maxlength="5000"><label for="agentCatalogFormat">Format</label><select id="agentCatalogFormat"><option value="documentary">Documentary</option><option value="youtube-shorts">YouTube Shorts</option><option value="youtube-long">Long YouTube video</option></select><button id="agentPipelinePlan" type="button">Build 21-stage plan</button></div></div>
+        <p id="agentPipelineNotice" class="muted" role="status" aria-live="polite">Build plan दबाकर backend से 21 stages और provider readiness लाएँ। यह planning है, stage execution नहीं।</p>
+        <div id="agentPipelineStages" class="agent-pipeline-grid"><p class="muted">21-stage plan अभी load नहीं हुआ है।</p></div>
+      </section>
+      <section class="agent-catalog-subsection" aria-labelledby="agentRolesHeading">
+        <div class="panel-head"><div><h3 id="agentRolesHeading">61 Core Specialist Agents</h3><p>हर role का live on-demand status और संबंधित workflow shortcut।</p></div><span id="agentCatalogCount" class="agent-catalog-count">0 / 61</span></div>
+        <div id="agentCatalogCards" class="agent-catalog-grid"><p class="muted">Agent registry लोड हो रही है…</p></div>
+      </section>
+      <section class="agent-catalog-run">
+        <h3>Run complete 61-agent validation</h3>
+        <p>यह एक full catalog run है: 61 registered roles, independent checker calls और final reviewers। Local Ollama आवश्यक है। Outputs, checker evidence और events SQLite में persist होंगे। यह हर card को अलग से चलाने का दावा नहीं करता और कोई paid API या YouTube publish शुरू नहीं करता।</p>
+        <button id="agentCatalogRun" type="button">Run all 61 agents + checkers</button>
+        <p id="agentCatalogRunNotice" class="muted" role="status" aria-live="polite">Run शुरू करने के लिए topic दें और button दबाएँ।</p>
+      </section>
+    </section>
     <section class="panel" id="adminPanel" hidden>
       <div class="panel-head"><div><h2>Owner Control Panel</h2><p>Owner-only: Admin/User accounts, per-feature permissions, access revoke aur security activity.</p></div><button id="adminRefresh" class="secondary" type="button">Refresh</button></div>
       <form id="adminUserForm" class="admin-user-form">
@@ -479,6 +504,11 @@
    <div><b>On-device queue</b><div id="offlineMediaQueue" class="draft-grid"></div></div>
    <div><b>Server library</b><div id="offlineMediaServerList" class="draft-grid"></div></div>
   </div>
+
+  <div class="agent-project-ledger">
+   <div class="panel-head"><div><h3>Agent Run History</h3><p>SQLite में saved production runs और checker evidence summary.</p></div><button id="agentProjectRunsRefresh" class="secondary" type="button">Refresh runs</button></div>
+   <div id="agentCatalogProjectRuns" class="agent-project-runs" aria-live="polite">Agent run history लोड हो रही है…</div>
+  </div>
  </section>
  <p class="muted small-note">Projects login account ke server par sync hote hain; server unavailable ho to local device fallback use hota hai. External OAuth, advanced video/image models, 3D/VR/AR engines aur platform approvals baad mein connect honge. Core project, plans, local rendering, memory, assets, versions aur independent checker queue abhi available hain.</p>
 </section>
@@ -510,6 +540,7 @@
 </main>
   <script src="/static/app.js"></script>
   <script src="/static/premium_dashboard.js" defer></script>
+  <script src="/static/agent_catalog.js" defer></script>
   <script src="/static/editor_history.js"></script>
   <script src="/static/production_studio.js"></script>
   <script src="/static/offline_media.js"></script>
