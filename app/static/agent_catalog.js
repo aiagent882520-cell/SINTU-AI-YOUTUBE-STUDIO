@@ -1,7 +1,7 @@
 (() => {
  "use strict";
  const $ = id => document.getElementById(id);
- const state = {agents:[], pipeline:[], localConfigured:false, recentRuns:[]};
+ const state = {agents:[], pipeline:[], localConfigured:false, capabilities:{}, recentRuns:[]};
  const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
  async function api(path, options={}) {
    const response = await fetch(path,{credentials:"same-origin",cache:"no-store",...options,headers:{"Accept":"application/json","Content-Type":"application/json",...(options.headers||{})}});
@@ -111,7 +111,13 @@
  function roleStatus(agent) {
    const active=state.recentRuns.some(run=>["running","reviewing"].includes(String(run.status).toLowerCase()) && String(run.current_role||"").toLowerCase()===agent.name.toLowerCase());
    if(active) return ["active","Active"];
-   if(agent.external_integration) return ["needs-key","Needs Key"];
+   if(agent.external_integration){
+     const n=agent.name.toLowerCase(),c=state.capabilities||{};
+     const ready=n.includes("youtube")||n.includes("scheduler")||n.includes("channel analytics")
+       ? Boolean(c.youtube_upload?.available||c.youtube_upload?.configured||c.youtube_analytics?.available||c.external_publishing_enabled)
+       : Boolean(c.meta_publish?.available||c.tiktok_publish?.available||c.external_publishing_enabled);
+     return ready?["ready","Ready · integration verified"]:["needs-key","Needs Key"];
+   }
    if(!state.localConfigured) return ["needs-key","Needs local model"];
    return ["ready","Ready · on-demand"];
  }
@@ -164,12 +170,13 @@
  async function refreshCatalog() {
    const summary=$("agentCatalogSummary");
    if(summary)summary.textContent="Live agent/provider status जाँचा जा रहा है…";
-   const results=await Promise.allSettled([api("/api/agents"),api("/api/providers"),api("/api/admin/agent-system/status")]);
+   const results=await Promise.allSettled([api("/api/agents"),api("/api/providers"),api("/api/admin/agent-system/status"),api("/api/capabilities")]);
    if(results[0].status!=="fulfilled") throw results[0].reason;
    const agentData=results[0].value;
    state.agents=Array.isArray(agentData.agents)?agentData.agents:[];
    if(results[1].status==="fulfilled")state.localConfigured=Boolean(results[1].value.local?.configured);
    if(results[2].status==="fulfilled")state.recentRuns=results[2].value.recent_runs||[];
+   if(results[3].status==="fulfilled")state.capabilities=results[3].value||{};
    renderAgents();renderStages();void renderProjectRuns();
    if(summary)summary.textContent=state.agents.length+" registered core roles · "+(state.localConfigured?"local model configured":"local model not configured")+
      " · "+state.recentRuns.length+" recent persisted runs. Registered roles run on demand; no background fleet is claimed.";
