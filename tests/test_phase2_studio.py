@@ -1287,6 +1287,7 @@ def test_render_transition_duration_is_defined_from_graph_before_audio_mix():
 def test_flow_external_mp4_ingest_saves_owner_scoped_clip(monkeypatch, tmp_path):
     import base64
     c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio, "VIDEO_DIR", tmp_path / "videos")
     project_id = create_project(c)
     # Minimal ISO BMFF signature is sufficient for this endpoint-level storage test.
     raw = b"\\x00\\x00\\x00\\x18ftypisom" + b"mock-mp4-payload"
