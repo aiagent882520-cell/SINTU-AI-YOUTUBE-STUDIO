@@ -179,7 +179,7 @@ def test_installable_app_shell(tmp_path, monkeypatch):
     assert "SHA-256" in app_script.text
     assert "backup-verify" in app_script.text
     assert "adminBackupHealth" in page.text
-    assert "sintu-studio-shell-v17" in worker.text
+    assert re.search(r'const CACHE_NAME = "sintu-studio-shell-v\d+";', worker.text), "Service Worker must declare a versioned cache name"
     assert "/static/offline.html" in worker.text
     assert 'id="flowPromptPreview"' in page.text
     assert 'id="aiChat"' in page.text
