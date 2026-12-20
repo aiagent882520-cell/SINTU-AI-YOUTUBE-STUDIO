@@ -1782,12 +1782,12 @@ def get_asset(asset_id: str, request: Request, download: int = 0):
     if not row:
         raise HTTPException(status_code=404, detail="Media asset not found.")
     kind = row["asset_type"]
-    base = AUDIO_DIR if kind in {"audio", "subtitle"} else image_generator.IMAGE_DIR
+    base = AUDIO_DIR if kind in {"audio", "subtitle", "custom_audio"} else image_generator.IMAGE_DIR
     stored_path = Path(row["path"])
     if kind == "video":
         base = VIDEO_DIR if stored_path.resolve().is_relative_to(VIDEO_DIR.resolve()) else DATA_DIR / "generated_videos" / "phase4"
     path = _safe_store(stored_path, base)
-    mime = "audio/mpeg" if kind == "audio" else "application/x-subrip; charset=utf-8" if kind == "subtitle" else "video/mp4" if kind == "video" else "image/jpeg"
+    mime = ("audio/wav" if stored_path.suffix.lower() == ".wav" else "audio/mp4" if stored_path.suffix.lower() in {".m4a", ".mp4"} else "audio/mpeg") if kind in {"audio", "custom_audio"} else "application/x-subrip; charset=utf-8" if kind == "subtitle" else "video/mp4" if kind == "video" else "image/jpeg"
     suffix = path.suffix.lower()
     filename = f"sintu-{kind}-scene-{row['scene_number']}{suffix}"
     return FileResponse(path, media_type=mime, filename=filename if download else None)

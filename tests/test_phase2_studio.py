@@ -1218,4 +1218,4 @@ def test_flow_audio_upload_saves_owner_scoped_asset(monkeypatch, tmp_path):
     assert response.json()["saved"] is True
     assert c.get(response.json()["url"]).status_code == 200
     denied = c.post(f"/api/phase2/projects/{project_id}/flow-audio", headers={"x-test-user": "other"}, json={"filename": "voice.mp3", "audio_data": data})
-    assert denied.status_code == 200
+    assert denied.status_code == 404
