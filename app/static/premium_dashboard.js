@@ -17,6 +17,7 @@
    const el=document.querySelector('[data-provider="'+name+'"]');
    if(!el)return;
    setState(el.querySelector(".premium-state"),state[0],state[1]);
+   el.title=detail||state[1];
    const small=el.querySelector("small");if(small)small.textContent=detail;
  }
  function check(label,state,detail) {
@@ -54,6 +55,8 @@
      providerCard("Groq",statusOf(Boolean(groq.configured)),groq.model||"Configured model not reported");
      providerCard("Ollama",statusOf(Boolean(local.configured)),local.backend||"Local model runtime");
      providerCard("Claude",statusOf(Boolean(claude.configured),!paid),paid?"Optional provider configuration":"Paid upgrades disabled by owner policy");
+     const readyProviderCount=[gemini.configured,openai.configured,local.configured,flowAvailable,groq.configured,paid&&claude.configured].filter(Boolean).length;
+     const readyCount=$("premiumToolReadyCount");if(readyCount)readyCount.textContent=readyProviderCount+" / 6 Ready";
      providerCard("ChatGPT",statusOf(Boolean(openai.configured),!paid),paid?"OpenAI API configuration":"Manual app bridge · API locked");
      const cf=providers.cloudflare||providers.cloudflare_workers_ai||{};
      const image=capabilities.image_generation||{};
@@ -83,6 +86,7 @@
      updateNotification((online?"API online. ":"API unavailable. ")+ready+"/4 automation capabilities verified. "+(missing.length?"Missing configuration: "+missing.join(", ")+".":"Provider configuration checks passed."));
    }catch(error){
      ["Gemini","Groq","Ollama","Claude","ChatGPT","Cloudflare","Flow"].forEach(name=>providerCard(name,["unknown","Unavailable"],"Status API unavailable"));
+     const readyCount=$("premiumToolReadyCount");if(readyCount)readyCount.textContent="— / 6";
      ["Research Bot","Script Generator","Video Builder","Upload Assistant"].forEach(name=>check(name,"Unknown","Backend status could not be verified"));
      setRing(0);
      updateNotification((online?"API online, ":"API offline, ")+"provider and automation status could not be verified.");
