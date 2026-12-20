@@ -9,6 +9,7 @@ CSS = (ROOT / "app/static/agent_catalog.css").read_text(encoding="utf-8")
 def test_agent_catalog_tools_tab_exposes_pipeline_and_all_core_agents():
     from app.agents import AGENTS
     assert len(AGENTS) == 61
+    assert all(f'\"{name}\":' in JS for name in AGENTS)
     assert 'id="agentCatalogPanel"' in HTML
     assert "21 Production Stages" in HTML
     assert "61 Core Specialist Agents" in HTML
