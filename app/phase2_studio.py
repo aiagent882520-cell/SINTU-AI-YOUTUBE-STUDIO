@@ -1845,6 +1845,11 @@ def put_flow_workspace(project_id: str, payload: FlowWorkspaceRequest, request: 
     if len(encoded.encode("utf-8")) > 2_000_000: raise HTTPException(status_code=413, detail="Flow workspace 2 MB से बड़ा है।")
     now = datetime.now(timezone.utc).isoformat()
     with _connect() as conn:
+        existing = conn.execute("SELECT workspace_json FROM phase2_flow_workspace WHERE project_id=? AND owner_username=?", (project_id, owner)).fetchone()
+        previous = json.loads(existing["workspace_json"]) if existing else {}
+        if "custom_audio_asset_id" not in workspace and previous.get("custom_audio_asset_id"):
+            workspace["custom_audio_asset_id"] = previous["custom_audio_asset_id"]
+        encoded = json.dumps(workspace, ensure_ascii=False, separators=(",", ":"))
         conn.execute("INSERT INTO phase2_flow_workspace(project_id,owner_username,workspace_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(project_id,owner_username) DO UPDATE SET workspace_json=excluded.workspace_json, updated_at=excluded.updated_at", (project_id, owner, encoded, now))
     return {"saved": True, "storage": "SQLite", "updated_at": now, "scene_count": len(scenes)}
 
