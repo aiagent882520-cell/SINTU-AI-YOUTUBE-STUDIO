@@ -1467,8 +1467,16 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             srt_copy.write_text(build_scene_srt(edited_scenes), encoding="utf-8")
             subtitle_filter = "subtitles=filename='" + _escape_subtitle_filter_path(srt_copy) + "':force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
             actual_render_duration = max(0.1, total_duration - crossfade_seconds * (len(scene_clips) - 1))
-            custom_assets = _latest_project_assets(project_id, owner, "custom_audio")
-            custom_audio = next(iter(custom_assets.values()), None)
+            custom_audio_id = workspace.get("custom_audio_asset_id") if workspace else None
+            custom_audio = None
+            if custom_audio_id:
+                with _connect() as conn:
+                    custom_row = conn.execute("SELECT id,path,metadata_json FROM phase2_assets WHERE id=? AND owner_username=? AND project_id=? AND asset_type='custom_audio'", (custom_audio_id, owner, project_id)).fetchone()
+                if custom_row:
+                    custom_audio = {"id": custom_row["id"], "path": custom_row["path"], "metadata": json.loads(custom_row["metadata_json"] or "{}")}
+            elif not workspace:
+                custom_assets = _latest_project_assets(project_id, owner, "custom_audio")
+                custom_audio = next(iter(custom_assets.values()), None)
             if custom_audio:
                 custom_path = _safe_store(Path(custom_audio["path"]), AUDIO_DIR)
                 graph = _custom_audio_mix_filter(actual_render_duration).replace("{subtitle_filter}", subtitle_filter)
@@ -1857,8 +1865,14 @@ def upload_flow_audio(project_id: str, payload: FlowAudioUploadRequest, request:
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     path = AUDIO_DIR / f"flow-{uuid.uuid4().hex}-{safe_name}"
     path.write_bytes(raw)
-    asset_id = _save_asset(_owner(request), project_id, 0, "custom_audio", path, {"filename": safe_name, "source": "user_upload"})
-    return {"saved": True, "asset_id": asset_id, "url": f"/api/phase2/assets/{asset_id}", "notice": "Custom audio asset saved; custom-track mix is not yet connected to final MP4."}
+    owner = _owner(request)
+    asset_id = _save_asset(owner, project_id, 0, "custom_audio", path, {"filename": safe_name, "source": "user_upload"})
+    with _connect() as conn:
+        row = conn.execute("SELECT workspace_json FROM phase2_flow_workspace WHERE project_id=? AND owner_username=?", (project_id, owner)).fetchone()
+        workspace = json.loads(row["workspace_json"]) if row else {}
+        workspace["custom_audio_asset_id"] = asset_id
+        conn.execute("INSERT INTO phase2_flow_workspace(project_id,owner_username,workspace_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(project_id,owner_username) DO UPDATE SET workspace_json=excluded.workspace_json,updated_at=excluded.updated_at", (project_id, owner, json.dumps(workspace, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+    return {"saved": True, "asset_id": asset_id, "url": f"/api/phase2/assets/{asset_id}", "notice": "Custom audio linked to SQLite Flow workspace and mixed under narration during Final MP4 render."}
 
 @router.get("/video-capabilities")
 def video_capabilities():
