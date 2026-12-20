@@ -43,7 +43,7 @@
      ]);
      const paid=Boolean(providers.paid_upgrades_allowed);
      const gemini=providers.gemini||{},groq=providers.groq||{},local=providers.local||{},claude=providers.claude||{},openai=providers.openai||{};
-     providerCard("Gemini",statusOf(Boolean(gemini.configured)),gemini.model||"Server configuration");
+     providerCard("Gemini",statusOf(Boolean(gemini.configured)),gemini.model||"Model not reported by backend");
      providerCard("Groq",statusOf(Boolean(groq.configured)),groq.model||"Server configuration");
      providerCard("Ollama",statusOf(Boolean(local.configured),false,Boolean(local.service_running)),local.backend||"Local model runtime");
      providerCard("Claude",statusOf(Boolean(claude.configured),!paid),paid?"Optional provider":"Paid upgrades disabled");
@@ -89,12 +89,36 @@
    location.href="/phase1?topic="+encodeURIComponent(query);
  });
  const nav=document.querySelector(".premium-bottom-nav");
+ function setMobileTab(tab){
+   document.body.classList.toggle("mobile-tools-mode",tab==="tools");
+   document.body.classList.toggle("mobile-projects-mode",tab==="projects");
+   if(nav)nav.querySelectorAll("a").forEach(a=>a.classList.toggle("active",a.dataset.mobileTab===tab));
+ }
  if(nav){
    nav.addEventListener("click",event=>{
-     const link=event.target.closest("a");if(!link)return;
-     nav.querySelectorAll("a").forEach(a=>a.classList.toggle("active",a===link));
+     const link=event.target.closest("a[data-mobile-tab]");if(!link)return;
+     const tab=link.dataset.mobileTab;
+     if(tab==="profile")return;
+     event.preventDefault();
+     setMobileTab(tab==="projects"?"tools":tab);
+     if(tab==="projects"){
+       const target=document.getElementById("offlineMediaPanel");
+       if(target)window.setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"start"}),80);
+     }else window.scrollTo({top:0,behavior:"smooth"});
    });
  }
+ document.querySelectorAll(".premium-action[href^='#']").forEach(link=>{
+   link.addEventListener("click",event=>{
+     if(!window.matchMedia("(max-width: 767px)").matches)return;
+     event.preventDefault();
+     setMobileTab("tools");
+     const target=document.querySelector(link.getAttribute("href"));
+     if(target)window.setTimeout(()=>target.scrollIntoView({behavior:"smooth",block:"start"}),80);
+   });
+ });
+ document.querySelectorAll(".premium-action[href^='/phase']").forEach(link=>{
+   link.addEventListener("click",()=>setMobileTab("home"));
+ });
  refreshDashboardStatus();
  window.setInterval(refreshDashboardStatus,60000);
 })();
