@@ -182,6 +182,25 @@
      if(!notice.hidden&&!notice.contains(event.target)&&!bell.contains(event.target)){notice.hidden=true;bell.setAttribute("aria-expanded","false");}
    });
  }
+ document.querySelector(".studio-sidebar")?.addEventListener("click",event=>{
+   const link=event.target.closest('a[href^="#"]');if(!link||window.matchMedia("(max-width: 767px)").matches)return;
+   const id=(link.getAttribute("href")||"").slice(1);if(!id)return;
+   event.preventDefault();
+   document.querySelectorAll("main .desktop-active-panel").forEach(node=>node.classList.remove("desktop-active-panel"));
+   if(id==="dashboard"){
+     document.body.classList.remove("desktop-panel-mode");
+     $("dashboard")?.scrollIntoView({behavior:"smooth",block:"start"});
+     return;
+   }
+   const target=$(id);if(!target)return;
+   const parent=target.parentElement;
+   const topLevel=parent?.tagName==="MAIN"?target:parent;
+   document.body.classList.add("desktop-panel-mode");
+   topLevel.classList.add("desktop-active-panel");
+   if(target!==topLevel)target.classList.add("desktop-active-panel");
+   target.hidden=false;topLevel.hidden=false;
+   topLevel.scrollIntoView({behavior:"smooth",block:"start"});
+ });
  const toggle=$("sidebarToggle");
  if(toggle)toggle.addEventListener("click",()=>{
    const collapsed=document.body.classList.toggle("sidebar-collapsed");
