@@ -6,6 +6,9 @@ catalog worker. Progress is derived only from persisted worker records.
 """
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -13,6 +16,12 @@ from .agents import AGENTS
 from .documentary_research import DOCUMENTARY_FORMAT_IDS, validate_documentary_evidence_for_production
 from .production_runtime import create_run, execute_run, get_run
 from .research_evidence_store import save_research_evidence
+
+
+def _evidence_db_path() -> Path:
+    root = Path(os.getenv("SINTU_DATA_DIR", str(Path(__file__).resolve().parent.parent))).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    return root / "sintu_studio.db"
 
 router = APIRouter(prefix="/api/automation", tags=["Unified Automation Engines"])
 
@@ -71,7 +80,7 @@ def start_automation_engine(
     if engine_id == "21" and payload.format_id in DOCUMENTARY_FORMAT_IDS:
         try:
             save_research_evidence(
-                __import__("pathlib").Path(__import__("os").getenv("SINTU_DATA_DIR", ".")) / "sintu_studio.db",
+                _evidence_db_path(),
                 run["id"], owner, payload.research_evidence, validation,
             )
         except Exception:

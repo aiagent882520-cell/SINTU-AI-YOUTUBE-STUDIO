@@ -1335,3 +1335,29 @@ def test_unified_automation_engines_use_existing_persistent_worker(monkeypatch, 
     assert status.json()["completed"] == 0
     assert status.json()["paid_auto_activation"] is False
     assert c.get(f"/api/automation/engines/21/runs/{started.json()['run_id']}").status_code == 409
+
+
+def test_unified_21_automation_engine_queues_format_aware_worker(monkeypatch, tmp_path):
+    from app import automation_engines
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    app = FastAPI()
+    app.include_router(automation_engines.router)
+
+    @app.middleware("http")
+    async def identity(request: Request, call_next):
+        request.state.user = {"username": "engine-owner"}
+        return await call_next(request)
+
+    monkeypatch.setattr(automation_engines, "execute_run", lambda run_id, owner: None)
+    c = TestClient(app)
+    started = c.post("/api/automation/engines/21/start", json={
+        "topic": "Transport documentary", "format_id": "youtube-long"
+    })
+    assert started.status_code == 200
+    assert started.json()["engine_id"] == "21"
+    assert started.json()["total"] == 21
+    status = c.get(f"/api/automation/engines/21/runs/{started.json()['run_id']}")
+    assert status.status_code == 200
+    assert status.json()["total"] == 21
+    assert status.json()["completed"] == 0
+    assert status.json()["pipeline_stage_execution_implemented"] is False
