@@ -93,6 +93,7 @@
      updateNotification((online?"API online, ":"API offline, ")+"provider and automation status could not be verified.");
    }
  }
+ document.querySelectorAll(".premium-topic>img").forEach(img=>img.addEventListener("error",()=>img.remove(),{once:true}));
  document.querySelectorAll("[data-category-open]").forEach(button=>{
    button.addEventListener("click",()=>{
      const id=button.getAttribute("data-category-open");
