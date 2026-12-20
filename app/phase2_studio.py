@@ -156,6 +156,11 @@ class FrameUploadRequest(BaseModel):
     image_data: str = Field(min_length=100, max_length=22_000_000)
 
 
+class ScenePromptUpdateRequest(BaseModel):
+    scene_number: int = Field(ge=1, le=80)
+    prompt: str = Field(min_length=5, max_length=5000)
+
+
 class AutoFilmRequest(BaseModel):
     topic: str = Field(min_length=3, max_length=4000)
     language: str = Field(default="hindi", pattern=r"^(hindi|english)$")
@@ -1125,6 +1130,28 @@ def co_director(project_id: str, payload: CoDirectorRequest, request: Request):
         raise HTTPException(status_code=503, detail="AI Co-Director उपलब्ध नहीं: free AI provider configure/online करें। कोई नकली सुझाव नहीं बनाया गया (" + type(exc).__name__ + ")।") from None
 
 
+@router.put("/projects/{project_id}/scene-prompt")
+def update_scene_prompt(project_id: str, payload: ScenePromptUpdateRequest, request: Request):
+    """Persist a Co-Director-approved visual prompt into the owner's Phase 1 project."""
+    project = _project(project_id, request)
+    scenes = project["output"]["scenes"]
+    if payload.scene_number > len(scenes):
+        raise HTTPException(status_code=404, detail="यह scene project में नहीं मिला।")
+    scene = scenes[payload.scene_number - 1]
+    scene["image_prompt"] = payload.prompt.strip()
+    scene["visual_prompt"] = payload.prompt.strip()
+    phase1_studio.ensure_schema()
+    with phase1_studio._connect() as conn:
+        cursor = conn.execute(
+            "UPDATE phase1_projects SET output_json=?, updated_at=? WHERE id=? AND owner_username=?",
+            (json.dumps(project["output"], ensure_ascii=False), datetime.now(timezone.utc).isoformat(),
+             project_id, _owner(request)),
+        )
+        if cursor.rowcount != 1:
+            raise HTTPException(status_code=404, detail="Project save नहीं हुआ; owner access verify करें।")
+    return {"saved": True, "scene_number": payload.scene_number, "prompt": payload.prompt.strip()}
+
+
 @router.post("/projects/{project_id}/scenes/{scene_number}/frames/generate")
 def generate_scene_frame(project_id: str, scene_number: int, payload: FrameGenerationRequest, request: Request):
     project = _project(project_id, request)
@@ -1229,9 +1256,8 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             trim_out = float(item.get("trim_out", 0))
         except (TypeError, ValueError):
             raise HTTPException(status_code=422, detail="Timeline scene number और trim values valid होने चाहिए।") from None
-        if number < 1 or number > len(scenes) or number in seen or not 0 <= trim_in <= 3600 or not 0 <= trim_out <= 3660:
-            raise HTTPException(status_code=422, detail="Timeline में duplicate/invalid scene number या trim range है।")
-        seen.add(number)
+        if number < 1 or number > len(scenes) or not 0 <= trim_in <= 3600 or not 0 <= trim_out <= 3660:
+            raise HTTPException(status_code=422, detail="Timeline में invalid scene number या trim range है।")
         camera = str(item.get("camera") or "")[:40]
         normalized_edits.append({"number": number, "trim_in": trim_in, "trim_out": trim_out, "camera": camera})
     edits = normalized_edits
@@ -1313,16 +1339,40 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                     f"zoompan=z='{zoom_expr}':x='{x_expr}':y='{y_expr}':"
                     f"d={frames}:s={width}x{height}:fps={fps},format=yuv420p"
                 )
-                _run_render_command([
-                    ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
-                    "-loop", "1", "-framerate", str(fps), "-i", str(image),
-                    "-ss", f"{trim_in:.3f}", "-i", str(audio), "-vf", zoom,
-                    "-af", f"apad=whole_dur={duration:.3f}", "-map", "0:v:0", "-map", "1:a:0",
-                    "-t", f"{duration:.3f}", "-r", str(fps), "-c:v", "libx264",
-                    "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
-                    "-shortest", "-movflags", "+faststart", str(scene_mp4),
-                ], timeout=600)
+                end_frame = end_frames.get(index)
+                if end_frame:
+                    end_image = _safe_store(Path(end_frame["path"]), image_generator.IMAGE_DIR)
+                    end_offset = max(0.0, duration - min(0.8, duration / 3.0))
+                    transition = min(0.8, duration / 3.0)
+                    frame_filter = (
+                        f"[0:v]{zoom}[v0];[1:v]{zoom}[v1];"
+                        f"[v0][v1]xfade=transition=fade:duration={transition:.3f}:"
+                        f"offset={end_offset:.3f}[v];"
+                        f"[2:a]atrim=duration={duration:.3f},asetpts=PTS-STARTPTS,"
+                        f"apad=whole_dur={duration:.3f}[a]"
+                    )
+                    _run_render_command([
+                        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                        "-loop", "1", "-framerate", str(fps), "-i", str(image),
+                        "-loop", "1", "-framerate", str(fps), "-i", str(end_image),
+                        "-ss", f"{trim_in:.3f}", "-i", str(audio),
+                        "-filter_complex", frame_filter, "-map", "[v]", "-map", "[a]",
+                        "-t", f"{duration:.3f}", "-r", str(fps), "-c:v", "libx264",
+                        "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+                        "-shortest", "-movflags", "+faststart", str(scene_mp4),
+                    ], timeout=600)
+                else:
+                    _run_render_command([
+                        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                        "-loop", "1", "-framerate", str(fps), "-i", str(image),
+                        "-ss", f"{trim_in:.3f}", "-i", str(audio), "-vf", zoom,
+                        "-af", f"apad=whole_dur={duration:.3f}", "-map", "0:v:0", "-map", "1:a:0",
+                        "-t", f"{duration:.3f}", "-r", str(fps), "-c:v", "libx264",
+                        "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+                        "-shortest", "-movflags", "+faststart", str(scene_mp4),
+                    ], timeout=600)
                 scene_clips.append(scene_mp4)
                 scene_durations.append(duration)
 
