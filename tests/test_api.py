@@ -1,4 +1,5 @@
 import sqlite3
+import re
 from fastapi.testclient import TestClient
 import csv
 import io
