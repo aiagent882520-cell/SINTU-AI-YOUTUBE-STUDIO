@@ -1302,7 +1302,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
     end_frames = _latest_project_assets(project_id, owner, "end_frame")
     subtitle_assets = _latest_project_assets(project_id, owner, "subtitle")
     if timeline_scenes:
-        edits = [{"number":int(x.get("sourceNumber") or x.get("number") or 0),"trim_in":x.get("trimIn",0),"trim_out":x.get("trimOut",x.get("duration",0)),"camera":x.get("camera","Static"),"duration":x.get("duration",0),"transition":x.get("transition") or workspace.get("config",{}).get("transition","crossfade")} for x in timeline_scenes if isinstance(x,dict)]
+        edits = [{"number":int(x.get("sourceNumber") or x.get("number") or 0),"trim_in":x.get("trimIn",0),"trim_out":x.get("trimOut",x.get("duration",0)),"camera":x.get("camera","Static"),"duration":x.get("duration",0),"transition":x.get("transition") or workspace.get("config",{}).get("transition","crossfade"),"external_clip_asset_id":x.get("externalClipAssetId")} for x in timeline_scenes if isinstance(x,dict)]
     else:
         edits = payload.scene_edits or [{"number":i,"trim_in":0,"trim_out":0,"camera":"","transition":"crossfade"} for i in range(1,len(scenes)+1)]
     if not edits or len(edits) > MAX_SCENES:
@@ -1329,10 +1329,10 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             raise HTTPException(status_code=422, detail=f"Scene {number}: Trim Out, Trim In से आगे होना चाहिए।")
         transition = str(item.get("transition") or "crossfade")
         if transition not in {"cut","crossfade","fade_black"}: raise HTTPException(status_code=422, detail="Timeline transition invalid.")
-        normalized_edits.append({"number":number,"trim_in":trim_in,"trim_out":trim_out,"camera":camera,"duration":float(item.get("duration") or 0),"transition":transition})
+        normalized_edits.append({"number":number,"trim_in":trim_in,"trim_out":trim_out,"camera":camera,"duration":float(item.get("duration") or 0),"transition":transition,"external_clip_asset_id":str(item.get("external_clip_asset_id") or "")})
     edits = normalized_edits
     missing_audio = [e["number"] for e in edits if e["number"] not in audio_assets]
-    missing_images = [e["number"] for e in edits if e["number"] not in image_assets and e["number"] not in start_frames]
+    missing_images = [e["number"] for e in edits if not e.get("external_clip_asset_id") and e["number"] not in image_assets and e["number"] not in start_frames]
     if missing_audio or missing_images or not subtitle_assets:
         details = []
         if missing_audio:
@@ -1359,8 +1359,15 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             for timeline_index, edit in enumerate(edits, 1):
                 index = edit["number"]
                 audio = _safe_store(Path(audio_assets[index]["path"]), AUDIO_DIR)
+                external_clip = None
+                if edit.get("external_clip_asset_id"):
+                    with _connect() as conn:
+                        clip_row = conn.execute("SELECT id,path FROM phase2_assets WHERE id=? AND owner_username=? AND project_id=? AND asset_type='external_clip'", (edit["external_clip_asset_id"], owner, project_id)).fetchone()
+                    if not clip_row:
+                        raise HTTPException(status_code=404, detail=f"Scene {index}: attached external MP4 clip नहीं मिला।")
+                    external_clip = _safe_store(Path(clip_row["path"]), VIDEO_DIR)
                 selected_frame = start_frames.get(index) or image_assets.get(index)
-                image = _safe_store(Path(selected_frame["path"]), image_generator.IMAGE_DIR)
+                image = _safe_store(Path(selected_frame["path"]), image_generator.IMAGE_DIR) if selected_frame else None
                 try:
                     source_duration = float(audio_assets[index]["metadata"].get("duration_seconds") or 0)
                 except (TypeError, ValueError):
@@ -1376,6 +1383,20 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 total_duration += duration
                 frames = max(1, int(round(duration * fps)))
                 scene_mp4 = work / f"scene-{index:03d}.mp4"
+                if external_clip:
+                    clip_cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-stream_loop", "-1",
+                        "-ss", f"{trim_in:.3f}", "-i", str(external_clip), "-ss", f"{trim_in:.3f}", "-i", str(audio),
+                        "-filter_complex",
+                        f"[0:v]scale={width*2}:{height*2}:force_original_aspect_ratio=increase,crop={width*2}:{height*2},fps={fps},trim=duration={duration:.3f},setpts=PTS-STARTPTS,format=yuv420p[v];"
+                        f"[1:a]atrim=duration={duration:.3f},asetpts=PTS-STARTPTS,apad=whole_dur={duration:.3f}[a]",
+                        "-map", "[v]", "-map", "[a]", "-t", f"{duration:.3f}", "-r", str(fps),
+                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-shortest",
+                        "-movflags", "+faststart", str(scene_mp4)]
+                    _run_render_command(clip_cmd, timeout=600)
+                    scene_clips.append(scene_mp4)
+                    scene_durations.append(duration)
+                    continue
                 # Use the editor's per-scene camera choice when supplied. These are
                 # deterministic 2D FFmpeg moves, not a claim of 3D camera simulation.
                 requested_motion = edit["camera"] or (payload.camera_moves[index - 1] if index - 1 < len(payload.camera_moves) else "")
