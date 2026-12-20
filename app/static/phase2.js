@@ -57,7 +57,7 @@ $("renderFinalVideo").addEventListener("click",async()=>{
   $("renderNotice").textContent="FFmpeg सभी scene MP3, images और SRT को जोड़कर MP4 बना रहा है। फोन पर कई मिनट लग सकते हैं…";
   $("renderPreview").hidden=true;$("renderPreview").innerHTML="";
   try{
-    const timelineDraft=(()=>{try{return JSON.parse(localStorage.getItem("sintu_flow_studio_v1_"+current.id)||"{}").scenes||[]}catch(e){return []}})();const started=await api("/api/phase2/projects/"+current.id+"/render-jobs",{method:"POST",body:JSON.stringify({aspect:($("flowAspect")?.value==="1:1"?"square":$("flowAspect")?.value==="9:16"?"portrait":"landscape"),camera_moves:timelineDraft.map(s=>s.camera||"Static"),scene_edits:timelineDraft.map((s,i)=>({number:Number(s.number||i+1),trim_in:Number(s.trimIn||0),trim_out:Number(s.trimOut||0),camera:s.camera||"Static"}))})});
+    const timelineDraft=(()=>{try{return JSON.parse(localStorage.getItem("sintu_flow_studio_v1_"+current.id)||"{}").scenes||[]}catch(e){return []}})();const started=await api("/api/phase2/projects/"+current.id+"/render-jobs",{method:"POST",body:JSON.stringify({aspect:($("flowAspect")?.value==="1:1"?"square":$("flowAspect")?.value==="9:16"?"portrait":"landscape"),camera_moves:timelineDraft.map(s=>s.camera||"Static"),scene_edits:timelineDraft.map((s,i)=>({number:Number(s.sourceNumber||s.number||i+1),trim_in:Number(s.trimIn||0),trim_out:Number(s.trimOut||0),camera:s.camera||"Static"}))})});
     let job=started;
     while(job.status==="queued"||job.status==="running"){
       $("renderNotice").textContent="Background Render · "+job.progress+"% · "+job.message;
