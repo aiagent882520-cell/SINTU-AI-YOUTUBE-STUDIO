@@ -11,7 +11,8 @@
  }
  function category(name) {
    const n=name.toLowerCase();
-   if(/security|privacy|cyber|copyright|fact checker|qa|quality|compliance/.test(n)) return "security";
+   if(/security|privacy|cyber|copyright|qa|quality|compliance/.test(n)) return "security";
+   if(/research|fact|trend|competitor|keyword|topic predictor/.test(n)) return "research";
    if(/youtube|publisher|social media|scheduler|distribution|analytics|ctr|revenue|sponsorship|affiliate|hashtag|thumbnail|title|description|comment|reply|spam|community/.test(n)) return "publishing";
    if(/voice|narrat|music|sound|audio|subtitle|recording/.test(n)) return "audio";
    if(/video editor|editor|render|editing|color correction|compositing/.test(n)) return "editing";
@@ -220,5 +221,9 @@
  $("agentCatalogRun")?.addEventListener("click",runCatalog);
  $("agentProjectRunsRefresh")?.addEventListener("click",()=>refreshCatalog().catch(error=>{const n=$("agentCatalogProjectRuns");if(n)n.textContent="Run history unavailable: "+error.message;}));
  refreshCatalog().catch(error=>{const n=$("agentCatalogSummary");if(n)n.textContent="Agent catalog unavailable: "+error.message;});
+ window.setInterval(()=>{
+   if(state.recentRuns.some(run=>["queued","running","reviewing"].includes(String(run.status).toLowerCase())))
+     refreshCatalog().catch(()=>{});
+ },12000);
  buildPipeline();
 })();
