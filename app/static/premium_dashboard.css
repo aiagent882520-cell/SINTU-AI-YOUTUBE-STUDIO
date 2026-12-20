@@ -46,3 +46,5 @@ body:has(.studio-sidebar) main{width:min(1500px,calc(100% - 275px));margin:22px 
  .stats{grid-template-columns:repeat(2,1fr)}
 }
 @media(max-width:380px){.premium-action{min-height:82px;padding:10px;font-size:11px}.premium-action span{font-size:21px}.premium-hero h2{font-size:22px}}
+
+.hero#legacyDashboard{display:none!important}
