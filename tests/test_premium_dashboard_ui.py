@@ -15,6 +15,8 @@ def test_premium_home_has_reference_actions_and_four_mobile_tabs():
     assert 'data-topic="Transport"' in html
     assert 'data-topic="Wildlife"' in html
     assert 'data-topic="Government"' in html
+    assert 'id="sintuVideoLibrary"' in html
+    assert '/static/sintu_video_library.js?v=1' in html
 
 
 def test_premium_dashboard_uses_real_status_and_configured_gemini_model():
@@ -36,6 +38,7 @@ def test_premium_dashboard_mobile_layout_is_overflow_safe_and_tab_scoped():
     assert "body.mobile-tools-mode" in css
     assert "body.mobile-projects-mode" in css
     assert "body.mobile-projects-mode main>#productionStudio" in css
+    assert "body.mobile-projects-mode main>#sintuVideoLibrary" in css
 
 
 def test_premium_category_visuals_are_bundled_svg_artwork():
@@ -54,5 +57,5 @@ def test_android_touch_phone_uses_reference_mobile_shell_even_in_desktop_site_mo
     assert "@media (hover:none) and (pointer:coarse)" in css
     assert "grid-template-columns:repeat(4,minmax(0,1fr))" in css
     assert "main> :not(.premium-dashboard):not(.premium-bottom-nav){display:none!important}" in css
-    assert "/static/premium_dashboard.css?v=4" in html
+    assert "/static/premium_dashboard.css?v=7" in html
     assert "/static/agent_catalog.css?v=2" in html

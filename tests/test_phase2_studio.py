@@ -771,6 +771,8 @@ def test_cloudflare_provider_is_first_and_allowed_in_zero_cost_mode(monkeypatch)
 
 
 def test_documentary_cloudflare_prompt_appends_cinematic_style_suffix(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
     from types import SimpleNamespace
 
     c = client(monkeypatch, tmp_path)
@@ -854,6 +856,8 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
 
 
 def test_documentary_3d_prompt_uses_selected_style(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
     from types import SimpleNamespace
 
     c = client(monkeypatch, tmp_path)
@@ -1189,3 +1193,17 @@ def test_cloudflare_frame_generation_failure_is_visible_and_has_no_fallback(monk
     assert response.status_code == 503
     assert "Cloudflare FLUX उपलब्ध नहीं हुआ" in response.json()["detail"]
     assert "quota" in response.json()["detail"].lower()
+
+def test_flow_workspace_persists_owner_scoped_scene_manifest_in_sqlite(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    workspace = {"scenes": [{"number": 2, "sourceNumber": 2, "prompt": "A temple at sunrise", "camera": "Orbit", "trimIn": 0.5, "trimOut": 6, "transition": "fade_black"}], "ingredients": [{"id": "ing1", "name": "Sanchi", "kind": "Location", "description": "Stupa", "image": "data:image/png;base64,ignored"}], "config": {"mode": "frames", "aspect": "16:9", "style": "3d"}}
+    saved = c.put(f"/api/phase2/projects/{project_id}/flow-workspace", json={"workspace": workspace})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["storage"] == "SQLite"
+    loaded = c.get(f"/api/phase2/projects/{project_id}/flow-workspace")
+    assert loaded.status_code == 200
+    assert loaded.json()["workspace"]["scenes"][0]["camera"] == "Orbit"
+    assert loaded.json()["workspace"]["config"]["style"] == "3d"
+    assert "image" not in loaded.json()["workspace"]["ingredients"][0]
+    assert c.get(f"/api/phase2/projects/{project_id}/flow-workspace", headers={"x-test-user": "other"}).json()["workspace"] == {}
