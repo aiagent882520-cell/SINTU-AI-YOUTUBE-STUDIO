@@ -1305,6 +1305,6 @@ def test_phase2_html_has_no_duplicate_dom_ids():
     from pathlib import Path
     import re
     html = Path("app/static/phase2.html").read_text(encoding="utf-8")
-    ids = re.findall(r'\\bid=["\\']([^"\\']+)["\\']', html)
+    ids = re.findall(r"""\bid=["']([^"']+)["']""", html)
     duplicates = sorted({value for value in ids if ids.count(value) > 1})
     assert not duplicates, f"Duplicate DOM IDs: {duplicates}"
