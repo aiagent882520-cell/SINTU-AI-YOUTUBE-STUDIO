@@ -1271,10 +1271,10 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             raise HTTPException(status_code=422, detail="Timeline scene number और trim values valid होने चाहिए।") from None
         if number < 1 or number > len(scenes) or not 0 <= trim_in <= 3600 or not 0 <= trim_out <= 3660:
             raise HTTPException(status_code=422, detail="Timeline में invalid scene number या trim range है।")
-        camera = str(item.get("camera") or "Static")[:40]
+        camera = str(item.get("camera") or "")[:40]
         allowed_cameras = {"Static", "Slow Push-In", "Dolly Zoom", "Pan Left", "Pan Right",
                            "Tilt Up", "Tilt Down", "Orbit", "Drone Aerial"}
-        if camera not in allowed_cameras:
+        if camera and camera not in allowed_cameras:
             raise HTTPException(status_code=422, detail=f"Scene {number}: चुना गया camera motion मान्य नहीं है।")
         if trim_out > 0 and trim_out <= trim_in:
             raise HTTPException(status_code=422, detail=f"Scene {number}: Trim Out, Trim In से आगे होना चाहिए।")
