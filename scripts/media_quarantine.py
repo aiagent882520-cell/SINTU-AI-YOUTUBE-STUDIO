@@ -82,7 +82,10 @@ def _publish_no_replace(temporary: Path, destination: Path) -> None:
             if error not in {errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP, errno.EPERM}:
                 raise OSError(error, os.strerror(error), str(destination))
     # Atomic, no-overwrite fallback for platforms without renameat2.
-    os.link(temporary, destination)
+    link = getattr(os, "link", None)
+    if not callable(link):
+        raise OSError(errno.ENOTSUP, "atomic no-replace publication is unavailable on this platform", str(destination))
+    link(temporary, destination)
 
 
 def copy_verified(root: Path, source: Path, destination: Path, expected_sha256: str) -> None:
