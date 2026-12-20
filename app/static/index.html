@@ -300,7 +300,8 @@
       <div id="agentSystemRuns" class="admin-list" aria-live="polite">Loading recent runs…</div>
     </section>
 
-    <section class="panel agent-catalog-panel" id="agentCatalogPanel" data-feature="agents">
+    <section class="panel automation-engines-panel" id="unifiedAutomationEngines" data-feature="agents"><h2>Unified Automation Engines</h2><p class="muted">Exactly two persistent workers · SQLite progress · Free ₹0</p><label for="dashboardAutomationTopic">Project topic</label><input id="dashboardAutomationTopic" maxlength="5000" placeholder="Enter video topic"><div class="automation-engine-row"><button type="button" data-automation-start="21">Agent 1 — 21 Automation</button><progress id="dashboardEngine21Progress" max="21" value="0"></progress><span id="dashboardEngine21Status">Stage 0/21 · Not started</span></div><div class="automation-engine-row"><button type="button" data-automation-start="61">Agent 2 — 61 Full Automation</button><progress id="dashboardEngine61Progress" max="61" value="0"></progress><span id="dashboardEngine61Status">Task 0/61 · Not started</span></div><p id="dashboardAutomationNotice" class="muted" role="status"></p></section>
+<section class="panel agent-catalog-panel" id="agentCatalogPanel" data-feature="agents">
       <div class="panel-head"><div><h2>21-Stage Production Pipeline &amp; 61 Specialist Agents</h2><p>सभी catalog roles searchable हैं। Registered role का अर्थ लगातार चलने वाला background agent नहीं है।</p></div><button id="agentCatalogRefresh" class="secondary" type="button">Refresh live status</button></div>
       <div class="agent-catalog-summary" id="agentCatalogSummary" role="status" aria-live="polite">Backend catalog और local model status लोड हो रहे हैं…</div>
       <div class="agent-catalog-controls">
@@ -562,7 +563,7 @@
   <script src="/static/app.js"></script>
   <script src="/static/premium_dashboard.js" defer></script>
   <script src="/static/sintu_video_library.js?v=1" defer></script>
-  <script src="/static/agent_catalog.js" defer></script>
+  <script src="/static/agent_catalog.js" defer></script><script src="/static/automation_engines.js?v=1" defer></script>
   <script src="/static/editor_history.js"></script>
   <script src="/static/production_studio.js"></script>
   <script src="/static/offline_media.js"></script>

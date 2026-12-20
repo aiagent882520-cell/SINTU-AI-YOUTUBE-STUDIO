@@ -24,7 +24,7 @@ function hydrate(){
  if(p&&p.id!==projectId){projectId=p.id;const saved=read();ingredients=saved.ingredients||ingredients;config=saved.config||config;}
  if(p&&p.scenes&&p.scenes.length){
   const savedScenes=Array.isArray(read().scenes)?read().scenes:[];
-  const serverScenes=p.scenes.map((x,i)=>({number:Number(x.scene||i+1),sourceNumber:Number(x.scene||i+1),title:x.purpose||("Scene "+(i+1)),prompt:x.image_prompt||x.visual_prompt||x.visual_description||"",duration:Number(x.duration_seconds||6),narration:x.dialogue_or_narration||x.narration||"",camera:"Static",ingredient_ids:[],startFrame:"",endFrame:"",trimIn:0,trimOut:Number(x.duration_seconds||6)}));
+  const serverScenes=p.scenes.map((x,i)=>({number:Number(x.scene||i+1),sourceNumber:Number(x.scene||i+1),title:x.purpose||("Scene "+(i+1)),prompt:x.image_prompt||x.visual_prompt||x.visual_description||"",duration:Number(x.duration_seconds||6),narration:x.dialogue_or_narration||x.narration||"",camera:"Static",ingredient_ids:[],startFrame:x.image_url||x.image||x.generated_image_url||"",endFrame:"",trimIn:0,trimOut:Number(x.duration_seconds||6)}));
   const savedBySource=new Map(savedScenes.map((prior,i)=>[Number(prior.sourceNumber||prior.number||i+1),prior]));
   // Phase 1 remains authoritative for scene count, narration and English prompts.
   // Preserve only editor-specific fields from a saved timeline draft.

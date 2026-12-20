@@ -1081,6 +1081,12 @@ def _latest_project_assets(project_id: str, owner: str, asset_type: str) -> dict
     return latest
 
 
+def _transition_crossfade_seconds(transitions):
+    """Return configured overlap; Cut has no overlap."""
+    durations = {"cut": 0.0, "crossfade": 0.6, "fade_black": 0.5}
+    return max((durations.get(str(mode or "crossfade").lower(), 0.6) for mode in transitions), default=0.0)
+
+
 def _timeline_transition_graph(scene_durations, transitions):
     filters=[]; pv,pa='[0:v]','[0:a]'; cumulative=float(scene_durations[0]); overlap_total=0.0
     for i in range(1,len(scene_durations)):
@@ -1473,7 +1479,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             filters, final_video, final_audio, actual_render_duration = _timeline_transition_graph(scene_durations, [e.get("transition", "crossfade") for e in edits[:-1]])
             # Use the graph helper duration: mixed Cut/Crossfade/Fade Black transitions
             # have different overlaps, and a one-scene render has no transition overlap.
-            crossfade_seconds = max((0.0 if e.get("transition") == "cut" else 0.6 if e.get("transition") == "crossfade" else 0.5 for e in edits[:-1]), default=0.0)
+            crossfade_seconds = _transition_crossfade_seconds([e.get("transition", "crossfade") for e in edits[:-1]])
             if len(scene_clips) == 1:
                 _run_render_command([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(scene_clips[0]), "-c", "copy", str(joined)], timeout=300)
             else:

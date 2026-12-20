@@ -1361,3 +1361,36 @@ def test_unified_21_automation_engine_queues_format_aware_worker(monkeypatch, tm
     assert status.json()["total"] == 21
     assert status.json()["completed"] == 0
     assert status.json()["pipeline_stage_execution_implemented"] is False
+
+
+def test_transition_crossfade_seconds_modes_and_single_scene():
+    assert phase2_studio._transition_crossfade_seconds([]) == 0.0
+    assert phase2_studio._transition_crossfade_seconds(["cut"]) == 0.0
+    assert phase2_studio._transition_crossfade_seconds(["crossfade"]) == 0.6
+    assert phase2_studio._transition_crossfade_seconds(["fade_black"]) == 0.5
+    assert phase2_studio._transition_crossfade_seconds(["cut", "crossfade", "fade_black"]) == 0.6
+
+
+def test_external_mp4_ingest_persists_clip_in_clips_folder(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    import base64
+    raw = b"\\x00\\x00\\x00\\x18ftypisom" + b"\\x00" * 24
+    data = "data:video/mp4;base64," + base64.b64encode(raw).decode("ascii")
+    response = c.post(f"/api/phase2/projects/{project_id}/flow-video",
+                      json={"filename": "external.mp4", "video_data": data})
+    assert response.status_code == 200
+    asset_id = response.json()["asset_id"]
+    with phase2_studio._connect() as conn:
+        row = conn.execute("SELECT path,asset_type FROM phase2_assets WHERE id=?", (asset_id,)).fetchone()
+    assert row["asset_type"] == "external_clip"
+    assert Path(row["path"]).parent.name == "clips"
+    assert Path(row["path"]).is_file()
+
+
+def test_phase2_html_has_no_duplicate_ids():
+    from pathlib import Path
+    import re
+    html = Path("app/static/phase2.html").read_text(encoding="utf-8")
+    ids = re.findall(r'\\bid=["\\\']([^"\\\']+)["\\\']', html)
+    assert len(ids) == len(set(ids)), "Duplicate DOM IDs found in phase2.html"
