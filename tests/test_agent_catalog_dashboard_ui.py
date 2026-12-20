@@ -29,7 +29,7 @@ def test_agent_catalog_uses_real_backend_status_and_persistent_validation_api():
     assert "Ready · on-demand" in JS
     assert "Needs Key" in JS
     assert "Active" in JS
-    assert "not a continuously running agent" in HTML
+    assert "Registered roles run on demand" in HTML
 
 
 def test_projects_tab_contains_persisted_agent_run_ledger():
