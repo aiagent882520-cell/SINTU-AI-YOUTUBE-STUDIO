@@ -55,8 +55,7 @@
      providerCard("Groq",statusOf(Boolean(groq.configured)),groq.model||"Configured model not reported");
      providerCard("Ollama",statusOf(Boolean(local.configured)),local.backend||"Local model runtime");
      providerCard("Claude",statusOf(Boolean(claude.configured),!paid),paid?"Optional provider configuration":"Paid upgrades disabled by owner policy");
-     const readyProviderCount=[gemini.configured,openai.configured,local.configured,flowAvailable,groq.configured,paid&&claude.configured].filter(Boolean).length;
-     const readyCount=$("premiumToolReadyCount");if(readyCount)readyCount.textContent=readyProviderCount+" / 6 Ready";
+
      providerCard("ChatGPT",statusOf(Boolean(openai.configured),!paid),paid?"OpenAI API configuration":"Manual app bridge · API locked");
      const cf=providers.cloudflare||providers.cloudflare_workers_ai||{};
      const image=capabilities.image_generation||{};
@@ -64,6 +63,8 @@
      providerCard("Cloudflare",statusOf(cfConfigured),cf.model||"Workers AI configuration from backend");
      const flowAvailable=Boolean($("openGoogleFlow"));
      providerCard("Flow",statusOf(flowAvailable),flowAvailable?"Prompt handoff control available":"Flow handoff unavailable");
+     const readyProviderCount=[gemini.configured,openai.configured,local.configured,flowAvailable,groq.configured,paid&&claude.configured].filter(Boolean).length;
+     const readyCount=$("premiumToolReadyCount");if(readyCount)readyCount.textContent=readyProviderCount+" / 6 Ready";
      const workflowIds=(workflows.workflows||[]).map(x=>x.id);
      const researchReady=workflowIds.includes("research") && Array.isArray(agents.agents);
      const textReady=Boolean(gemini.configured||groq.configured||local.configured);
