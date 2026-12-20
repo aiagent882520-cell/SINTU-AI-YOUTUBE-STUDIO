@@ -308,7 +308,12 @@
         <label for="agentCatalogSearch">Search stages and agents</label><input id="agentCatalogSearch" type="search" placeholder="Agent, stage या काम खोजें…">
         <label for="agentCatalogFilter">Category filter</label><select id="agentCatalogFilter"><option value="all">All categories</option><option value="research">Research &amp; Facts</option><option value="writing">Writing &amp; Strategy</option><option value="visual">Visual &amp; Animation</option><option value="audio">Voice &amp; Audio</option><option value="editing">Editing &amp; Quality</option><option value="publishing">Publishing &amp; Analytics</option><option value="management">Management &amp; System</option><option value="security">Security &amp; Compliance</option></select>
       </div>
-      <section class="agent-catalog-subsection" aria-labelledby="agentPipelineHeading">
+      <section class="agent-catalog-subsection unified-automation-engines" id="unifiedAutomationTools" aria-label="Unified automation engines">
+<h3>Unified Automation Engines</h3><p>Exactly two runners. Progress comes from persisted backend records.</p>
+<label for="dashboardAutomationTopic">Project topic</label><input id="dashboardAutomationTopic" maxlength="5000" value="भारत के 5 सबसे रहस्यमय प्राचीन मंदिर">
+<div><h4>Agent 1 — 21 Automation</h4><button type="button" id="dashboardRun21">Run 21 Automation</button><progress id="dashboardProgress21" max="21" value="0"></progress><p id="dashboardStatus21" role="status">Not started · Stage 0/21</p></div>
+<div><h4>Agent 2 — 61 Full Automation</h4><button type="button" id="dashboardRun61">Run 61 Full Automation</button><progress id="dashboardProgress61" max="61" value="0"></progress><p id="dashboardStatus61" role="status">Not started · Task 0/61</p></div></section>
+    <section class="agent-catalog-subsection" aria-labelledby="agentPipelineHeading">
         <div class="panel-head"><div><h3 id="agentPipelineHeading">21 Production Stages</h3><p>Pipeline plan/readiness only; stage executor लागू न होने पर execution का दावा नहीं किया जाता।</p></div><div class="agent-catalog-plan-controls"><label for="agentCatalogTopic">Topic</label><input id="agentCatalogTopic" value="भारत के 5 सबसे रहस्यमय प्राचीन मंदिर" maxlength="5000"><label for="agentCatalogFormat">Format</label><select id="agentCatalogFormat"><option value="documentary">Documentary</option><option value="youtube-shorts">YouTube Shorts</option><option value="youtube-long">Long YouTube video</option></select><button id="agentPipelinePlan" type="button">Build 21-stage plan</button></div></div>
         <p id="agentPipelineNotice" class="muted" role="status" aria-live="polite">Build plan दबाकर backend से 21 stages और provider readiness लाएँ। यह planning है, stage execution नहीं।</p>
         <div id="agentPipelineStages" class="agent-pipeline-grid"><p class="muted">21-stage plan अभी load नहीं हुआ है।</p></div>
@@ -562,6 +567,7 @@
 </main>
   <script src="/static/app.js"></script>
   <script src="/static/premium_dashboard.js" defer></script>
+  <script src="/static/unified_automation.js" defer></script>
   <script src="/static/sintu_video_library.js?v=1" defer></script>
   <script src="/static/agent_catalog.js" defer></script><script src="/static/automation_engines.js?v=1" defer></script>
   <script src="/static/editor_history.js"></script>

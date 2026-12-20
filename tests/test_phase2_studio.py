@@ -1395,3 +1395,20 @@ def test_phase2_html_has_no_duplicate_ids():
     html = Path("app/static/phase2.html").read_text(encoding="utf-8")
     ids = re.findall(r'\\bid=["\\\']([^"\\\']+)["\\\']', html)
     assert len(ids) == len(set(ids)), "Duplicate DOM IDs found in phase2.html"
+
+
+@pytest.mark.parametrize("modes,expected", [
+    (["cut"], 0.0), (["crossfade"], 0.6), (["fade_black"], 0.5),
+    (["cut", "crossfade", "fade_black"], 0.6), ([], 0.0),
+])
+def test_transition_crossfade_seconds_is_defined_for_active_modes(modes, expected):
+    assert phase2_studio._transition_crossfade_seconds(modes) == expected
+
+
+def test_phase2_has_single_external_clip_panel_and_unique_ids():
+    from pathlib import Path
+    import re
+    html = (Path(__file__).resolve().parents[1] / "app" / "static" / "phase2.html").read_text(encoding="utf-8")
+    assert html.count('id="externalClipImport"') == 1
+    ids = re.findall(r'\bid="([^"]+)"', html)
+    assert len(ids) == len(set(ids))
