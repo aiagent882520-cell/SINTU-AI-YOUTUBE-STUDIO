@@ -1209,9 +1209,34 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
     owner = _owner(request)
     audio_assets = _latest_project_assets(project_id, owner, "audio")
     image_assets = _latest_project_assets(project_id, owner, "image")
+    start_frames = _latest_project_assets(project_id, owner, "start_frame")
+    end_frames = _latest_project_assets(project_id, owner, "end_frame")
     subtitle_assets = _latest_project_assets(project_id, owner, "subtitle")
-    missing_audio = [i for i in range(1, len(scenes) + 1) if i not in audio_assets]
-    missing_images = [i for i in range(1, len(scenes) + 1) if i not in image_assets]
+    edits = payload.scene_edits or [
+        {"number": i, "trim_in": 0, "trim_out": 0, "camera": ""}
+        for i in range(1, len(scenes) + 1)
+    ]
+    if not edits or len(edits) > len(scenes):
+        raise HTTPException(status_code=422, detail="Timeline manifest में कम से कम 1 और project scenes से अधिक entries नहीं हो सकतीं।")
+    seen = set()
+    normalized_edits = []
+    for item in edits:
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=422, detail="Timeline manifest का scene record गलत है।")
+        try:
+            number = int(item.get("number"))
+            trim_in = float(item.get("trim_in", 0))
+            trim_out = float(item.get("trim_out", 0))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Timeline scene number और trim values valid होने चाहिए।") from None
+        if number < 1 or number > len(scenes) or number in seen or not 0 <= trim_in <= 3600 or not 0 <= trim_out <= 3660:
+            raise HTTPException(status_code=422, detail="Timeline में duplicate/invalid scene number या trim range है।")
+        seen.add(number)
+        camera = str(item.get("camera") or "")[:40]
+        normalized_edits.append({"number": number, "trim_in": trim_in, "trim_out": trim_out, "camera": camera})
+    edits = normalized_edits
+    missing_audio = [e["number"] for e in edits if e["number"] not in audio_assets]
+    missing_images = [e["number"] for e in edits if e["number"] not in image_assets and e["number"] not in start_frames]
     if missing_audio or missing_images or not subtitle_assets:
         details = []
         if missing_audio:
@@ -1233,21 +1258,29 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             scene_clips = []
             scene_durations = []
             total_duration = 0.0
-            for index in range(1, len(scenes) + 1):
+            for timeline_index, edit in enumerate(edits, 1):
+                index = edit["number"]
                 audio = _safe_store(Path(audio_assets[index]["path"]), AUDIO_DIR)
-                image = _safe_store(Path(image_assets[index]["path"]), image_generator.IMAGE_DIR)
+                selected_frame = start_frames.get(index) or image_assets.get(index)
+                image = _safe_store(Path(selected_frame["path"]), image_generator.IMAGE_DIR)
                 try:
-                    duration = float(audio_assets[index]["metadata"].get("duration_seconds") or 0)
+                    source_duration = float(audio_assets[index]["metadata"].get("duration_seconds") or 0)
                 except (TypeError, ValueError):
-                    duration = 0.0
-                if duration <= 0 or duration > 3600:
-                    duration, _ = _audio_duration_seconds(audio)
+                    source_duration = 0.0
+                if source_duration <= 0 or source_duration > 3600:
+                    source_duration, _ = _audio_duration_seconds(audio)
+                trim_in = min(edit["trim_in"], max(0.0, source_duration - 0.1))
+                trim_out = edit["trim_out"] if edit["trim_out"] > 0 else source_duration
+                # Trim-out beyond source audio is an intentional visual extension; audio is padded with silence.
+                duration = max(0.5, trim_out - trim_in)
+                if duration > 600:
+                    raise HTTPException(status_code=422, detail="एक scene की timeline duration अधिकतम 600 सेकंड हो सकती है।")
                 total_duration += duration
                 frames = max(1, int(round(duration * fps)))
                 scene_mp4 = work / f"scene-{index:03d}.mp4"
                 # Use the editor's per-scene camera choice when supplied. These are
                 # deterministic 2D FFmpeg moves, not a claim of 3D camera simulation.
-                requested_motion = payload.camera_moves[index - 1] if index - 1 < len(payload.camera_moves) else ""
+                requested_motion = edit["camera"] or (payload.camera_moves[index - 1] if index - 1 < len(payload.camera_moves) else "")
                 center_x = "iw/2-(iw/zoom/2)"
                 center_y = "ih/2-(ih/zoom/2)"
                 phase = f"on/{max(1, frames - 1)}"
@@ -1283,7 +1316,8 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 _run_render_command([
                     ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
                     "-loop", "1", "-framerate", str(fps), "-i", str(image),
-                    "-i", str(audio), "-vf", zoom, "-map", "0:v:0", "-map", "1:a:0",
+                    "-ss", f"{trim_in:.3f}", "-i", str(audio), "-vf", zoom,
+                    "-af", f"apad=whole_dur={duration:.3f}", "-map", "0:v:0", "-map", "1:a:0",
                     "-t", f"{duration:.3f}", "-r", str(fps), "-c:v", "libx264",
                     "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
@@ -1328,9 +1362,15 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                     "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
                     str(joined),
                 ], timeout=600)
-            subtitle = _safe_store(Path(next(iter(subtitle_assets.values()))["path"]), AUDIO_DIR)
+            # Rebuild subtitle timing in the exact edited timeline order. Trimmed/extended
+            # scenes use their visible narration span; source audio remains the authoritative voice track.
+            edited_scenes = []
+            for edit in edits:
+                original = scenes[edit["number"] - 1]
+                visible_duration = max(0.5, (edit["trim_out"] or float(audio_assets[edit["number"]]["metadata"].get("duration_seconds") or 6)) - edit["trim_in"])
+                edited_scenes.append({"dialogue_or_narration": original.get("dialogue_or_narration") or original.get("narration") or "", "duration_seconds": visible_duration})
             srt_copy = work / "captions.srt"
-            srt_copy.write_bytes(subtitle.read_bytes())
+            srt_copy.write_text(build_scene_srt(edited_scenes), encoding="utf-8")
             subtitle_filter = "subtitles=filename='" + _escape_subtitle_filter_path(srt_copy) + "':force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
             actual_render_duration = max(0.1, total_duration - crossfade_seconds * (len(scene_clips) - 1))
             ambience_value = os.getenv("SINTU_DOCUMENTARY_AMBIENCE_FILE", "").strip()
@@ -1388,7 +1428,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         if actual_duration <= 0 or "mp4" not in str(info.get("format", {}).get("format_name", "")):
             raise HTTPException(status_code=502, detail="Output container MP4 नहीं है या duration invalid है।")
         with _connect() as conn:
-            image_rows = conn.execute("SELECT metadata_json FROM phase2_assets WHERE owner_username=? AND project_id=? AND asset_type='image' ORDER BY scene_number", (owner, project_id)).fetchall()
+            image_rows = conn.execute("SELECT metadata_json FROM phase2_assets WHERE owner_username=? AND project_id=? AND asset_type IN ('image','start_frame','end_frame') ORDER BY scene_number", (owner, project_id)).fetchall()
         image_sources = [json.loads(row["metadata_json"]).get("source", "unknown") for row in image_rows]
         metadata = {
             "renderer": "FFmpeg", "render_label": "FFmpeg Motion (Ken Burns / crossfade; not AI video)",
@@ -1398,6 +1438,10 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             "topic": project.get("topic", "Untitled documentary"),
             "visual_style": project.get("output", {}).get("visual_style", "2d"),
             "aspect": payload.aspect, "width": width, "height": height, "fps": fps,
+            "timeline_order": [edit["number"] for edit in edits],
+            "timeline_edits_applied": True,
+            "start_frames_used": [e["number"] for e in edits if e["number"] in start_frames],
+            "end_frames_saved": [e["number"] for e in edits if e["number"] in end_frames],
             "duration_seconds": actual_duration, "expected_audio_seconds": round(total_duration, 3),
             "audio_video_sync": "per-scene MP3 muxed with its scene image; scene duration measured from MP3",
             "motion": "mandatory per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "motion_scene_count": len(scene_clips), "ambient_music_db": -18, "audio_stream_verified": True, "transitions": f"smooth FFmpeg xfade/acrossfade, target 0.8 seconds (actual {crossfade_seconds:.3f}s)", "ambience": "FFmpeg-generated multi-harmonic cinematic ambient music pad mixed at -18 dB; no external music file required", "subtitles": "SRT burned into video",
