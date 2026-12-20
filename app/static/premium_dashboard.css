@@ -237,3 +237,11 @@ main{max-width:100vw}
  .premium-action b{font-size:10px}
  .premium-topic{flex-basis:94px;width:94px;height:94px;min-height:94px}
 }
+
+@media(max-width:767px){
+ body.mobile-projects-mode main>.premium-dashboard{display:none!important}
+ body.mobile-projects-mode main>#productionStudio{display:block!important;width:100%;max-width:100%;margin:0}
+ body.mobile-projects-mode #productionStudio>*:not(#offlineMediaPanel){display:none!important}
+ body.mobile-projects-mode #productionStudio #offlineMediaPanel{display:block!important}
+ body.mobile-projects-mode #productionStudio #offlineMediaPanel .panel{display:block!important}
+}
