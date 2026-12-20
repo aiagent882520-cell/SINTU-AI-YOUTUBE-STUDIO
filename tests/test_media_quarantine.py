@@ -160,8 +160,7 @@ def test_atomic_publish_refuses_destination_collision(tmp_path):
 
 
 
-@pytest.mark.skipif(not hasattr(os, "link"), reason="os.link is unavailable")
-def test_non_linux_hardlink_fallback_is_atomic_and_no_replace(tmp_path, monkeypatch):
+def test_non_linux_fallback_is_atomic_or_fails_safely_when_hardlinks_are_unavailable(tmp_path, monkeypatch):
     source = tmp_path / "generated_videos" / "clip.mp4"
     source.parent.mkdir()
     source.write_bytes(b"original video bytes")
@@ -173,11 +172,17 @@ def test_non_linux_hardlink_fallback_is_atomic_and_no_replace(tmp_path, monkeypa
     }, apply=True)
 
     item = report["targets"][0]
-    destination = tmp_path / item["quarantine_copy"]
-    assert item["status"] == "COPIED_VERIFIED"
-    assert destination.read_bytes() == source.read_bytes()
+    if callable(getattr(os, "link", None)):
+        destination = tmp_path / item["quarantine_copy"]
+        assert item["status"] == "COPIED_VERIFIED"
+        assert destination.read_bytes() == source.read_bytes()
+        assert not list(destination.parent.glob(".sintu-quarantine-*"))
+    else:
+        assert item["status"] == "REJECTED"
+        assert "atomic no-replace publication is unavailable" in item["reason"]
+        assert not list((tmp_path / "media_quarantine").rglob("clip.mp4"))
+        assert not list((tmp_path / "media_quarantine").rglob(".sintu-quarantine-*"))
     assert source.read_bytes() == b"original video bytes"
-    assert not list(destination.parent.glob(".sintu-quarantine-*"))
 
 
 def test_concurrent_publishers_only_one_wins_without_overwrite(tmp_path):
