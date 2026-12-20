@@ -20,7 +20,8 @@ function addVideoPreview(label,videoUrl,videoId){
  if(!videoUrl)return;
  const parent=label.parentNode;let box=parent.querySelector("[data-agent-video-preview]");
  if(!box){box=document.createElement("div");box.dataset.agentVideoPreview="1";parent.appendChild(box);}
- box.innerHTML='<video controls playsinline preload="metadata" style="width:100%;max-height:420px;background:#000" src="'+String(videoUrl).replace(/&/g,"&amp;").replace(/"/g,"&quot;")+'"></video><a download href="'+String(videoUrl).replace(/&/g,"&amp;").replace(/"/g,"&quot;')+'">Download MP4</a>';
+ const safeUrl=String(videoUrl).replace(/&/g,"&amp;").replace(/"/g,"&quot;");
+ box.innerHTML='<video controls playsinline preload="metadata" style="width:100%;max-height:420px;background:#000" src="'+safeUrl+'"></video><a download href="'+safeUrl+'">Download MP4</a>';
  if(videoId)box.dataset.videoId=videoId;
 }
 function bind(prefix){
