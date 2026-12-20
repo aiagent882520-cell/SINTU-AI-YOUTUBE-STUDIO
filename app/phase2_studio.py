@@ -167,6 +167,7 @@ class FrameUploadRequest(BaseModel):
 class ScenePromptUpdateRequest(BaseModel):
     scene_number: int = Field(ge=1, le=80)
     prompt: str = Field(min_length=5, max_length=5000)
+    narration_devanagari: str | None = Field(default=None, max_length=4000)
 
 
 class AutoFilmRequest(BaseModel):
@@ -1149,7 +1150,7 @@ def co_director(project_id: str, payload: CoDirectorRequest, request: Request):
         "Do not invent facts or names. Return JSON with keys: analysis (Hindi), improvements (array of "
         "short Hindi strings), camera_shot (exactly one of Static, Slow Push-In, Dolly Zoom, Pan Left, "
         "Pan Right, Tilt Up, Tilt Down, Orbit, Drone Aerial), updated_prompt (English visual prompt). "
-        "Keep narration unchanged. The updated_prompt must be specific, scene-relevant, text-free, "
+        "Return narration_devanagari as complete pure Hindi narration in Devanagari script; rewrite Roman Hinglish naturally and do not leave Latin letters. The updated_prompt must be specific, scene-relevant, text-free, "
         "and preserve historical accuracy. Context: " + json.dumps(context, ensure_ascii=False) +
         " User request: " + payload.instruction
     )
@@ -1160,6 +1161,11 @@ def co_director(project_id: str, payload: CoDirectorRequest, request: Request):
         parsed = json.loads(candidate)
         if not all(key in parsed for key in ("analysis", "improvements", "camera_shot", "updated_prompt")):
             raise ValueError("missing response fields")
+        narration = str(parsed.get("narration_devanagari") or scene.get("dialogue_or_narration") or scene.get("narration") or "").strip()
+        if narration and _has_roman_hindi(narration):
+            raise HTTPException(status_code=422, detail="AI Co-Director narration में Roman/Hinglish अक्षर हैं; देवनागरी में rewrite करें।")
+        parsed["narration_devanagari"] = narration
+        parsed["narration_is_devanagari"] = bool(narration)
         parsed["provider"] = result.get("provider", "configured free provider")
         parsed["model"] = result.get("model")
         return parsed
@@ -1179,6 +1185,12 @@ def update_scene_prompt(project_id: str, payload: ScenePromptUpdateRequest, requ
     scene = scenes[payload.scene_number - 1]
     scene["image_prompt"] = payload.prompt.strip()
     scene["visual_prompt"] = payload.prompt.strip()
+    if payload.narration_devanagari is not None:
+        narration = payload.narration_devanagari.strip()
+        if not narration or _has_roman_hindi(narration):
+            raise HTTPException(status_code=422, detail="Narration केवल देवनागरी हिंदी में सेव हो सकती है।")
+        scene["dialogue_or_narration"] = narration
+        scene["narration"] = narration
     phase1_studio.ensure_schema()
     with phase1_studio._connect() as conn:
         cursor = conn.execute(
