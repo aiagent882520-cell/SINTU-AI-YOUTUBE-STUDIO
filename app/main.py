@@ -6477,3 +6477,36 @@ def production_run_status(run_id: str, request: Request):
 
 from . import photo_studio
 app.include_router(photo_studio.router)
+
+
+@app.post("/api/studio-flow/guide/pdf-text")
+async def studio_guide_pdf_text(request: Request):
+    """Extract a bounded text excerpt from a PDF for the guided composer."""
+    _studio_owner(request)
+    limit = 5 * 1024 * 1024
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > limit:
+            raise HTTPException(status_code=413, detail="PDF must be 5 MB or smaller.")
+    if not data.startswith(b"%PDF-"):
+        raise HTTPException(status_code=422, detail="Invalid PDF file.")
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        raise HTTPException(status_code=503, detail="Install pypdf from requirements.txt and restart.")
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted:
+            raise HTTPException(status_code=422, detail="Encrypted PDF is not supported.")
+        parts = []
+        for page in reader.pages[:10]:
+            parts.append((page.extract_text() or "")[:4000])
+        text = "\n".join(parts).strip()[:6000]
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=422, detail="Could not read this PDF.")
+    if not text:
+        raise HTTPException(status_code=422, detail="No selectable text found; scanned PDFs need OCR.")
+    return {"text": text, "pages": len(reader.pages), "note": "First 10 pages, up to 6000 characters; no OCR."}
