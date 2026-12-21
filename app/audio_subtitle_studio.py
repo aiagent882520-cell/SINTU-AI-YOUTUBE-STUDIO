@@ -1,6 +1,6 @@
 """Audio acting helpers, timed subtitle export and validated track records."""
 from __future__ import annotations
-import re,uuid,sqlite3,os
+import re,uuid,sqlite3,os,json,subprocess,shutil
 from pathlib import Path
 from fastapi import APIRouter,HTTPException,Request
 from pydantic import BaseModel,Field
@@ -24,30 +24,50 @@ def export_subtitles(cues,fmt="srt"):
  return ("WEBVTT\n\n" if fmt=="vtt" else "")+"\n".join(lines)
 class DialogueInput(BaseModel):
  character_id:str=Field(min_length=8,max_length=64);scene_id:str=Field(min_length=1,max_length=100)
- text:str=Field(min_length=1,max_length=5000);language:str=Field(pattern="^(Hindi|English|Gujarati)$")
+ text:str=Field(min_length=1,max_length=5000);language:str=Field(pattern="^(Hindi|English|Gujarati)$");start_s:float=Field(default=0,ge=0)
 class SubtitleInput(BaseModel):
  cues:list[dict];font:str=Field(default="Noto Sans Devanagari",max_length=100);size:int=Field(default=48,ge=12,le=120)
  color:str=Field(default="white",pattern="^(white|yellow|gold|black)$");position:str=Field(default="bottom",pattern="^(top|middle|bottom)$")
  outline:int=Field(default=2,ge=0,le=8);audio_duration_s:float=Field(gt=0)
 @router.post("/projects/{project_id}/dialogue")
-def dialogue(project_id:str,p:DialogueInput,request:Request):
- project=phase2_studio._project(project_id,request);owner=phase2_studio._owner(request)
- # Validate the character belongs to this project's saved casting and selected scene.
+async def dialogue(project_id:str,p:DialogueInput,request:Request):
+ phase2_studio._project(project_id,request);owner=phase2_studio._owner(request)
  with timeline_studio._connect() as c:
-  tables={x["name"] for x in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-  if not {"characters","scene_characters"}<=tables:raise HTTPException(409,"Casting schema is unavailable.")
-  char=c.execute("SELECT * FROM characters WHERE character_id=? AND project_id=?",(p.character_id,project_id)).fetchone()
+  char=c.execute("SELECT ch.* FROM characters ch WHERE ch.character_id=? AND ch.project_id=?",(p.character_id,project_id)).fetchone()
   if not char:raise HTTPException(404,"Character not found in this project.")
-  cast=c.execute("SELECT 1 FROM scene_characters WHERE character_id=? AND project_id=? AND scene_id=?",(p.character_id,project_id,p.scene_id)).fetchone()
+  cast=c.execute("SELECT 1 FROM scene_characters sc JOIN characters ch ON ch.character_id=sc.character_id WHERE sc.character_id=? AND ch.project_id=? AND sc.scene_id=?",(p.character_id,project_id,p.scene_id)).fetchone()
   if not cast:raise HTTPException(422,"Character is not assigned to this scene's cast list.")
-  voice=char["voice_identity"] if "voice_identity" in char.keys() else None
-  if not voice:raise HTTPException(422,"Character voice_identity is not configured.")
-  voice=voice.get(p.language) if isinstance(voice,dict) else str(voice)
-  if not voice:voice=LANG_VOICES[p.language]
- try:
-  import edge_tts
+  identity=str(char["voice_identity"] or "").strip()
+  if not identity:raise HTTPException(422,"Character voice_identity is not configured.")
+  try:identity_data=json.loads(identity)
+  except Exception:identity_data=None
+  voice=identity_data.get(p.language) if isinstance(identity_data,dict) else identity
+  aliases={"pratham":"hi-IN-MadhurNeural","priyamvada":"hi-IN-SwaraNeural"}
+  voice=aliases.get(str(voice).lower(),voice)
+  locale_prefix={"Hindi":"hi-","English":"en-","Gujarati":"gu-IN-"}[p.language]
+  if not voice or not str(voice).startswith(locale_prefix):
+   raise HTTPException(422,detail=f"Saved voice_identity must specify a {p.language} Edge Neural voice; selected language does not match this character identity.")
+ try:import edge_tts
  except ImportError:raise HTTPException(503,"Free edge-tts is not installed.") from None
- return {"accepted":False,"message":"Dialogue voice identity validated; use the dedicated edge-tts generation worker to create audio.","voice_identity":voice,"language":p.language,"scene_id":p.scene_id}
+ root=Path(os.getenv("SINTU_DATA_DIR",str(Path(phase2_studio._db_path()).parent))).resolve()
+ outdir=root/"generated_dialogue";outdir.mkdir(parents=True,exist_ok=True);target=outdir/(uuid.uuid4().hex+".mp3")
+ try:
+  await edge_tts.Communicate(p.text,str(voice)).save(str(target))
+ except Exception as exc:
+  target.unlink(missing_ok=True);raise HTTPException(502,detail="edge-tts dialogue generation failed: "+str(exc)[:240]) from None
+ ffprobe=shutil.which(os.getenv("SINTU_FFPROBE_BIN","ffprobe")) or shutil.which("ffprobe")
+ if not ffprobe:target.unlink(missing_ok=True);raise HTTPException(503,"FFprobe is required to measure generated dialogue duration.")
+ probe=subprocess.run([ffprobe,"-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(target)],capture_output=True,text=True,timeout=30,check=False)
+ try:duration=float(probe.stdout.strip()) if probe.returncode==0 else 0
+ except ValueError:duration=0
+ if duration<=0:target.unlink(missing_ok=True);raise HTTPException(502,"Generated dialogue duration could not be verified.")
+ with timeline_studio._connect() as c:
+  timeline_studio._ensure_project_tracks(c,project_id,owner)
+  track=c.execute("SELECT track_id,locked FROM timeline_tracks WHERE project_id=? AND owner_username=? AND code='A2'",(project_id,owner)).fetchone()
+  if track["locked"]:raise HTTPException(409,"A2 dialogue track is locked.")
+  order=c.execute("SELECT COALESCE(MAX(sort_order),-1)+1 AS n FROM timeline_clips WHERE track_id=?",(track["track_id"],)).fetchone()["n"]
+  c.execute("INSERT INTO timeline_clips VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(uuid.uuid4().hex,track["track_id"],project_id,owner,p.scene_id,str(target),p.start_s,duration,0,0,1,"cut",1,"{}",0,0,order))
+ return {"generated":True,"path":str(target),"duration_s":duration,"voice_identity":voice,"language":p.language,"track":"A2","scene_id":p.scene_id,"original_text":p.text}
 @router.post("/projects/{project_id}/subtitles/export")
 def subtitles(project_id:str,p:SubtitleInput,request:Request):
  phase2_studio._project(project_id,request)
