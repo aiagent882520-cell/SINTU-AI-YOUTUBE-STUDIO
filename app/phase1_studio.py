@@ -250,8 +250,8 @@ def _validate_documentary_output(output: dict, research: dict, visual_style: str
     if not source_ids:
         raise HTTPException(status_code=503, detail="Documentary fact gate: research source IDs उपलब्ध नहीं हैं।")
     required_style = (
-        "2D cinematic documentary illustration"
-        if visual_style == "2d" else "3D CGI photorealistic documentary render"
+        "hand-crafted 2D cinematic documentary film illustration"
+        if visual_style == "2d" else "photorealistic 3D CGI documentary render"
     )
     outline = output.get("research_outline") or []
     if not any(isinstance(item, dict) and str(item.get("question") or "").strip() for item in outline):
@@ -279,12 +279,12 @@ def _validate_documentary_output(output: dict, research: dict, visual_style: str
 def _enforce_documentary_visual_style(output: dict, visual_style: str) -> None:
     """Deterministically apply the selected visual style before strict validation."""
     required_style = (
-        "2D cinematic documentary illustration"
-        if visual_style == "2d" else "3D CGI photorealistic documentary render"
+        "hand-crafted 2D cinematic documentary film illustration"
+        if visual_style == "2d" else "photorealistic 3D CGI documentary render"
     )
     opposite_style = (
-        "3D CGI photorealistic documentary render"
-        if visual_style == "2d" else "2D cinematic documentary illustration"
+        "photorealistic 3D CGI documentary render"
+        if visual_style == "2d" else "hand-crafted 2D cinematic documentary film illustration"
     )
     for index, scene in enumerate(output.get("scenes") or [], 1):
         if not isinstance(scene, dict):
@@ -315,7 +315,7 @@ def _prompt(payload: GenerateInput, research: dict | None = None) -> str:
 - When narration says "Rudder/रडर", the image subject MUST be the modern steel cargo ship rudder: a vertical steel steering blade/fin mounted at the stern, shown underwater behind the propeller. A rudder is NOT a steering wheel. When narration says "propeller/प्रोपेलर", show the stern propeller blades, not a steering wheel.
 - Every ship image prompt must name the exact component and viewpoint (for example: "modern steel container ship rudder underwater at the stern, behind the propeller") and preserve the same modern vessel design across scenes.
 """
-    style_suffix = ("2D cinematic documentary illustration, dramatic lighting, rich architectural detail, 16:9" if payload.visual_style == "2d" else "3D CGI photorealistic documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9")
+    style_suffix = ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9" if payload.visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9")
     if payload.video_format == "documentary":
         documentary_instructions = f"""
 DOCUMENTARY VIDEO PRESET — ADVANCED MULTI-SCENE STORYBOARD ENGINE (MANDATORY):
