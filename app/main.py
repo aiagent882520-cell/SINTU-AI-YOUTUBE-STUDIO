@@ -131,6 +131,8 @@ app.include_router(studio_casting.jobs_router)
 app.include_router(provider_registry_router)
 app.include_router(i2v_studio_router)
 app.include_router(timeline_studio_router)
+from . import standalone_flow
+app.include_router(standalone_flow.router)
 app.include_router(audio_subtitle_studio_router)
 app.include_router(phase3_roles_router)
 app.include_router(automation_engines_router)

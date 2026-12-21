@@ -207,7 +207,9 @@ def render_timeline(project_id:str,request:Request,aspect:str="16:9",quality:str
  audio_tracks={t["track_id"]:t for t in tracks if t["code"].startswith("A") and t["visible"] and not t["muted"]}
  audio_clips=[x for x in active if x["track_id"] in audio_tracks]
  cmd=[os.getenv("SINTU_FFMPEG_BIN","ffmpeg"),"-y","-f","lavfi","-i",f"color=c=black:s={w}x{h}:r=30:d={total:.4f}"]
- for x in videos:cmd += ["-ss",str(x["trim_in_s"]),"-t",str(_clip_source_duration(x)),"-i",x["asset_path"]]
+ for x in videos:
+  if Path(x["asset_path"]).suffix.lower() in {".jpg",".jpeg",".png",".webp",".bmp"}: cmd += ["-loop","1","-framerate","30"]
+  cmd += ["-ss",str(x["trim_in_s"]),"-t",str(_clip_source_duration(x)),"-i",x["asset_path"]]
  video_count=len(videos)
  for x in audio_clips:cmd += ["-ss",str(x["trim_in_s"]),"-t",str(_clip_source_duration(x)),"-i",x["asset_path"]]
  filters=[];base="[0:v]"
@@ -249,7 +251,7 @@ def render_timeline(project_id:str,request:Request,aspect:str="16:9",quality:str
    filters.append(f"[{idx}:a]atempo={max(.5,min(2.0,float(x['speed']))):.4f},volume={gain:.4f},adelay={delay}|{delay},aresample=48000[{label}]");labels.append((label,track["code"]))
   narration=next((n for n,(label,code) in enumerate(labels) if code=="A1"),None);bgm=next((n for n,(label,code) in enumerate(labels) if code=="A3"),None)
   if narration is not None and bgm is not None:
-   filters.append(f"[aud{bgm}]volume={duck_gain:.4f}[bgmduck];[bgmduck][aud{narration}]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[ducked];[aud{narration}][ducked]amix=inputs=2:duration=longest:normalize=0[aout]")
+   filters.append(f"[aud{narration}]asplit=2[narr][side];[aud{bgm}]volume={duck_gain:.4f}[bgmduck];[bgmduck][side]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[ducked];[narr][ducked]amix=inputs=2:duration=longest:normalize=0[aout]")
    remaining=[f"[aud{n}]" for n,(label,code) in enumerate(labels) if n not in {narration,bgm}]
    if remaining:filters.append("[aout]"+"".join(remaining)+f"amix=inputs={len(remaining)+1}:duration=longest:normalize=0[aall]")
    else:filters.append("[aout]anull[aall]")
