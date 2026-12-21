@@ -66,8 +66,12 @@ class ComfyUIWanAdapter(Adapter):
     def submit_image(self, prompt, path):
         import uuid
         from pathlib import Path
-        base = os.getenv("COMFYUI_BASE_URL", "").rstrip("/")
-        if not base or not os.getenv("SINTU_I2V_WORKFLOW"):
+        from .comfyui_client import _base_url, ComfyUIUnavailable
+        try:
+            base = _base_url()
+        except ComfyUIUnavailable:
+            raise HTTPException(503, "Invalid self-hosted ComfyUI URL") from None
+        if not os.getenv("SINTU_I2V_WORKFLOW"):
             raise HTTPException(503, "Self-hosted ComfyUI and API workflow required")
         boundary = "sintu" + uuid.uuid4().hex
         path = Path(path)
@@ -118,10 +122,14 @@ class ComfyUIWanAdapter(Adapter):
             raise HTTPException(502, "ComfyUI video retrieval failed") from None
 
     def submit(self,prompt,image_url=None):
-        base=os.getenv("COMFYUI_BASE_URL","").rstrip("/"); path=os.getenv("SINTU_I2V_WORKFLOW","")
+        from .comfyui_client import _base_url, ComfyUIUnavailable, _load_api_workflow
+        try: base=_base_url()
+        except ComfyUIUnavailable: raise HTTPException(503,"Invalid self-hosted ComfyUI URL") from None
+        path=os.getenv("SINTU_I2V_WORKFLOW","")
         if not base or not path or not image_url: raise HTTPException(503,"ComfyUI URL, API workflow and server image filename required")
         try:
-            with open(path,encoding="utf-8") as f: data=json.load(f)
+            data, valid, reason = _load_api_workflow("SINTU_I2V_WORKFLOW", ("{{PROMPT}}", "{{IMAGE}}"))
+            if not valid: raise HTTPException(503, reason or "Invalid I2V workflow")
             def sub(v):
                 if isinstance(v,str): return v.replace("{{PROMPT}}",prompt).replace("{{IMAGE}}",image_url)
                 if isinstance(v,list): return [sub(x) for x in v]
