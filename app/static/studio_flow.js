@@ -276,8 +276,8 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     if (!input && !composerFiles.length) { dictate(); return; }
     if (planMode !== "free") { status.textContent = "Guided Agent केवल ₹0 mode में चलता है।"; return; }
     // Explicit growth requests draft metadata without publishing or spending.
-    if (/^(seo|growth|channel growth|earning|monetization|एसईओ|कमाई)(?:\\s|:|$)/i.test(input)) {
-      const topic = input.replace(/^(seo|growth|channel growth|earning|monetization|एसईओ|कमाई)\\s*:?[\\s]*/i, "").trim();
+    if (/^(seo|growth|channel growth|earning|monetization|एसईओ|कमाई)(?:\s|:|$)/i.test(input)) {
+      const topic = input.replace(/^(seo|growth|channel growth|earning|monetization|एसईओ|कमाई)\s*:?[\s]*/i, "").trim();
       if (!topic) { say("Agent", "SEO के बाद topic या script लिखें। उदाहरण: SEO: प्राचीन मंदिर"); return; }
       const platform = /instagram/i.test(topic) ? "instagram" : /facebook/i.test(topic) ? "facebook" : "youtube";
       agentBusy = true;
