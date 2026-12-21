@@ -56,7 +56,9 @@ def test_studio_job_cancel_and_retry_transitions(monkeypatch, tmp_path):
     assert retried["transitions"] == ["retrying", "queued"]
     with studio_casting._connect() as conn:
         row = conn.execute("SELECT status,retries FROM studio_jobs WHERE job_id='cancel-job'").fetchone()
+        events = conn.execute("SELECT from_status,to_status FROM studio_job_events WHERE job_id=? ORDER BY event_id", ("cancel-job",)).fetchall()
     assert row["status"] == "queued" and row["retries"] == 1
+    assert [(event["from_status"], event["to_status"]) for event in events] == [("queued", "cancelled"), ("cancelled", "retrying"), ("retrying", "queued")]
 
 
 def test_recover_interrupted_jobs_preserves_result_payload(monkeypatch, tmp_path):
