@@ -96,6 +96,7 @@ async def app_lifespan(application: FastAPI):
     try:
         phase3_roles.ensure_schema()
         studio_casting.ensure_schema()
+        studio_casting.recover_interrupted_jobs()
         recover_interrupted_runs()
         durable_render_queue.recover_expired_leases()
         production_factory_supervisor.start()

@@ -83,13 +83,21 @@ def ensure_schema() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_scene_characters_scene ON scene_characters(scene_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_studio_jobs_ready ON studio_jobs(status, available_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_studio_versions_entity ON studio_versions(entity_type, entity_id, version)")
-        # A process restart must not strand a job in 'processing'. The worker can safely retry it.
-        conn.execute("""UPDATE studio_jobs SET status='retrying', available_at=?, updated_at=?,
+
+
+
+def recover_interrupted_jobs() -> int:
+    """Run once during application startup, not during ordinary API requests."""
+    ensure_schema()
+    with _connect() as conn:
+        cur = conn.execute("""UPDATE studio_jobs SET status='retrying', available_at=?, updated_at=?,
             error_log=CASE WHEN error_log='' THEN 'Recovered after process restart' ELSE error_log || char(10) || 'Recovered after process restart' END
             WHERE status='processing' AND retries < max_retries""", (_now(), _now()))
+        recovered = cur.rowcount
         conn.execute("""UPDATE studio_jobs SET status='failed', updated_at=?,
             error_log=CASE WHEN error_log='' THEN 'Retry limit reached during restart recovery' ELSE error_log || char(10) || 'Retry limit reached during restart recovery' END
             WHERE status='processing' AND retries >= max_retries""", (_now(),))
+    return max(0, recovered)
 
 
 def _owner(request: Request) -> str:

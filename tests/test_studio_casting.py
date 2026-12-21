@@ -56,6 +56,7 @@ def test_processing_job_is_recovered_after_restart(tmp_path, monkeypatch):
             retries,max_retries,available_at,backoff_seconds,error_log,created_at,updated_at)
             VALUES('job-1','project-1','cast','processing','{}','{}',0,3,'2000-01-01T00:00:00+00:00',5,'','now','now')""")
     studio_casting.ensure_schema()
+    studio_casting.recover_interrupted_jobs()
     with sqlite3.connect(tmp_path / "sintu_studio.db") as conn:
         row = conn.execute("SELECT status,error_log FROM studio_jobs WHERE job_id='job-1'").fetchone()
     assert row[0] == "retrying"
