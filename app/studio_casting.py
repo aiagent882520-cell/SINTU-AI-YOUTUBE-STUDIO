@@ -85,6 +85,10 @@ def ensure_schema() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_locations_project ON locations(project_id, name)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_scene_characters_scene ON scene_characters(scene_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_studio_jobs_ready ON studio_jobs(status, available_at)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS studio_job_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, from_status TEXT NOT NULL,
+            to_status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_studio_job_events_job ON studio_job_events(job_id,event_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_studio_versions_entity ON studio_versions(entity_type, entity_id, version)")
 
 
@@ -571,6 +575,8 @@ def cancel_studio_job(job_id: str, request: Request):
             raise HTTPException(status_code=409, detail=f"Cannot cancel job in {row['status']} state.")
         conn.execute("UPDATE studio_jobs SET status='cancelled',updated_at=?,error_log=? WHERE job_id=?",
                      (_now(), ((row["error_log"] or "") + "\\nCancelled by project owner").strip(), job_id))
+        conn.execute("INSERT INTO studio_job_events(job_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?)",
+                     (job_id, row["status"], "cancelled", "Cancelled by project owner", _now()))
     return {"job_id": job_id, "status": "cancelled", "persisted": True}
 
 
@@ -588,8 +594,12 @@ def retry_studio_job(job_id: str, request: Request):
             raise HTTPException(status_code=409, detail=f"Cannot retry job in {row['status']} state.")
         now = _now()
         conn.execute("UPDATE studio_jobs SET status='retrying',retries=retries+1,updated_at=? WHERE job_id=?", (now, job_id))
+        conn.execute("INSERT INTO studio_job_events(job_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?)",
+                     (job_id, row["status"], "retrying", "Retry requested by project owner", now))
         conn.execute("UPDATE studio_jobs SET status='queued',available_at=?,updated_at=?,error_log=error_log || char(10) || 'Retry queued by project owner' WHERE job_id=?",
                      (now, now, job_id))
+        conn.execute("INSERT INTO studio_job_events(job_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?)",
+                     (job_id, "retrying", "queued", "Retry queued for worker", now))
     return {"job_id": job_id, "transitions": ["retrying", "queued"], "status": "queued", "persisted": True}
 
 
