@@ -53,8 +53,7 @@ from . import principal_ai_council, principal_knowledge_graph
 from . import access_control
 from .phase1_studio import router as phase1_studio_router
 from .phase2_studio import router as phase2_studio_router
-from . import studio_casting
-studio_casting_router = studio_casting.router
+from .studio_casting import router as studio_casting_router
 from .phase3_roles import router as phase3_roles_router, is_emergency_stopped
 from .automation_engines import router as automation_engines_router
 from . import phase3_roles

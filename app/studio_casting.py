@@ -166,6 +166,12 @@ class CastListInput(BaseModel):
     characters: list[CastMember] = Field(default_factory=list, max_length=40)
 
 
+class StudioJobInput(BaseModel):
+    job_type: str = Field(min_length=2, max_length=100)
+    payload: dict = Field(default_factory=dict)
+    max_retries: int = Field(default=3, ge=0, le=10)
+
+
 def validate_cast_list(scene_id: str, members: list[dict], valid_character_ids: set[str]) -> list[dict]:
     """Reject duplicate, unknown and uncast characters; callers provide the scene's expected cast."""
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", scene_id):
@@ -382,7 +388,7 @@ def save_cast_list(project_id: str, scene_id: str, payload: CastListInput, reque
             normalized = validate_cast_list(scene_id, members, ids)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
-        conn.execute("DELETE FROM scene_characters WHERE scene_id=?", (scene_id,))
+        conn.execute("DELETE FROM scene_characters WHERE scene_id=? AND character_id IN (SELECT character_id FROM characters WHERE project_id=?)", (scene_id, project_id))
         for member in normalized:
             conn.execute("""INSERT INTO scene_characters(scene_id,character_id,role_in_scene,entry_action,exit_action,position,dialogue_text,emotional_state,costume_override)
                 VALUES(?,?,?,?,?,?,?,?,?)""",
@@ -469,6 +475,65 @@ def list_versions(project_id: str, request: Request):
     with _connect() as conn:
         rows = conn.execute("SELECT * FROM studio_versions WHERE project_id=? ORDER BY created_at DESC LIMIT 200", (project_id,)).fetchall()
     return {"versions": [dict(row) for row in rows]}
+
+
+@router.post("/projects/{project_id}/jobs", status_code=201)
+def enqueue_studio_job(project_id: str, payload: StudioJobInput, request: Request):
+    ensure_schema()
+    _project(project_id, request)
+    job_id, now = secrets.token_hex(16), _now()
+    with _connect() as conn:
+        conn.execute("""INSERT INTO studio_jobs(job_id,project_id,job_type,status,payload_json,max_retries,available_at,created_at,updated_at)
+            VALUES(?,?,?,'queued',?,?,?,?,?)""",
+            (job_id, project_id, payload.job_type, json.dumps(payload.payload, ensure_ascii=False),
+             payload.max_retries, now, now, now))
+    return {"job_id": job_id, "status": "queued", "persisted": True}
+
+
+def claim_next_job() -> dict | None:
+    """Atomically claim one due job; safe for concurrent worker processes."""
+    ensure_schema()
+    now = _now()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("""SELECT * FROM studio_jobs WHERE status IN ('queued','pending','retrying')
+            AND available_at<=? AND retries<=max_retries ORDER BY created_at LIMIT 1""", (now,)).fetchone()
+        if not row:
+            return None
+        conn.execute("UPDATE studio_jobs SET status='processing',updated_at=? WHERE job_id=? AND status IN ('queued','pending','retrying')",
+                     (now, row["job_id"]))
+        result = dict(row)
+        result["status"] = "processing"
+        result["payload"] = _json(result.pop("payload_json"), {})
+        result["result"] = _json(result.pop("result_json"), {})
+        return result
+
+
+def transition_studio_job(job_id: str, status: str, result: dict | None = None, error: str = "") -> dict:
+    if status not in JOB_STATES:
+        raise ValueError("Invalid studio job status.")
+    ensure_schema()
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM studio_jobs WHERE job_id=?", (job_id,)).fetchone()
+        if not row:
+            raise KeyError(job_id)
+        retries = int(row["retries"])
+        backoff = int(row["backoff_seconds"])
+        available_at = row["available_at"]
+        if status == "retrying":
+            retries += 1
+            backoff = min(3600, max(1, backoff * (2 ** min(retries - 1, 8))))
+            from datetime import timedelta
+            available_at = (datetime.now(timezone.utc) + timedelta(seconds=backoff)).isoformat()
+            if retries > int(row["max_retries"]):
+                status = "failed"
+        errors = str(row["error_log"] or "")
+        if error:
+            errors = (errors + ("\n" if errors else "") + error[:2000])[-12000:]
+        conn.execute("""UPDATE studio_jobs SET status=?,result_json=?,retries=?,backoff_seconds=?,
+            available_at=?,error_log=?,updated_at=? WHERE job_id=?""",
+            (status, json.dumps(result or {}, ensure_ascii=False), retries, backoff, available_at, errors, _now(), job_id))
+        return {"job_id": job_id, "status": status, "retries": retries, "backoff_seconds": backoff}
 
 
 @router.get("/jobs/{job_id}")
