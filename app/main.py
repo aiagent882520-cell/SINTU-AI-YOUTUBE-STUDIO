@@ -394,14 +394,17 @@ async def admin_access_control(request, call_next):
     user = _session_user(request.cookies.get(SESSION_COOKIE)) if _auth_required() else {"id": 0, "username": "local", "role": "admin", "is_active": 1, "is_owner": 1, "features": [item["key"] for item in access_control.FEATURES]}
     request.state.user = user
     if _auth_required():
-        public_paths = {"/login", "/register", "/panels", "/privacy", "/terms", "/ai-disclosure", "/sw.js", "/api/auth/login", "/api/auth/logout", "/api/auth/session", "/api/access/features", "/api/phase3/register", "/api/health"}
-        # Bridge routes authenticate independently with dedicated bearer tokens;
-        # do not require a browser admin-session cookie for trusted API clients.
+        public_paths = {"/login", "/register", "/privacy", "/terms", "/ai-disclosure", "/sw.js", "/api/auth/login", "/api/auth/logout", "/api/auth/session", "/api/access/features", "/api/phase3/register", "/api/health"}
+        # Browser page navigations must reach the login screen; API callers retain
+        # a machine-readable 401. The session cookie is signed with the persistent
+        # SINTU_SESSION_SECRET and remains valid across process restarts until expiry.
         bridge_path = path.startswith("/api/termux-bridge/")
         if path not in public_paths and not path.startswith("/static/") and not bridge_path and not user:
-            if path == "/":
-                from fastapi.responses import RedirectResponse
-                return RedirectResponse("/login", status_code=303)
+            if path.startswith("/api/"):
+                return JSONResponse(status_code=401, content={"detail": "Admin login required."})
+            from fastapi.responses import RedirectResponse
+            if request.method in {"GET", "HEAD"}:
+                return RedirectResponse(url="/login", status_code=303)
             return JSONResponse(status_code=401, content={"detail": "Admin login required."})
         public_api_paths = {"/api/auth/login", "/api/auth/logout", "/api/auth/session", "/api/access/features", "/api/phase3/register", "/api/phase3/panel", "/api/health"}
         if user and not user.get("is_owner") and path.startswith("/api/admin/"):
