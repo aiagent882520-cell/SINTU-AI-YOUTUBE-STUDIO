@@ -260,7 +260,7 @@ def list_references(character_id: str, request: Request):
 
 
 @router.post("/characters/{character_id}/references", status_code=201)
-async def upload_character_reference(character_id: str, view_type: Literal["front","side","three_quarter","full_body","close_up","expression","costume"], file: UploadFile = File(...), request: Request = None):
+async def upload_character_reference(character_id: str, request: Request, view_type: Literal["front","side","three_quarter","full_body","close_up","expression","costume"], file: UploadFile = File(...)):
     ensure_schema()
     with _connect() as conn:
         character = conn.execute("SELECT * FROM characters WHERE character_id=?", (character_id,)).fetchone()
