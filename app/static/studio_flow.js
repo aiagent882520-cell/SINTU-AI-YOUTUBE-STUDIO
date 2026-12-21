@@ -49,8 +49,11 @@ async function renderI2v(){
 run("checkI2vReady",async()=>{
   $("i2vReadyStatus").textContent="Checking self-hosted server…";
   const d=await api("/api/i2v/readiness");
-  $("i2vReadyStatus").textContent=(d.ready?"Node check passed: ":"Not ready: ")+d.reason+
-    (d.missing_nodes.length?" "+d.missing_nodes.join(", "):"");
+  const server=d.server_reachable?"online":"offline";
+  const workflow=d.workflow_valid?"valid":(d.workflow_configured?"invalid":"not configured");
+  const nodes=d.nodes_verified?"verified":"not checked";
+  $("i2vReadyStatus").textContent=(d.ready?"Ready":"Not ready")+" · Server: "+server+" · Workflow: "+workflow+" · Nodes: "+nodes+" · "+d.reason+
+    (d.missing_nodes.length?" Missing nodes: "+d.missing_nodes.join(", "):"");
 });
 run("makeMotionPlan",prepareI2v);
 run("generateI2v",renderI2v);
