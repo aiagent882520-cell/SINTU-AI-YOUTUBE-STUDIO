@@ -131,9 +131,33 @@ class AutoProduceRequest(BaseModel):
     aspect: str = Field(default="portrait", pattern=r"^(portrait|landscape|square)$")
 
 
+def _ensure_documentary_visual_style(prompt: str, visual_style: str) -> str:
+    required = "2D cinematic documentary illustration" if visual_style == "2d" else "3D CGI photorealistic documentary render"
+    value = str(prompt or "").strip()
+    if required.casefold() not in value.casefold():
+        value = (value.rstrip(" .") + ". " if value else "") + required + "."
+    return value
+
+
+def _watermark_filter(text: str = "SINTU AI", position: str = "bottom_right", opacity: float = 0.75) -> str:
+    positions = {"top_left": ("24", "24"), "top_right": ("w-text_w-24", "24"),
+                 "bottom_left": ("24", "h-text_h-24"), "bottom_right": ("w-text_w-24", "h-text_h-24")}
+    x, y = positions.get(position, positions["bottom_right"])
+    safe = str(text or "SINTU AI")[:60]
+    for old, new in (("\\", "\\\\"), ("'", "\\'"), (":", "\\:"), ("%", "\\%"), (",", "\\,")):
+        safe = safe.replace(old, new)
+    alpha = min(1.0, max(0.1, float(opacity)))
+    return f"drawtext=text='{safe}':fontcolor=white@{alpha:.3f}:fontsize=h/28:box=1:boxcolor=black@0.28:boxborderw=10:x={x}:y={y}"
+
+
 class RenderVideoRequest(BaseModel):
     aspect: str = Field(default="landscape", pattern=r"^(portrait|landscape|square)$")
     camera_moves: list[str] = Field(default_factory=list, max_length=80)
+    engine_mode: str = Field(default="phone", pattern=r"^(phone|self_hosted_gpu|pro_api)$")
+    watermark_text: str = Field(default="SINTU AI", max_length=60)
+    watermark_position: str = Field(default="bottom_right", pattern=r"^(top_left|top_right|bottom_left|bottom_right)$")
+    watermark_opacity: float = Field(default=0.75, ge=0.1, le=1.0)
+    watermark_logo_data: str = Field(default="", max_length=7_000_000)
     # Ordered editor manifest; scene numbers always refer to original Phase 1 scene IDs.
     scene_edits: list[dict] = Field(default_factory=list, max_length=80)
 
@@ -330,7 +354,8 @@ def _generate_auto_scene_image(project: dict, index: int, request: Request,
     source = None
     notice = None
 
-    style_suffix = ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos" if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos")
+    prompt = _ensure_documentary_visual_style(prompt, visual_style)
+    style_suffix = ("2D cinematic documentary illustration, dramatic lighting, rich architectural detail, 16:9, no text, no watermark, no logos" if visual_style == "2d" else "3D CGI photorealistic documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9, no text, no watermark, no logos")
     cloudflare_prompt = (prompt[:1500].rstrip() + " " + style_suffix + ", no random close-up faces, no unrelated monks, no text, no watermark, no logos")
     if not os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() or not os.getenv("CLOUDFLARE_API_TOKEN", "").strip():
         raise HTTPException(status_code=503, detail="Cloudflare FLUX सेट नहीं है। .env में CLOUDFLARE_ACCOUNT_ID और CLOUDFLARE_API_TOKEN दोनों भरें; फिर worker restart करें। Auto mode में Wikimedia/Procedural fallback नहीं होगा।")
@@ -1309,6 +1334,12 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
     timeline_scenes = workspace.get("scenes") if isinstance(workspace, dict) else None
     if not scenes or len(scenes) > MAX_SCENES:
         raise HTTPException(status_code=400, detail=f"Scenes की संख्या 1 से {MAX_SCENES} होनी चाहिए।")
+    if payload.engine_mode == "pro_api":
+        if os.getenv("ALLOW_PAID_UPGRADES", "false").lower() != "true" or os.getenv("SINTU_PAID_OWNER_APPROVED", "false").lower() != "true":
+            raise HTTPException(status_code=403, detail="Pro API Mode locked: paid upgrades और server-side owner approval दोनों जरूरी हैं।")
+        raise HTTPException(status_code=503, detail="Paid video provider इस build में wired नहीं है; कोई paid request नहीं भेजी गई।")
+    if payload.engine_mode == "self_hosted_gpu" and not comfyui_client.video_workflow_status().get("available"):
+        raise HTTPException(status_code=503, detail="Self-Hosted GPU Mode के लिए COMFYUI_BASE_URL और COMFYUI_VIDEO_WORKFLOW_PATH जरूरी हैं।")
     ffmpeg = os.getenv("SINTU_FFMPEG_BIN", "ffmpeg")
     ffprobe = os.getenv("SINTU_FFPROBE_BIN", "ffprobe")
     try:
@@ -1416,6 +1447,31 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                         "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-shortest",
                         "-movflags", "+faststart", str(scene_mp4)]
                     _run_render_command(clip_cmd, timeout=600)
+                    scene_clips.append(scene_mp4)
+                    scene_durations.append(duration)
+                    continue
+                if payload.engine_mode == "self_hosted_gpu":
+                    original_scene = scenes[index - 1]
+                    visual_prompt = _ensure_documentary_visual_style(
+                        str(original_scene.get("image_prompt") or original_scene.get("visual_prompt") or original_scene.get("visual_description") or project.get("topic") or "Documentary scene"),
+                        project.get("output", {}).get("visual_style", "2d"),
+                    )
+                    try:
+                        generated_video = comfyui_client.generate_video_bytes(visual_prompt, width, height, frames, fps=fps, timeout_seconds=600)
+                    except comfyui_client.ComfyUIUnavailable as exc:
+                        raise HTTPException(status_code=502, detail=f"Self-hosted ComfyUI video failed for scene {index}: {exc}") from None
+                    generated_path = work / f"gpu-scene-{index:03d}.mp4"
+                    generated_path.write_bytes(generated_video)
+                    _run_render_command([
+                        ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(generated_path),
+                        "-ss", f"{trim_in:.3f}", "-i", str(audio),
+                        "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps={fps},format=yuv420p",
+                        "-af", f"atrim=duration={duration:.3f},apad=whole_dur={duration:.3f}",
+                        "-map", "0:v:0", "-map", "1:a:0", "-t", f"{duration:.3f}",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-shortest",
+                        "-movflags", "+faststart", str(scene_mp4),
+                    ], timeout=600)
                     scene_clips.append(scene_mp4)
                     scene_durations.append(duration)
                     continue
@@ -1573,6 +1629,43 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
                         str(output_path),
                     ], timeout=900)
+        watermark_text = payload.watermark_text.strip() or "SINTU AI"
+        logo_path = None
+        watermarked_path = VIDEO_DIR / f"sintu-watermarked-{uuid.uuid4().hex}.mp4"
+        if payload.watermark_logo_data:
+            try:
+                header, encoded = payload.watermark_logo_data.split(",", 1)
+                if header != "data:image/png;base64":
+                    raise ValueError("Only transparent PNG logos are supported.")
+                logo_bytes = base64.b64decode(encoded, validate=True)
+                if not logo_bytes.startswith(b"\x89PNG\r\n\x1a\n") or len(logo_bytes) > 5 * 1024 * 1024:
+                    raise ValueError("PNG logo is invalid or exceeds 5 MB.")
+                logo_path = VIDEO_DIR / f"sintu-watermark-{uuid.uuid4().hex}.png"
+                logo_path.write_bytes(logo_bytes)
+            except (ValueError, TypeError) as exc:
+                raise HTTPException(status_code=422, detail=f"Watermark PNG invalid: {str(exc)[:140]}") from None
+        text_filter = _watermark_filter(watermark_text, payload.watermark_position, payload.watermark_opacity)
+        if logo_path:
+            x, y = {"top_left": ("24","24"), "top_right": ("W-w-24","24"),
+                    "bottom_left": ("24","H-h-24"), "bottom_right": ("W-w-24","H-h-24")}[payload.watermark_position]
+            graph = f"[0:v]{text_filter}[base];[1:v]format=rgba,colorchannelmixer=aa={payload.watermark_opacity:.3f}[logo];[base][logo]overlay=x={x}:y={y}[marked]"
+        else:
+            graph = f"[0:v]{text_filter}[marked]"
+        try:
+            _run_render_command([
+                ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(output_path),
+                *(["-i", str(logo_path)] if logo_path else []),
+                "-filter_complex", graph, "-map", "[marked]", "-map", "0:a:0",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
+                "-c:a", "copy", "-movflags", "+faststart", str(watermarked_path),
+            ], timeout=600)
+            if not watermarked_path.is_file() or watermarked_path.stat().st_size < 1024:
+                raise HTTPException(status_code=502, detail="SINTU watermark render ने valid MP4 नहीं बनाया।")
+            os.replace(watermarked_path, output_path)
+        finally:
+            watermarked_path.unlink(missing_ok=True)
+            if logo_path:
+                logo_path.unlink(missing_ok=True)
         if not output_path.is_file() or output_path.stat().st_size < 1024:
             raise HTTPException(status_code=502, detail="FFmpeg ने valid MP4 output नहीं बनाया।")
         verify = subprocess.run([
@@ -1599,6 +1692,8 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             "image_sources": image_sources,
             "topic": project.get("topic", "Untitled documentary"),
             "visual_style": project.get("output", {}).get("visual_style", "2d"),
+            "watermark_text": watermark_text, "watermark_position": payload.watermark_position,
+            "watermark_opacity": payload.watermark_opacity, "engine_mode": payload.engine_mode,
             "aspect": payload.aspect, "width": width, "height": height, "fps": fps,
             "timeline_order": [edit["number"] for edit in edits],
             "timeline_edits_applied": True,
@@ -1639,6 +1734,8 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         "start_frames_used": metadata["start_frames_used"],
         "end_frames_used": metadata["end_frames_used"],
         "ambient_music_db": metadata["ambient_music_db"],
+        "watermark_text": metadata["watermark_text"], "watermark_position": metadata["watermark_position"],
+        "watermark_opacity": metadata["watermark_opacity"], "engine_mode": metadata["engine_mode"],
         "audio_stream_verified": metadata["audio_stream_verified"],
         "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, अनिवार्य Ken Burns zoom/pan, smooth scene crossfade, SRT subtitles और auto-generated -18 dB multi-harmonic cinematic ambient music शामिल है। FFprobe ने video और audio दोनों streams की पुष्टि की है।",
     }
