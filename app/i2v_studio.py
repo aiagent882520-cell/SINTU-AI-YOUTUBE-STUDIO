@@ -1,0 +1,145 @@
+"""Source-preserving image motion planning and honest I2V readiness."""
+from __future__ import annotations
+import os, io, uuid, sqlite3, hashlib, json, shutil
+from pathlib import Path
+from datetime import datetime, timezone
+from fastapi import APIRouter, UploadFile, File, HTTPException
+from pydantic import BaseModel, Field
+from .ai_brain import generate_text, ProviderNotConfigured, ProviderRequestError
+
+router = APIRouter(prefix="/api/i2v", tags=["I2V Studio"])
+ROOT = Path(__file__).resolve().parent.parent
+MAX_IMAGE = 25 * 1024 * 1024
+
+def _now(): return datetime.now(timezone.utc).isoformat()
+def _db():
+    root = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    return root / "sintu_studio.db"
+def _asset_dir():
+    path = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve() / "i2v_assets"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+def ensure_schema():
+    with sqlite3.connect(_db()) as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS i2v_assets(asset_id TEXT PRIMARY KEY,asset_path TEXT NOT NULL,mime_type TEXT NOT NULL,sha256 TEXT NOT NULL,created_at TEXT NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS i2v_conditioning(condition_id TEXT PRIMARY KEY,asset_id TEXT NOT NULL,frame_role TEXT NOT NULL,asset_path TEXT NOT NULL,motion_instructions TEXT NOT NULL,created_at TEXT NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS i2v_jobs(job_id TEXT PRIMARY KEY,job_type TEXT NOT NULL,source_path TEXT NOT NULL,payload_json TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL)")
+
+@router.post("/upload", status_code=201)
+async def upload_image(file: UploadFile = File(...)):
+    ensure_schema()
+    extensions = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif", "image/bmp": ".bmp"}
+    if file.content_type not in extensions:
+        raise HTTPException(415, detail="Unsupported image type; use JPEG, PNG, WEBP, GIF or BMP.")
+    raw = await file.read(MAX_IMAGE + 1)
+    if not raw or len(raw) > MAX_IMAGE:
+        raise HTTPException(413, detail="Image must be between 1 byte and 25 MB.")
+    try:
+        from PIL import Image
+        Image.open(io.BytesIO(raw)).verify()
+    except Exception:
+        raise HTTPException(415, detail="Uploaded bytes are not a valid image.") from None
+    asset_id = uuid.uuid4().hex
+    path = _asset_dir() / (asset_id + extensions[file.content_type])
+    path.write_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    with sqlite3.connect(_db()) as conn:
+        conn.execute("INSERT INTO i2v_assets VALUES(?,?,?,?,?)", (asset_id, str(path), file.content_type, digest, _now()))
+    return {"asset_id": asset_id, "sha256": digest, "bytes": len(raw), "original_preserved": True}
+
+class MotionInput(BaseModel):
+    intensity: str = Field(default="natural", pattern="^(subtle|natural|medium|strong|cinematic)$")
+    mode: str = Field(default="whole", pattern="^(whole|subject|background|foreground|camera_only|subject_only|camera_plus_subject)$")
+    motion_instructions: str = Field(default="", max_length=2000)
+
+@router.post("/{asset_id}/motion-plan")
+def create_motion_plan(asset_id: str, payload: MotionInput):
+    ensure_schema()
+    with sqlite3.connect(_db()) as conn:
+        row = conn.execute("SELECT asset_path FROM i2v_assets WHERE asset_id=?", (asset_id,)).fetchone()
+    if not row or not Path(row[0]).is_file():
+        raise HTTPException(404, detail="Uploaded image not found.")
+    prompt = ("Analyze the image and return ONLY JSON with main_subject, objects (array), background, perspective, lighting, safe_movement_zones (array), motion_prompt_english. Do not invent unseen details. Preserve identity and use physically plausible motion. Instructions: " + payload.motion_instructions)
+    try:
+        result = generate_text(prompt, workflow="content")
+        raw = result["output"]
+        plan = json.loads(raw[raw.find("{"):raw.rfind("}") + 1])
+        plan.update({"intensity": payload.intensity, "mode": payload.mode})
+        return {"asset_id": asset_id, "motion_plan": plan, "provider": result.get("provider"), "is_ai_video": False}
+    except (ProviderNotConfigured, ProviderRequestError) as exc:
+        raise HTTPException(503, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(502, detail="Free text provider did not return valid Motion Plan JSON.") from None
+
+@router.post("/{asset_id}/generate")
+def generate_i2v(asset_id: str):
+    ensure_schema()
+    with sqlite3.connect(_db()) as conn:
+        row = conn.execute("SELECT asset_path FROM i2v_assets WHERE asset_id=?", (asset_id,)).fetchone()
+    if not row or not Path(row[0]).is_file():
+        raise HTTPException(404, detail="Uploaded image not found.")
+    workflow = os.getenv("SINTU_I2V_WORKFLOW", "").strip()
+    base_url = os.getenv("COMFYUI_URL", "").strip()
+    if not (base_url and workflow and Path(workflow).is_file()):
+        return {"ready": False, "message": "AI Video Generation Provider Not Configured",
+                "alternative": {"label": "Conventional FFmpeg camera-motion alternative (NOT AI I2V)", "available": bool(shutil.which("ffmpeg"))}}
+    return {"ready": False, "message": "AI Video Generation Provider Not Configured",
+            "detail": "Workflow execution adapter is not verified; no generation job was falsely accepted."}
+
+class ConditioningInput(BaseModel):
+    start_asset_id: str = Field(min_length=32, max_length=32)
+    end_asset_id: str = Field(min_length=32, max_length=32)
+    motion_instructions: str = Field(default="", max_length=3000)
+
+@router.post("/conditioning")
+def save_conditioning(payload: ConditioningInput):
+    ensure_schema()
+    with sqlite3.connect(_db()) as conn:
+        rows = conn.execute("SELECT asset_id,asset_path FROM i2v_assets WHERE asset_id IN (?,?)", (payload.start_asset_id, payload.end_asset_id)).fetchall()
+        if len(rows) != 2:
+            raise HTTPException(404, detail="Upload both start and end frame images first.")
+        paths = {r[0]: r[1] for r in rows}
+        condition_id = uuid.uuid4().hex
+        for role, asset_id in (("start", payload.start_asset_id), ("end", payload.end_asset_id)):
+            conn.execute("INSERT INTO i2v_conditioning VALUES(?,?,?,?,?,?)", (uuid.uuid4().hex, asset_id, role, paths[asset_id], payload.motion_instructions, _now()))
+    return {"condition_id": condition_id, "start_frame_preserved": True, "end_frame_preserved": True}
+
+class V2VInput(BaseModel):
+    source_video_path: str = Field(min_length=1, max_length=1000)
+    instructions: str = Field(min_length=1, max_length=3000)
+
+@router.post("/video-to-video/jobs", status_code=202)
+def create_v2v_job(payload: V2VInput):
+    ensure_schema()
+    root = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
+    source = Path(payload.source_video_path).expanduser().resolve()
+    if not source.is_file() or not source.is_relative_to(root):
+        raise HTTPException(400, detail="Source video must be an existing file inside SINTU data directory.")
+    job_id = uuid.uuid4().hex
+    with sqlite3.connect(_db()) as conn:
+        conn.execute("INSERT INTO i2v_jobs VALUES(?,?,?,?,?,?)", (job_id, "video_to_video", str(source), json.dumps({"instructions": payload.instructions}), "pending", _now()))
+    return {"job_id": job_id, "status": "pending", "source_preserved": True, "execution_claimed": False}
+
+def measurable_consistency(reference_path, generated_path):
+    """Return a real histogram/perceptual-hash similarity or null when either file is absent."""
+    reference, generated = Path(reference_path), Path(generated_path)
+    if not reference.is_file() or not generated.is_file():
+        return {"score": None, "note": "measurable_comparison_unavailable", "major_visual_drift": None}
+    try:
+        from PIL import Image
+        a = Image.open(reference).convert("RGB").resize((128, 128))
+        b = Image.open(generated).convert("RGB").resize((128, 128))
+        ha, hb = a.histogram(), b.histogram()
+        denom = sum(max(x, y) for x, y in zip(ha, hb)) or 1
+        histogram_similarity = 1 - sum(abs(x-y) for x, y in zip(ha, hb)) / denom
+        def phash(image):
+            pixels = list(image.convert("L").resize((8, 8)).getdata())
+            average = sum(pixels) / len(pixels)
+            return [value >= average for value in pixels]
+        pa, pb = phash(a), phash(b)
+        distance = sum(x != y for x, y in zip(pa, pb)) / 64
+        score = round(max(0, min(100, (histogram_similarity * .5 + (1-distance) * .5) * 100)), 2)
+        return {"score": score, "note": "measured_histogram_and_phash", "major_visual_drift": score < 55}
+    except Exception:
+        return {"score": None, "note": "measurable_comparison_unavailable", "major_visual_drift": None}
