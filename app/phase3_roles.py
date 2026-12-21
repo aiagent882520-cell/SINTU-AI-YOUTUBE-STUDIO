@@ -110,18 +110,16 @@ def set_emergency_stop(enabled: bool, actor: str) -> None:
         """, (actor, "owner", "emergency_stop_" + ("enabled" if enabled else "disabled"),
               "POST", "/api/phase3/owner/emergency-stop", 200, "local", _now()))
         if enabled:
-            # Stop all not-yet-completed persistent studio work immediately.
-            studio_db = Path(os.getenv("SINTU_DATA_DIR", str(Path(__file__).resolve().parent.parent))).expanduser().resolve() / "sintu_studio.db"
-            if studio_db.exists():
-                import sqlite3
-                with sqlite3.connect(studio_db, timeout=20) as studio:
-                    studio.row_factory = sqlite3.Row
-                    pending = studio.execute("SELECT job_id,status FROM studio_jobs WHERE status IN ('pending','queued','processing')").fetchall()
-                    for job in pending:
-                        studio.execute("INSERT INTO studio_job_events(job_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?)",
-                            (job["job_id"], job["status"], "cancelled", "Owner Emergency Stop", _now()))
-                    studio.execute("UPDATE studio_jobs SET status='cancelled',updated_at=?,error_log=CASE WHEN error_log='' THEN 'Cancelled by Owner Emergency Stop' ELSE error_log || char(10) || 'Cancelled by Owner Emergency Stop' END WHERE status IN ('pending','queued','processing')", (_now(),))
-                    studio.commit()
+            # Same SQLite connection: audit cancellation and the owner setting atomically.
+            try:
+                pending = conn.execute("SELECT job_id,status FROM studio_jobs WHERE status IN ('pending','queued','processing')").fetchall()
+                for job in pending:
+                    conn.execute("INSERT INTO studio_job_events(job_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?)",
+                        (job["job_id"], job["status"], "cancelled", "Owner Emergency Stop", _now()))
+                conn.execute("UPDATE studio_jobs SET status='cancelled',updated_at=?,error_log=CASE WHEN error_log='' THEN 'Cancelled by Owner Emergency Stop' ELSE error_log || char(10) || 'Cancelled by Owner Emergency Stop' END WHERE status IN ('pending','queued','processing')", (_now(),))
+            except sqlite3.OperationalError as exc:
+                if "no such table" not in str(exc).lower():
+                    raise
 
 
 class RegistrationInput(BaseModel):
