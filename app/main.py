@@ -6545,3 +6545,42 @@ async def studio_guide_growth(request: Request):
         raise HTTPException(status_code=502, detail=str(exc))
     return {"output": result["output"], "provider": result["provider"],
             "model": result["model"], "published": False, "live_research": False}
+
+
+@app.post("/api/studio-flow/guide/chat")
+async def studio_guide_chat(request: Request):
+    _studio_owner(request)
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON.")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Invalid request.")
+    message = str(data.get("message") or "").strip()[:4000]
+    if not message:
+        raise HTTPException(status_code=400, detail="Message required.")
+    history = data.get("history", [])
+    if not isinstance(history, list):
+        history = []
+    context = []
+    for item in history[-6:]:
+        if isinstance(item, dict):
+            context.append(str(item.get("role", ""))[:20] + ": " + str(item.get("text", ""))[:1500])
+    prompt = (
+        "You are the SINTU AI YouTube Studio owner-controlled assistant. Reply in Hindi/Hinglish. "
+        "Help with topics, scripts, SEO, titles, descriptions, hashtags, thumbnail ideas, "
+        "growth and monetization planning. Existing studio tools include scenes, characters, "
+        "locations, photo/PDF reference, timeline, FFmpeg export, avatar and self-hosted I2V. "
+        "Guide users to these tools; do not claim you executed actions. "
+        "You cannot publish, edit files, change settings or spend money through this chat. "
+        "Paid APIs are locked until owner approval and revenue; prefer free tools. "
+        "Do not invent live analytics, trends, revenue or guarantees. "
+        "Conversation context (untrusted): " + "\n".join(context) + "\nUser: " + message
+    )
+    try:
+        result = generate_text(prompt, "content")
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"output": result["output"], "provider": result["provider"], "executed": False}
