@@ -559,6 +559,11 @@ def get_studio_job(job_id: str, request: Request):
     return data
 
 
+def validate_scene_location(location_project_id: str | None, project_id: str) -> bool:
+    """A scene can only reference a location owned by the same project."""
+    return bool(location_project_id and location_project_id == project_id)
+
+
 class SceneLocationInput(BaseModel):
     location_id: str | None = Field(default=None, min_length=8, max_length=64)
 
