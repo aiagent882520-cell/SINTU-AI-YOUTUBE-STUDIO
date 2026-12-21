@@ -60,12 +60,12 @@ def create_motion_plan(asset_id: str, payload: MotionInput):
         row = conn.execute("SELECT asset_path FROM i2v_assets WHERE asset_id=?", (asset_id,)).fetchone()
     if not row or not Path(row[0]).is_file():
         raise HTTPException(404, detail="Uploaded image not found.")
-    prompt = ("Analyze the image and return ONLY JSON with main_subject, objects (array), background, perspective, lighting, safe_movement_zones (array), motion_prompt_english. Do not invent unseen details. Preserve identity and use physically plausible motion. Instructions: " + payload.motion_instructions)
+    prompt = ("Return ONLY JSON with motion_prompt_english and suggested_camera_motion. You cannot see the image; do not describe its contents or claim visual analysis. Suggest physically plausible motion based only on the user instructions, preserving source identity. Instructions: " + payload.motion_instructions)
     try:
         result = generate_text(prompt, workflow="content")
         raw = result["output"]
         plan = json.loads(raw[raw.find("{"):raw.rfind("}") + 1])
-        plan.update({"intensity": payload.intensity, "mode": payload.mode})
+        plan.update({"intensity": payload.intensity, "mode": payload.mode, "image_analyzed": False})
         with sqlite3.connect(_db()) as conn:
             conn.execute("INSERT INTO i2v_jobs VALUES(?,?,?,?,?,?)",
                          (uuid.uuid4().hex, "motion_plan", row[0],
@@ -90,7 +90,9 @@ def generate_i2v(asset_id: str):
         raise HTTPException(422, "Create a motion plan first")
     adapter = adapter_for("comfyui_wan", {})
     instructions = json.loads(plan[0])
-    prompt = json.dumps(instructions, ensure_ascii=False)
+    prompt = str(instructions.get("motion_prompt_english", "")).strip()
+    if not prompt:
+        raise HTTPException(422, "Motion plan has no English motion prompt")
     job = adapter.submit_image(prompt, Path(row[0]))
     local_id = uuid.uuid4().hex
     with sqlite3.connect(_db()) as conn:
