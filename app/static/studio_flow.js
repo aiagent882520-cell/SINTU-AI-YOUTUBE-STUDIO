@@ -19,7 +19,7 @@ async function assets(){let d=await api("/api/phase2/projects/"+pid+"/assets");l
 run("loadCharacters",async()=>{$("charactersResult").textContent=JSON.stringify(await api("/api/studio-casting/projects/"+(pid||"missing")+"/characters"),null,2)});
 run("loadLocations",async()=>{$("locationsResult").textContent=JSON.stringify(await api("/api/studio-casting/projects/"+(pid||"missing")+"/locations"),null,2)});
 run("makeMotionPlan",async()=>{let f=$("i2vImage").files[0];if(!f)throw Error("Choose image");let fd=new FormData();fd.append("file",f);let d=await api("/api/i2v/upload",{method:"POST",body:fd});i2vId=d.asset_id;let p=await api("/api/i2v/"+i2vId+"/motion-plan",json("POST",{motion_instructions:$("i2vMotion").value}));$("motionResult").textContent=JSON.stringify(p,null,2);$("i2vStatus").textContent="Motion plan only; not a generated video."});
-run("generateI2v",async()=>{if(!i2vId)throw Error("Create motion plan first");let d=await api("/api/i2v/"+i2vId+"/generate",{method:"POST"});$("i2vStatus").textContent=d.message||"Provider unavailable"});
+run("generateI2v",async()=>{if(planMode==="paid"){showPlan();return}if(!i2vId)throw Error("Create motion plan first");let d=await api("/api/i2v/"+i2vId+"/generate",{method:"POST"});$("i2vStatus").textContent=d.message||"Provider unavailable"});
 async function timeline(){let d=await api(tb());let el=$("clips");el.replaceChildren();for(let c of d.clips){let r=document.createElement("p");let tr=d.tracks.find(t=>t.track_id===c.track_id);r.append(document.createTextNode((tr?.code||"")+" · "+c.start_s+"s / "+c.duration_s+"s "));let edit=document.createElement("button");edit.textContent="Edit";edit.onclick=async()=>{let v=prompt("Start, duration (seconds)",c.start_s+", "+c.duration_s);if(!v)return;let [a,b]=v.split(",").map(Number);try{await api(tb()+"/clips/"+c.clip_id,json("PATCH",{start_s:a,duration_s:b}));await timeline()}catch(e){alert(e.message)}};r.append(edit);let del=document.createElement("button");del.textContent="Remove";del.onclick=async()=>{try{await api(tb()+"/clips/"+c.clip_id,{method:"DELETE"});await timeline()}catch(e){alert(e.message)}};r.append(del);el.append(r)}}
 run("loadTimeline",async()=>{await assets();await timeline()});
 run("attach",async()=>{await api(base()+"/attach",json("POST",{asset_id:$("assetPicker").value,track_code:$("track").value,start_s:Number($("start").value),duration_s:Number($("clipDuration").value),scene_id:sid||null}));await timeline()});
@@ -28,8 +28,33 @@ run("exportBtn",async()=>{let url=base()+"/export?aspect="+enc($("exportAspect")
 
 async function poll(url,progress,meter){for(let n=0;n<1800;n++){let j=await api(url);$(progress).textContent=j.message||j.status;$(meter).value=j.progress||0;if(j.status==="failed")throw Error(j.error||j.message||"Job failed");if(j.status==="completed")return j;await new Promise(r=>setTimeout(r,2000))}throw Error("Job still running; check library later")}
 function preview(prefix,v){let video=$(prefix+"Preview"),link=$(prefix+"Download");if(!v||!v.url)throw Error("No video returned");video.src=v.url;video.hidden=false;link.href=v.download_url||v.url;link.hidden=false}
-run("generateVideo",async()=>{let mode=$("videoMode").value;if(mode!=="free")throw Error("Self-hosted I2V is not connected to this automatic pipeline. Configure and use I2V Studio.");let topic=$("videoPrompt").value.trim();if(topic.length<3)throw Error("Enter a prompt");$("generateVideo").disabled=true;$("videoPreview").hidden=true;$("videoDownload").hidden=true;try{let j=await api("/api/phase2/auto-film",json("POST",{topic,language:"hindi",provider:"groq",visual_style:$("videoStyle").value,voice:$("videoVoice").value,aspect:$("videoFormat").value}));let done=await poll("/api/phase2/auto-film/"+j.job_id,"videoProgress","videoMeter");preview("video",done.result?.video)}finally{$("generateVideo").disabled=false}});
-run("avatarGenerate",async()=>{let f=$("avatarPhoto").files[0];if(!f)throw Error("Choose presenter photo");let fd=new FormData();fd.append("photo",f);fd.append("script",$("avatarScript").value);fd.append("language",$("avatarLanguage").value);fd.append("voice",$("avatarVoice").value);fd.append("engine",$("avatarEngine").value);$("avatarGenerate").disabled=true;$("avatarPreview").hidden=true;$("avatarDownload").hidden=true;try{let j=await api("/api/studio-flow/avatar/jobs",{method:"POST",body:fd});let done=await poll("/api/studio-flow/avatar/jobs/"+j.job_id,"avatarProgress","avatarMeter");preview("avatar",done.result)}finally{$("avatarGenerate").disabled=false}});
+run("generateVideo",async()=>{if(planMode==="paid"){showPlan();return}let mode=$("videoMode").value;if(mode!=="free")throw Error("Self-hosted I2V is not connected to this automatic pipeline. Configure and use I2V Studio.");let topic=$("videoPrompt").value.trim();if(topic.length<3)throw Error("Enter a prompt");$("generateVideo").disabled=true;$("videoPreview").hidden=true;$("videoDownload").hidden=true;try{let j=await api("/api/phase2/auto-film",json("POST",{topic,language:"hindi",provider:"groq",visual_style:$("videoStyle").value,voice:$("videoVoice").value,aspect:$("videoFormat").value}));let done=await poll("/api/phase2/auto-film/"+j.job_id,"videoProgress","videoMeter");preview("video",done.result?.video)}finally{$("generateVideo").disabled=false}});
+run("avatarGenerate",async()=>{if(planMode==="paid"){showPlan();return}let f=$("avatarPhoto").files[0];if(!f)throw Error("Choose presenter photo");let fd=new FormData();fd.append("photo",f);fd.append("script",$("avatarScript").value);fd.append("language",$("avatarLanguage").value);fd.append("voice",$("avatarVoice").value);fd.append("engine",$("avatarEngine").value);$("avatarGenerate").disabled=true;$("avatarPreview").hidden=true;$("avatarDownload").hidden=true;try{let j=await api("/api/studio-flow/avatar/jobs",{method:"POST",body:fd});let done=await poll("/api/studio-flow/avatar/jobs/"+j.job_id,"avatarProgress","avatarMeter");preview("avatar",done.result)}finally{$("avatarGenerate").disabled=false}});
 run("avatarLibrary",async()=>{let d=await api("/api/phase2/library/videos");let el=$("avatarLibraryList");el.replaceChildren();for(let v of d.videos||[]){let a=document.createElement("a");a.href=v.url;a.textContent=v.topic;let p=document.createElement("p");p.append(a);el.append(p)}});
+let planMode="free", planData=null;
+const proNames=[["veo","Veo 3.1"],["kling","Kling"],["runway","Runway"],["avatar","HeyGen / D-ID Avatar"],["openai_image","OpenAI Paid Image"]];
+function renderPlan(){
+ document.querySelectorAll("[data-mode]").forEach(b=>{b.classList.toggle("active",b.dataset.mode===planMode);b.setAttribute("aria-pressed",String(b.dataset.mode===planMode))});
+ $("planPanel").hidden=planMode!=="paid";
+ if(planMode==="free"){$("status").textContent="Free ₹0 · Groq + Cloudflare FLUX (if configured) + edge-tts + FFmpeg + SINTU AI watermark";}else{showPlan()}
+}
+function showPlan(){
+ $("planPanel").hidden=false;
+ const p=planData?.providers?.find(x=>x.id===$("planProvider").value);
+ $("providerStatus").textContent=($("planProvider").selectedOptions[0]?.textContent||"Provider")+" · Key: "+(p?.key_configured?"configured":"missing / owner only")+" · Owner approval: "+(planData?.allow_paid_upgrades?"ON":"OFF / unknown")+" · Global lock: "+(planData?.global_locked===false?"OFF":"ON / unknown")+" · Adapter unavailable. Paid usage may incur charges; check provider pricing.";
+ $("planNotice").textContent="Paid (Pro) selected. No paid request will be sent. Add API Key & Enable Paid Approval in Settings.";
+}
+async function loadPlan(){
+ try{planData=await api("/api/studio/plan-settings");$("ownerPlan").hidden=false;$("planDefault").value=planData.default_mode;$("planApproval").checked=planData.allow_paid_upgrades;planMode=planData.default_mode;}
+ catch(e){planData=null;$("ownerPlan").hidden=true;}
+ renderPlan();
+}
+for(const [id,name] of proNames)$("planProvider").add(new Option(name,id));
+$("planProvider").onchange=showPlan;
+document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{planMode=b.dataset.mode;renderPlan()});
+$("planSettingsOpen").onclick=()=>{$("planPanel").hidden=false;$("planPanel").scrollIntoView();};
+$("planSettingsLink").onclick=()=>{$("planPanel").hidden=false;if($("ownerPlan").hidden){$("planNotice").textContent="Owner login required to change settings.";return;}$("planDefault").focus();};
+run("planSave",async()=>{planData=await api("/api/studio/plan-settings",json("POST",{default_mode:$("planDefault").value,allow_paid_upgrades:$("planApproval").checked}));$("planNotice").textContent="Owner settings saved.";if(planMode==="paid")showPlan();});
+loadPlan();
 projects().catch(e=>$("status").textContent=e.message);
 })();

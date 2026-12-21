@@ -135,6 +135,8 @@ from . import standalone_flow
 app.include_router(standalone_flow.router)
 from . import avatar_studio
 app.include_router(avatar_studio.router)
+from . import studio_plan
+app.include_router(studio_plan.router)
 app.include_router(audio_subtitle_studio_router)
 app.include_router(phase3_roles_router)
 app.include_router(automation_engines_router)
