@@ -16,7 +16,7 @@ def test_sintu_brand_assets_are_installed_in_app():
     assert icon.is_file()
     assert "SINTU AI YOUTUBE STUDIO" in logo.read_text(encoding="utf-8")
     assert "SINTU AI YOUTUBE STUDIO" in dashboard
-    assert "/static/brand-logo.svg" in dashboard
+    assert "/static/icon.svg" in dashboard
     assert "/static/brand-logo.svg" in login
 
 
