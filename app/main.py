@@ -1445,6 +1445,10 @@ def phase1_home():
 def phase2_home():
     return FileResponse(STATIC / "phase2.html")
 
+@app.get("/studio-flow", include_in_schema=False)
+def studio_flow_home():
+    return FileResponse(STATIC / "studio_flow.html")
+
 @app.get("/panels")
 def phase3_panels_home():
     return FileResponse(STATIC / "phase3-panels.html")
