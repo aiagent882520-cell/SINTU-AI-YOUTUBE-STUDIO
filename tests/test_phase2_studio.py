@@ -632,7 +632,7 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
         phase2_studio.subprocess, "run",
         lambda *args, **kwargs: SimpleNamespace(
             returncode=0,
-            stdout='{"format":{"duration":"2.5","format_name":"mov,mp4,m4a,3gp,3g2,mj2"},"streams":[{"codec_type":"video"},{"codec_type":"audio"}]}',
+            stdout='{"format":{"duration":"2.5","format_name":"mov,mp4,m4a,3gp,3g2,mj2"},"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720},{"codec_type":"audio","codec_name":"aac"}]}',
             stderr="",
         ),
     )
@@ -823,7 +823,7 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
     from pathlib import Path
     monkeypatch.setattr(phase2_studio, "_run_render_command", fake_run)
     monkeypatch.setattr(phase2_studio.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
-        returncode=0, stdout='{"format":{"duration":"3.65","format_name":"mp4"},"streams":[{"codec_type":"video"},{"codec_type":"audio"}]}', stderr=""
+        returncode=0, stdout='{"format":{"duration":"3.65","format_name":"mp4"},"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720},{"codec_type":"audio","codec_name":"aac"}]}', stderr=""
     ))
     end_frame = phase2_studio.image_generator.IMAGE_DIR / "xfade-end.jpg"
     Image.new("RGB", (160, 90), "gold").save(end_frame, format="JPEG")
@@ -1206,7 +1206,7 @@ def test_flow_workspace_persists_owner_scoped_scene_manifest_in_sqlite(monkeypat
     assert loaded.json()["workspace"]["scenes"][0]["camera"] == "Orbit"
     assert loaded.json()["workspace"]["config"]["style"] == "3d"
     assert "image" not in loaded.json()["workspace"]["ingredients"][0]
-    assert c.get(f"/api/phase2/projects/{project_id}/flow-workspace", headers={"x-test-user": "other"}).json()["workspace"] == {}
+    assert c.get(f"/api/phase2/projects/{project_id}/flow-workspace", headers={"x-test-user": "other"}).status_code == 404
 
 def test_flow_audio_upload_saves_owner_scoped_asset(monkeypatch, tmp_path):
     import base64
@@ -1280,7 +1280,7 @@ def test_render_transition_duration_is_defined_from_graph_before_audio_mix():
     from pathlib import Path
     source = Path("app/phase2_studio.py").read_text(encoding="utf-8")
     render = source[source.index("def render_final_video"):source.index("@router.", source.index("def render_final_video") + 1)]
-    assert "crossfade_seconds = max(" in render
+    assert "crossfade_seconds = _transition_crossfade_seconds(" in render
     assert "actual_render_duration = max(0.1, actual_render_duration)" in render
 
 
