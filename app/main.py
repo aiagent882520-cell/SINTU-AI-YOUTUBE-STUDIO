@@ -53,6 +53,7 @@ from . import principal_ai_council, principal_knowledge_graph
 from . import access_control
 from .phase1_studio import router as phase1_studio_router
 from .phase2_studio import router as phase2_studio_router
+from . import studio_casting
 from .studio_casting import router as studio_casting_router
 from .i2v_studio import router as i2v_studio_router
 from . import timeline_studio
@@ -126,6 +127,7 @@ app.include_router(termux_bridge_router)
 app.include_router(phase1_studio_router)
 app.include_router(phase2_studio_router)
 app.include_router(studio_casting_router)
+app.include_router(studio_casting.jobs_router)
 app.include_router(studio_casting.jobs_router)
 app.include_router(provider_registry_router)
 app.include_router(i2v_studio_router)
