@@ -109,7 +109,7 @@ def update_clip(project_id:str,clip_id:str,patch:dict,request:Request):
 def split_clip(project_id:str,clip_id:str,at_s:float,request:Request):
  owner=_ctx(project_id,request)
  with _connect() as c:
-  r=c.execute("SELECT cl.*,t.locked FROM timeline_clips cl JOIN timeline_tracks t ON t.track_id=cl.track_id WHERE clip_id=? AND project_id=? AND owner_username=?",(clip_id,project_id,owner)).fetchone()
+  r=c.execute("SELECT cl.*,t.locked FROM timeline_clips cl JOIN timeline_tracks t ON t.track_id=cl.track_id WHERE cl.clip_id=? AND cl.project_id=? AND cl.owner_username=?",(clip_id,project_id,owner)).fetchone()
   if not r:raise HTTPException(404,"Clip not found.")
   if r["locked"]:raise HTTPException(409,"Track locked.")
   if at_s<=0 or at_s>=r["duration_s"]:raise HTTPException(422,"Split point must be inside clip duration.")
@@ -120,7 +120,7 @@ def split_clip(project_id:str,clip_id:str,at_s:float,request:Request):
 def duplicate_clip(project_id:str,clip_id:str,request:Request):
  owner=_ctx(project_id,request)
  with _connect() as c:
-  r=c.execute("SELECT cl.*,t.locked FROM timeline_clips cl JOIN timeline_tracks t ON t.track_id=cl.track_id WHERE clip_id=? AND project_id=? AND owner_username=?",(clip_id,project_id,owner)).fetchone()
+  r=c.execute("SELECT cl.*,t.locked FROM timeline_clips cl JOIN timeline_tracks t ON t.track_id=cl.track_id WHERE cl.clip_id=? AND cl.project_id=? AND cl.owner_username=?",(clip_id,project_id,owner)).fetchone()
   if not r:raise HTTPException(404,"Clip not found.")
   if r["locked"]:raise HTTPException(409,"Track locked.")
   _snapshot(c,project_id,owner,"duplicate_clip");cid=uuid.uuid4().hex
@@ -161,7 +161,7 @@ def undo(project_id:str,request:Request):return _restore(project_id,request,"und
 def redo(project_id:str,request:Request):return _restore(project_id,request,"redo")
 def compile_audio_duck_filter(narration_index:int=0,bgm_index:int=1,duck_db:float=-18.0):
  gain=10**(duck_db/20)
- return f"[{bgm_index}:a]volume={gain:.3f}[bgm];[{bgm}][{narration_index}:a]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[ducked];[{narration_index}:a][ducked]amix=inputs=2:duration=longest:normalize=0[aout]"
+ return f"[{bgm_index}:a]volume={gain:.3f}[bgm];[bgm][{narration_index}:a]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[ducked];[{narration_index}:a][ducked]amix=inputs=2:duration=longest:normalize=0[aout]"
 def _clip_source_duration(clip):
  source_duration=float(clip["duration_s"])-float(clip.get("trim_out_s",0) or 0)
  if source_duration<=0: raise ValueError("trim_out_s must be shorter than duration_s")
