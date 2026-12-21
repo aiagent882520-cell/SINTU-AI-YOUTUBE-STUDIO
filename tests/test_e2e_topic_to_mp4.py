@@ -26,3 +26,39 @@ def test_auth_session_endpoint_is_public_but_reports_logged_out(monkeypatch):
     response = TestClient(main.app).get("/api/auth/session")
     assert response.status_code == 200
     assert response.json()["authenticated"] is False
+
+
+class _DashboardHTMLAudit:
+    def __init__(self):
+        from html.parser import HTMLParser
+
+        class Parser(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.ids = []
+                self.links = []
+
+            def handle_starttag(self, tag, attrs):
+                values = dict(attrs)
+                if "id" in values:
+                    self.ids.append(values["id"])
+                if tag == "a" and values.get("href") in {"/phase1", "/phase2"}:
+                    self.links.append((values["href"], "".join(values.get("aria-label", ""))))
+
+        self.parser = Parser()
+
+    def parse(self, html):
+        self.parser.feed(html)
+        return self.parser.ids, self.parser.links
+
+
+def test_dashboard_has_separate_phase1_and_studio_flow_cards_without_duplicate_ids(monkeypatch):
+    monkeypatch.setattr(main, "_auth_required", lambda: False)
+    response = TestClient(main.app).get("/")
+    assert response.status_code == 200
+    html = response.text
+    assert 'href="/phase1"' in html and "Phase 1 · Script &amp; Story Studio" in html
+    assert 'href="/phase2"' in html and "SINTU AI Studio Flow" in html
+    audit = _DashboardHTMLAudit()
+    ids, _links = audit.parse(html)
+    assert len(ids) == len(set(ids)), "Dashboard HTML contains duplicate DOM ids"
