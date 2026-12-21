@@ -104,7 +104,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     if (file) composerFiles.push(file);
     $("composerFile").value = "";
     drawChips();
-    status.textContent = "Attachment selected; automatic film currently accepts text only.";
+    status.textContent = "Attachment ready. Choose a destination below.";
   };
   $("ingredientPrompt").onclick = () => {
     closeMenu();
@@ -150,10 +150,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
   $("videoPrompt").oninput = updateComposer;
   $("promptAction").onclick = () => {
     closeMenu();
-    if (composerFiles.length) {
-      status.textContent = "Attachment-to-film routing is not implemented. Remove attachments to generate from text.";
-      return;
-    }
+    if (composerFiles.length) { routeAttachments().catch(e => status.textContent = e.message); return; }
     if ($("videoPrompt").value.trim()) $("generateVideo").click();
     else dictate();
   };
@@ -191,5 +188,46 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       $("status").textContent = "Select a project, then attach this photo.";
     }
     drawChips();
+  }
+
+  async function routeAttachments() {
+    if (!pid) throw Error("Select a project first");
+    const images = composerFiles.filter(f => f.type.startsWith("image/"));
+    const videos = composerFiles.filter(f => f.type.startsWith("video/"));
+    const audio = composerFiles.filter(f => f.type.startsWith("audio/") || /\\.(mp3|wav|m4a)$/i.test(f.name));
+    if (images.length > 1 || audio.length > 1 || videos.length > 1)
+      throw Error("Use at most one image, video and voice per submission.");
+    const prompt = $("videoPrompt").value.trim();
+    if (videos.length || (!images.length && audio.length)) {
+      if (images.length) throw Error("Send image and video separately to Timeline.");
+      if (audio.length && !$("avatarConsent").checked)
+        throw Error("Confirm voice permission in Avatar before uploading narration.");
+      for (const file of [...videos, ...audio]) {
+        const isVideo = videos.includes(file);
+        const d = await api(base()+"/media", {method:"POST", headers:{"Content-Type":file.type || "audio/mp4"}, body:file});
+        await api(base()+"/attach", json("POST", {asset_id:d.asset_id,track_code:isVideo?"V1":"A1",start_s:0,duration_s:Number($("clipDuration").value)||4,scene_id:sid||null}));
+      }
+      document.querySelector('[data-tab="timeline"]').click();
+      await timeline();
+      status.textContent = "Media attached to timeline at 0s. Export to render.";
+    } else if (images.length && audio.length) {
+      if (!$("avatarConsent").checked) {
+        document.querySelector('[data-tab="avatar"]').click();
+        throw Error("Confirm face and voice permission in Avatar, then submit again.");
+      }
+      for (const [id,file] of [["avatarPhoto",images[0]],["avatarOwnVoice",audio[0]]]) {
+        const dt = new DataTransfer(); dt.items.add(file); $(id).files = dt.files;
+      }
+      $("avatarScript").value = prompt;
+      document.querySelector('[data-tab="avatar"]').click();
+      $("avatarGenerate").click();
+      status.textContent = "Avatar job requested; see Avatar progress.";
+    } else if (images.length) {
+      const dt = new DataTransfer(); dt.items.add(images[0]); $("i2vImage").files = dt.files;
+      $("i2vMotion").value = prompt;
+      document.querySelector('[data-tab="i2v"]').click();
+      status.textContent = "Image and prompt sent to I2V. Create motion plan to continue.";
+    }
+    composerFiles.length = 0; drawChips();
   }
 })();

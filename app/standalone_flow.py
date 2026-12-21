@@ -87,7 +87,7 @@ def attach(pid:str,payload:Attach,request:Request):
         row=c.execute("SELECT path,asset_type FROM phase2_assets WHERE id=? AND project_id=? AND owner_username=?",(payload.asset_id,pid,p._owner(request))).fetchone()
     if not row: raise HTTPException(404,"Asset not found")
     kind=row["asset_type"]; track=payload.track_code
-    if not ((kind=="image" and track.startswith("V")) or (kind in ("audio","custom_audio") and track.startswith("A")) or (kind=="subtitle" and track=="S1")):
+    if not ((kind in ("image","video") and track.startswith("V")) or (kind in ("audio","custom_audio") and track.startswith("A")) or (kind=="subtitle" and track=="S1")):
         raise HTTPException(422,"Asset type does not match track")
     return t.create_clip(pid,t.ClipInput(track_code=track,asset_path=row["path"],scene_id=payload.scene_id,start_s=payload.start_s,duration_s=payload.duration_s),request)
 
@@ -113,3 +113,41 @@ def generate(payload:ProVideoInput,request:Request):
 @router.get("/provider-jobs/{provider_id}/{job_id:path}")
 def provider_job(provider_id:str,job_id:str,request:Request):
     return _provider(provider_id,request).poll(job_id)
+
+@router.post("/projects/{pid}/media")
+async def upload_media(pid: str, request: Request):
+    """Store a validated user clip or narration in the project, never a paid call."""
+    import subprocess
+    from pathlib import Path
+    p._project(pid, request)
+    mime = request.headers.get("content-type", "").split(";")[0]
+    types = {"video/mp4": ("video", ".mp4"), "audio/mpeg": ("audio", ".mp3"),
+             "audio/wav": ("audio", ".wav"), "audio/x-wav": ("audio", ".wav"),
+             "audio/mp4": ("audio", ".m4a"), "audio/x-m4a": ("audio", ".m4a")}
+    if mime not in types:
+        raise HTTPException(415, "Unsupported media type")
+    kind, ext = types[mime]
+    limit = 50 * 1024 * 1024 if kind == "video" else 15 * 1024 * 1024
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw) > limit:
+            raise HTTPException(413, "Media too large")
+    p.image_generator.IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    path = p.image_generator.IMAGE_DIR / (uuid.uuid4().hex + ext)
+    try:
+        with path.open("xb") as out:
+            out.write(raw)
+        result = subprocess.run(["ffprobe", "-v", "error", "-show_streams",
+                                 "-of", "json", str(path)], capture_output=True,
+                                text=True, timeout=20, check=True)
+        streams = json.loads(result.stdout).get("streams", [])
+        if not any(x.get("codec_type") == kind for x in streams):
+            raise ValueError("Missing media stream")
+        if kind == "audio" and any(x.get("codec_type") == "video" for x in streams):
+            raise ValueError("Unexpected video stream")
+        aid = p._save_asset(p._owner(request), pid, 0, kind, path, {"provider": "User upload"})
+    except (OSError, ValueError, subprocess.SubprocessError):
+        path.unlink(missing_ok=True)
+        raise HTTPException(415, "Invalid media or ffprobe unavailable") from None
+    return {"asset_id": aid, "url": "/api/phase2/assets/" + aid}
