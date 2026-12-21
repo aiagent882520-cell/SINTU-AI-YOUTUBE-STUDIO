@@ -356,7 +356,7 @@ def _generate_auto_scene_image(project: dict, index: int, request: Request,
     notice = None
 
     prompt = _ensure_documentary_visual_style(prompt, visual_style)
-    style_suffix = ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9 widescreen, no text, no watermark, no logos" if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos")
+    style_suffix = ("hand-crafted 2D cinematic documentary film illustration, rich architectural detail, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos" if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos")
     cloudflare_prompt = (prompt[:1500].rstrip() + " " + style_suffix + ", no random close-up faces, no unrelated monks, no text, no watermark, no logos")
     if not os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() or not os.getenv("CLOUDFLARE_API_TOKEN", "").strip():
         raise HTTPException(status_code=503, detail="Cloudflare FLUX सेट नहीं है। .env में CLOUDFLARE_ACCOUNT_ID और CLOUDFLARE_API_TOKEN दोनों भरें; फिर worker restart करें। Auto mode में Wikimedia/Procedural fallback नहीं होगा।")
