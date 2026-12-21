@@ -589,4 +589,43 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     drawChips();
   }
 
+
+  // Local thumbnail composition: no upload, network request, or AI generation.
+  let thumbUrl = "";
+  run("thumbMake", async () => {
+    const file = $("thumbImage").files[0];
+    if (!file || !["image/jpeg","image/png","image/webp"].includes(file.type)) throw Error("Select a JPG, PNG or WEBP image.");
+    if (file.size > 15 * 1024 * 1024) throw Error("Image must be 15 MB or smaller.");
+    const title = $("thumbTitle").value.trim();
+    if (!title) throw Error("Enter a thumbnail headline.");
+    const source = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = source;
+      await img.decode();
+      const canvas = $("thumbCanvas"), ctx = canvas.getContext("2d");
+      const scale = Math.max(1280 / img.width, 720 / img.height);
+      ctx.clearRect(0,0,1280,720);
+      ctx.drawImage(img,(1280-img.width*scale)/2,(720-img.height*scale)/2,img.width*scale,img.height*scale);
+      const gradient = ctx.createLinearGradient(0,300,0,720);
+      gradient.addColorStop(0,"rgba(0,0,0,0)"); gradient.addColorStop(1,"rgba(0,0,0,0.88)");
+      ctx.fillStyle=gradient; ctx.fillRect(0,0,1280,720);
+      ctx.font="bold 68px sans-serif"; ctx.textBaseline="bottom"; ctx.lineJoin="round";
+      const lines=[]; let line="";
+      for (const word of title.split(/\s+/)) {
+        const candidate=line ? line+" "+word : word;
+        if (line && ctx.measureText(candidate).width>1140) {lines.push(line);line=word;} else line=candidate;
+      }
+      if(line) lines.push(line);
+      if(lines.length>3 || lines.some(x=>ctx.measureText(x).width>1140)) throw Error("Headline too long; shorten it.");
+      lines.forEach((line,i)=>{const y=650-(lines.length-1-i)*82;ctx.strokeStyle="#111";ctx.lineWidth=9;ctx.strokeText(line,70,y);ctx.fillStyle="#ffd45a";ctx.fillText(line,70,y);});
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",0.92));
+      if(!blob) throw Error("Thumbnail export failed.");
+      if(thumbUrl) URL.revokeObjectURL(thumbUrl);
+      thumbUrl=URL.createObjectURL(blob);
+      $("thumbDownload").href=thumbUrl; $("thumbDownload").hidden=false; canvas.hidden=false;
+      $("thumbStatus").textContent="Thumbnail ready (1280 × 720 JPG).";
+    } finally { URL.revokeObjectURL(source); }
+  });
+
 })();
