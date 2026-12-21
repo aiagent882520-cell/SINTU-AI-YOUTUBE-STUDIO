@@ -280,7 +280,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       $("videoPrompt").value = ""; updateComposer(); return;
     }
     if (agentStep === "topic") {
-      const pdfs = composerFiles.filter(f => f.type === "application/pdf" || /\\.pdf$/i.test(f.name));
+      const pdfs = composerFiles.filter(f => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
       if (pdfs.length) {
         if (pdfs.length > 1) { say("Agent", "एक बार में एक PDF जोड़ें।"); return; }
         const pdf = pdfs[0];
@@ -288,10 +288,10 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
         say("Agent", "PDF text पढ़ लिया: " + pdf.name + " · " + result.note);
         composerFiles.splice(composerFiles.indexOf(pdf), 1); drawChips();
         if (!input) { $("videoPrompt").value = "PDF आधारित वीडियो: " + result.text.slice(0, 1800); }
-        else { $("videoPrompt").value = input + "\\nPDF संदर्भ: " + result.text.slice(0, 1800); }
+        else { $("videoPrompt").value = input + "\nPDF संदर्भ: " + result.text.slice(0, 1800); }
         agentTopic = $("videoPrompt").value.trim();
       }
-      if (!input) { say("Agent", "फोटो से क्या बनाना है? थोड़ा विवरण लिखें।"); return; }
+      if (!input && !pdfs.length) { say("Agent", "फोटो से क्या बनाना है? थोड़ा विवरण लिखें।"); return; }
       agentTopic = $("videoPrompt").value.trim();
       say("आप", input || "PDF आधारित वीडियो");
       $("videoPrompt").value = "";
@@ -377,7 +377,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       $("generateVideo").click();
     }
   };
-  setWorkflowMode(false);
+  setWorkflowMode(true);
   $("videoPrompt").addEventListener("keydown", event => {
     if (event.key === "Enter") {
       event.preventDefault();
