@@ -12,11 +12,11 @@ def test_watermark_filter_uses_requested_corner_and_opacity():
 
 
 def test_missing_visual_style_is_appended_for_both_stages():
-    assert _ensure_documentary_visual_style("Ancient temple at sunrise", "2d").endswith("2D cinematic documentary illustration.")
-    assert _ensure_documentary_visual_style("Ancient temple at sunrise", "3d").endswith("3D CGI photorealistic documentary render.")
+    assert _ensure_documentary_visual_style("Ancient temple at sunrise", "2d").endswith("hand-crafted 2D cinematic documentary film illustration.")
+    assert _ensure_documentary_visual_style("Ancient temple at sunrise", "3d").endswith("photorealistic 3D CGI documentary render.")
     output = {"scenes": [{"image_prompt": "A detailed temple scene", "visual_prompt": "A detailed temple scene"}]}
     _enforce_documentary_visual_style(output, "2d")
-    assert all("2D cinematic documentary illustration" in output["scenes"][0][key] for key in ("image_prompt", "visual_prompt"))
+    assert all("hand-crafted 2D cinematic documentary film illustration" in output["scenes"][0][key] for key in ("image_prompt", "visual_prompt"))
 
 
 def test_primary_pages_and_filmmaker_script_have_no_google_flow_handoff():
