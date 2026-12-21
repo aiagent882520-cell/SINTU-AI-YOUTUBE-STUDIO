@@ -182,11 +182,11 @@ class FlowWorkspaceRequest(BaseModel):
 
 class FlowAudioUploadRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=180)
-    audio_data: str = Field(min_length=100, max_length=28_000_000)
+    audio_data: str = Field(min_length=1, max_length=28_000_000)
 
 class FlowVideoUploadRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=180)
-    video_data: str = Field(min_length=100, max_length=140_000_000)
+    video_data: str = Field(min_length=1, max_length=140_000_000)
 
 class FrameUploadRequest(BaseModel):
     frame_type: str = Field(pattern=r"^(start|end)$")
