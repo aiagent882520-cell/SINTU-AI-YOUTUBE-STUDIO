@@ -649,7 +649,7 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["renderer"] == "FFmpeg"
-    assert data["render_label"] == "FFmpeg Motion (not AI I2V)"
+    assert data["render_label"] == "FFmpeg Motion (Ken Burns / crossfade; not AI video)"
     assert data["source_mode"] == "ffmpeg_motion"
     assert data["video_source"] == "ffmpeg_motion"
     assert data["is_image_to_video"] is False
