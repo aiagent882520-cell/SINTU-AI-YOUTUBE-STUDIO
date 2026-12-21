@@ -61,9 +61,9 @@
      const image=capabilities.image_generation||{};
      const cfConfigured=Boolean(cf.configured||image.cloudflare_configured||image.provider==="cloudflare_workers_ai_flux_schnell"||image.provider==="cloudflare");
      providerCard("Cloudflare",statusOf(cfConfigured),cf.model||"Workers AI configuration from backend");
-     const flowAvailable=Boolean($("openGoogleFlow"));
-     providerCard("Flow",statusOf(flowAvailable),flowAvailable?"Prompt handoff control available":"Flow handoff unavailable");
-     const readyProviderCount=[gemini.configured,openai.configured,local.configured,flowAvailable,groq.configured,paid&&claude.configured].filter(Boolean).length;
+     const sintuStudioAvailable=Boolean(document.querySelector(".flow-filmmaker-root,#flowFilmmaker"));
+     providerCard("SINTU Studio",statusOf(sintuStudioAvailable),sintuStudioAvailable?"Native filmmaker workspace":"Workspace route available at /phase2");
+     const readyProviderCount=[gemini.configured,openai.configured,local.configured,sintuStudioAvailable,groq.configured,paid&&claude.configured].filter(Boolean).length;
      const readyCount=$("premiumToolReadyCount");if(readyCount)readyCount.textContent=readyProviderCount+" / 6 Ready";
      const workflowIds=(workflows.workflows||[]).map(x=>x.id);
      const researchReady=workflowIds.includes("research") && Array.isArray(agents.agents);
@@ -86,7 +86,7 @@
      const missing=[["Gemini",gemini.configured],["Groq",groq.configured],["Cloudflare FLUX",cfConfigured]].filter(x=>!x[1]).map(x=>x[0]);
      updateNotification((online?"API online. ":"API unavailable. ")+ready+"/4 automation capabilities verified. "+(missing.length?"Missing configuration: "+missing.join(", ")+".":"Provider configuration checks passed."));
    }catch(error){
-     ["Gemini","Groq","Ollama","Claude","ChatGPT","Cloudflare","Flow"].forEach(name=>providerCard(name,["unknown","Unavailable"],"Status API unavailable"));
+     ["Gemini","Groq","Ollama","Claude","ChatGPT","Cloudflare","SINTU Studio"].forEach(name=>providerCard(name,["unknown","Unavailable"],"Status API unavailable"));
      const readyCount=$("premiumToolReadyCount");if(readyCount)readyCount.textContent="— / 6";
      ["Research Bot","Script Generator","Video Builder","Upload Assistant"].forEach(name=>check(name,"Unknown","Backend status could not be verified"));
      setRing(0);
@@ -213,6 +213,23 @@
    const collapsed=document.body.classList.toggle("sidebar-collapsed");
    toggle.setAttribute("aria-expanded",String(!collapsed));
  });
+ // Plan selector is a local UI preference only. Paid APIs stay server-gated.
+ const planSelect=$("dashboardPlanSwitch"),planStatus=$("dashboardPlanStatus");
+ const approval=$("studioPaidOwnerApproval");
+ function refreshPlanUI(){
+   const mode=planSelect?.value||"free";
+   document.querySelectorAll("[data-plan-card]").forEach(card=>card.classList.toggle("is-active",card.dataset.planCard===mode));
+   if(planStatus)planStatus.textContent=mode==="free"?"Free mode active (₹0). No paid requests are made.":"Pro setup selected. Paid calls remain blocked until a valid server-side API key AND explicit Owner approval are verified by the backend.";
+ }
+ document.querySelectorAll("[data-select-plan]").forEach(button=>button.addEventListener("click",()=>{if(planSelect){planSelect.value=button.dataset.selectPlan;refreshPlanUI();}}));
+ planSelect?.addEventListener("change",refreshPlanUI); refreshPlanUI();
+ function updateClipEstimate(){
+   const total=[...document.querySelectorAll("[data-clip-cost]")].reduce((sum,input)=>sum+(Number(input.value)>0?Number(input.value):0),0);
+   const count=[...document.querySelectorAll("[data-clip-cost]")].filter(input=>Number(input.value)>0).length;
+   const out=$("studioClipEstimate");if(out)out.textContent="Estimated configured cost: ₹"+total.toFixed(2)+" per clip ("+count+" provider quote(s) entered; estimates are user-entered, not live prices).";
+ }
+ document.querySelectorAll("[data-clip-cost]").forEach(input=>input.addEventListener("input",updateClipEstimate));
+ approval?.addEventListener("change",()=>{if(planStatus)planStatus.textContent=approval.checked?"Owner approval noted in this browser only. Server-side approval and valid API key are still mandatory.":"Paid requests remain blocked unless server-side Owner approval and a valid key are both verified.";});
  refreshDashboardStatus();
  window.setInterval(refreshDashboardStatus,60000);
 })();

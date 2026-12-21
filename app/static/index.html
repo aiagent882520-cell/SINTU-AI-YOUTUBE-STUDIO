@@ -45,6 +45,20 @@
       <div class="premium-hero-copy"><div class="premium-kicker">SINTU AI YOUTUBE STUDIO</div><h1>Welcome to SINTU AI YouTube Studio</h1><p>Create Videos Faster, Smarter &amp; 100% Original</p><a class="premium-cta" href="/phase1">Start New Project <span aria-hidden="true">▶</span></a></div>
       <div class="premium-hero-art" aria-hidden="true"><svg viewBox="0 0 230 150"><rect x="12" y="38" width="102" height="72" rx="18" fill="#f01828"/><path d="m52 55 38 19-38 20z" fill="#fff"/><path d="M126 119V88h18v31m12 0V65h18v54m12 0V38h18v81" fill="#f5b72e"/><path d="m123 48 32-19 22 9 28-27" fill="none" stroke="#ffd45d" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="m190 11 15 0-2 15" fill="none" stroke="#ffd45d" stroke-width="5"/></svg></div>
     </section>
+    <section class="studio-choice-grid" aria-label="Choose a SINTU studio">
+      <a class="studio-choice-card phase1-choice" href="/phase1">
+        <span class="studio-choice-eyebrow">PHASE 1 · RESEARCH & WRITING</span>
+        <h2>Phase 1 · Script &amp; Story Studio</h2>
+        <p>Topic → Research → Pure Devanagari Script → Storyboard → Character Bible → SEO</p>
+        <span class="studio-choice-cta">Open Script &amp; Story Studio <b aria-hidden="true">→</b></span>
+      </a>
+      <a class="studio-choice-card flow-choice" href="/phase2">
+        <span class="studio-choice-eyebrow">FULL FILMMAKER WORKSPACE</span>
+        <h2>SINTU AI Studio Flow</h2>
+        <p>Casting · Locations · I2V Studio · 9-track Timeline (V1–V4 / A1–A4 / S1) · Audio/SRT/VTT · Watermark · Final MP4 + FFprobe</p>
+        <span class="studio-choice-cta">Open Filmmaker Workspace <b aria-hidden="true">→</b></span>
+      </a>
+    </section>
     <section class="premium-mobile-actions" aria-label="Quick actions">
       <a class="premium-action action-research" href="/phase1?focus=research"><span class="action-icon"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15 15 6 6M10 7v6M7 10h6" stroke="currentColor" stroke-width="2"/></svg></span><b>Research</b></a>
       <a class="premium-action action-script" href="/phase1#script"><span class="action-icon"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 8h8M8 12h8M8 16h5" stroke="currentColor" stroke-width="2"/></svg></span><b>Script</b></a>
@@ -75,7 +89,7 @@
           <article class="premium-tool" data-provider="Gemini" data-tool-target="#providerAdminPanel" tabindex="0"><b>Gemini</b><small>Text provider</small><span class="premium-state unknown">Checking…</span></article>
           <article class="premium-tool" data-provider="ChatGPT" data-tool-target="#providerAdminPanel" tabindex="0"><b>ChatGPT</b><small>App bridge / API policy</small><span class="premium-state unknown">Checking…</span></article>
           <article class="premium-tool" data-provider="Ollama" data-tool-target="#providerAdminPanel" tabindex="0"><b>Ollama</b><small>Local runtime</small><span class="premium-state unknown">Checking…</span></article>
-          <article class="premium-tool" data-provider="Flow" data-tool-target="#create" tabindex="0"><b>Flow</b><small>Prompt handoff</small><span class="premium-state unknown">Checking…</span></article>
+          <article class="premium-tool" data-provider="SINTU Studio" data-tool-target="#studioPlanSettings" tabindex="0"><b>SINTU Studio</b><small>Native filmmaker workspace</small><span class="premium-state ready">Built in</span></article>
           <article class="premium-tool" data-provider="Groq" data-tool-target="#providerAdminPanel" tabindex="0"><b>Groq</b><small>Text fallback</small><span class="premium-state unknown">Checking…</span></article>
           <article class="premium-tool" data-provider="Claude" data-tool-target="#providerAdminPanel" tabindex="0"><b>Claude</b><small>Optional · paid locked</small><span class="premium-state unknown">Checking…</span></article>
         </div>
@@ -343,7 +357,27 @@
       <p id="adminBackupNotice" class="muted" role="status" aria-live="polite">Owner-only backup controls. Maximum five recent archives.</p>
       <div id="adminBackups" class="admin-list" aria-live="polite">Loading backups…</div>
     </section>
-    <section class="panel" id="studioPlanSettings"><div class="panel-head"><div><h2>SINTU AI Studio Flow · Plan</h2><p>Free mode active. Paid APIs require explicit owner approval.</p></div></div><label for="dashboardPlanSwitch">Studio Plan</label><select id="dashboardPlanSwitch"><option value="free">Free — ₹0 Local/Cloudflare</option><option value="pro" disabled>Pro — Paid APIs [Locked]</option></select><p id="dashboardPlanStatus" class="muted" role="status">Free plan active · Paid APIs are not called.</p></section>
+    <section class="panel studio-plan-panel" id="studioPlanSettings" data-feature="ai_settings">
+  <div class="panel-head"><div><h2>Profile / Studio Plan Settings</h2><p>Free ₹0 is active by default. Pro connectors are shown transparently; no paid request is sent without a configured key and Owner approval.</p></div></div>
+  <div class="studio-plan-grid">
+    <article class="studio-plan-card is-active" data-plan-card="free"><span class="studio-plan-tag">ACTIVE DEFAULT</span><h3>Free Mode · ₹0</h3><p>Groq <code>openai/gpt-oss-120b</code> · Cloudflare FLUX Schnell · edge-tts (Pratham / Priyamvada) · FFmpeg H.264/AAC · BGM −18 dB · Devanagari SRT · SINTU AI watermark</p><button type="button" class="studio-plan-select" data-select-plan="free">Use Free Mode</button></article>
+    <article class="studio-plan-card" data-plan-card="pro"><span class="studio-plan-tag">KEY SETUP READY · BILLING GUARDED</span><h3>Pro Mode · Paid APIs</h3><p>Configure provider credentials on the server, then require explicit Owner approval before any paid generation.</p><button type="button" class="studio-plan-select" data-select-plan="pro">Select Pro Setup</button></article>
+  </div>
+  <div class="studio-pro-connectors" aria-label="Pro connector configuration status">
+    <h3>Pro connectors &amp; per-clip estimate</h3>
+    <div class="studio-connector-grid">
+      <div><b>Veo 3.1</b><span>API key: server configuration required</span><label>₹ per clip estimate <input inputmode="decimal" type="number" min="0" step="0.01" data-clip-cost="veo" placeholder="Enter provider quote"></label></div>
+      <div><b>Kling</b><span>API key: server configuration required</span><label>₹ per clip estimate <input inputmode="decimal" type="number" min="0" step="0.01" data-clip-cost="kling" placeholder="Enter provider quote"></label></div>
+      <div><b>Runway</b><span>API key: server configuration required</span><label>₹ per clip estimate <input inputmode="decimal" type="number" min="0" step="0.01" data-clip-cost="runway" placeholder="Enter provider quote"></label></div>
+      <div><b>Paid Image API</b><span>API key: server configuration required</span><label>₹ per image estimate <input inputmode="decimal" type="number" min="0" step="0.01" data-clip-cost="image" placeholder="Enter provider quote"></label></div>
+      <div><b>Self-Hosted GPU</b><span>ComfyUI Wan 2.1 / LTX-Video · configure COMFYUI_BASE_URL + workflow on your GPU server.</span><span class="connector-free-label">No hosted API billing</span></div>
+    </div>
+    <p class="studio-estimate" id="studioClipEstimate" aria-live="polite">Estimated configured cost: ₹0.00 per clip (no provider quotes entered).</p>
+    <label class="studio-approval"><input id="studioPaidOwnerApproval" type="checkbox"> Owner approval: allow paid upgrades (UI confirmation only; server-side approval and API-key validation are still required).</label>
+  </div>
+  <label for="dashboardPlanSwitch">Selected studio mode</label><select id="dashboardPlanSwitch"><option value="free">Free Mode — ₹0 (active default)</option><option value="pro">Pro Setup — configure keys and Owner approval</option></select>
+  <p id="dashboardPlanStatus" class="muted" role="status">Free mode active. Paid requests remain blocked until server-side key validation and Owner approval are both true.</p>
+</section>
 <section class="panel" id="providerAdminPanel" hidden data-feature="ai_settings">
       <div class="panel-head"><div><h2>AI Provider Settings</h2><p>Text AI provider choose karein. API keys server ke secure environment mein hi rahengi.</p></div><button id="providerRefresh" class="secondary" type="button">Refresh</button></div>
       <form id="providerSettingsForm" class="provider-settings-form">
