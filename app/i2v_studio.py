@@ -188,3 +188,33 @@ def measurable_consistency(reference_path, generated_path):
         return {"score": score, "note": "measured_histogram_and_phash", "major_visual_drift": score < 55}
     except Exception:
         return {"score": None, "note": "measurable_comparison_unavailable", "major_visual_drift": None}
+
+@router.get("/readiness")
+def i2v_readiness():
+    """Check configuration and server capabilities without submitting a video job."""
+    from .comfyui_client import _base_url, _load_api_workflow, _request, ComfyUIUnavailable
+    result = {"ready": False, "provider_id": "comfyui_wan", "server_reachable": False,
+              "workflow_valid": False, "nodes_verified": False, "missing_nodes": [],
+              "paid_api_used": False, "reason": ""}
+    workflow, valid, reason = _load_api_workflow("SINTU_I2V_WORKFLOW", ("{{IMAGE}}", "{{PROMPT}}"))
+    result["workflow_valid"] = valid
+    if not valid:
+        result["reason"] = reason
+        return result
+    try:
+        base = _base_url()
+        stats = json.loads(_request(base + "/system_stats", timeout=3))
+        if not isinstance(stats, dict):
+            raise ValueError("Invalid server response")
+        result["server_reachable"] = True
+        info = json.loads(_request(base + "/object_info", timeout=10))
+        if not isinstance(info, dict):
+            raise ValueError("Invalid node list")
+        result["nodes_verified"] = True
+        result["missing_nodes"] = sorted({n["class_type"] for n in workflow.values()} - set(info))
+        result["ready"] = not result["missing_nodes"]
+        result["reason"] = ("Node types available; model files and actual generation still need a test."
+                            if result["ready"] else "Required workflow nodes are missing.")
+    except (ComfyUIUnavailable, OSError, ValueError):
+        result["reason"] = "ComfyUI server or node list unavailable."
+    return result
