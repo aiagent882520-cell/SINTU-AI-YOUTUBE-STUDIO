@@ -275,6 +275,21 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     const input = $("videoPrompt").value.trim();
     if (!input && !composerFiles.length) { dictate(); return; }
     if (planMode !== "free") { status.textContent = "Guided Agent केवल ₹0 mode में चलता है।"; return; }
+    // Explicit growth requests draft metadata without publishing or spending.
+    if (/^(seo|growth|channel growth|earning|monetization|एसईओ|कमाई)(?:\\s|:|$)/i.test(input)) {
+      const topic = input.replace(/^(seo|growth|channel growth|earning|monetization|एसईओ|कमाई)\\s*:?[\\s]*/i, "").trim();
+      if (!topic) { say("Agent", "SEO के बाद topic या script लिखें। उदाहरण: SEO: प्राचीन मंदिर"); return; }
+      const platform = /instagram/i.test(topic) ? "instagram" : /facebook/i.test(topic) ? "facebook" : "youtube";
+      agentBusy = true;
+      try {
+        say("आप", input);
+        const result = await api("/api/studio-flow/guide/growth", json("POST", {topic, platform}));
+        say("Agent · SEO draft (" + result.provider + ")", result.output);
+        say("Agent", "यह सुझाव हैं, live analytics या publishing नहीं।");
+        $("videoPrompt").value = ""; updateComposer();
+      } finally { agentBusy = false; }
+      return;
+    }
     if (guideHelp(input)) {
       say("आप", input);
       $("videoPrompt").value = ""; updateComposer(); return;
