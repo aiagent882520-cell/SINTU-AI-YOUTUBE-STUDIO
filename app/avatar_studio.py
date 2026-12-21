@@ -107,3 +107,15 @@ def status(job_id:str,request:Request):
         job=p._RENDER_JOBS.get(job_id)
         if not job or job.get("owner")!=p._owner(request): raise HTTPException(404,"Job not found")
         return {k:v for k,v in job.items() if k!="owner"}
+
+from . import pro_video_adapters as pro, studio_plan
+from pydantic import BaseModel, Field
+class AvatarProviderInput(BaseModel):
+    provider_id: str
+    prompt: str = Field(min_length=1,max_length=4000)
+    image_url: str | None = None
+@router.post("/generate")
+def generate_provider(payload:AvatarProviderInput,request:Request):
+    if not getattr(request.state,"user",None): raise HTTPException(401,"Login required")
+    if payload.provider_id not in ("heygen","did"): raise HTTPException(400,"Unsupported avatar provider")
+    return pro.adapter_for(payload.provider_id,studio_plan.settings()).submit(payload.prompt,payload.image_url)

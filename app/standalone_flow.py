@@ -97,3 +97,19 @@ def export(pid:str,request:Request,aspect:str="16:9",quality:str="720p"):
     result=t.render_timeline(pid,request,aspect=aspect,quality=quality)
     if result.get("status")!="verified": raise HTTPException(502,"Render verification failed")
     return FileResponse(result["output_path"],media_type="video/mp4",filename="sintu-studio-"+pid+".mp4")
+
+from . import pro_video_adapters as pro, studio_plan
+class ProVideoInput(BaseModel):
+    provider_id: str
+    prompt: str = Field(min_length=1,max_length=4000)
+    image_url: str | None = None
+def _provider(provider_id,request):
+    if not getattr(request.state,"user",None): raise HTTPException(401,"Login required")
+    if provider_id not in ("veo","kling","runway","comfyui_wan"): raise HTTPException(400,"Unsupported video provider")
+    return pro.adapter_for(provider_id,studio_plan.settings())
+@router.post("/generate")
+def generate(payload:ProVideoInput,request:Request):
+    return _provider(payload.provider_id,request).submit(payload.prompt,payload.image_url)
+@router.get("/provider-jobs/{provider_id}/{job_id:path}")
+def provider_job(provider_id:str,job_id:str,request:Request):
+    return _provider(provider_id,request).poll(job_id)
