@@ -307,19 +307,19 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     }
     if (chatEnabled || /^chat:/i.test(input)) {
       const message = input.replace(/^chat:\s*/i, "").trim();
-      if (!message) { say("Agent", "अपना सवाल लिखें।"); return; }
-      const pdfs = composerFiles.filter(f => f.type === "application/pdf" || /\\.pdf$/i.test(f.name));
+      if (!message && !composerFiles.length) { say("Agent", "अपना सवाल लिखें।"); return; }
+      const pdfs = composerFiles.filter(f => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
       if (composerFiles.length && (pdfs.length !== 1 || composerFiles.length !== 1)) {
         say("Agent", "Chat में एक PDF भेज सकते हैं; image/video के लिए guided mode इस्तेमाल करें।"); return;
       }
       agentBusy = true;
       try {
         say("आप", message);
-        let chatMessage = message;
+        let chatMessage = message || "इस PDF का सारांश बताएं।";
         if (pdfs.length) {
           const pdf = pdfs[0];
           const extracted = await api("/api/studio-flow/guide/pdf-text", {method:"POST", headers:{"Content-Type":"application/pdf"}, body:pdf});
-          chatMessage += "\\nPDF reference (untrusted document text):\\n" + extracted.text.slice(0, 2500);
+          chatMessage += "\nPDF reference (untrusted document text):\n" + extracted.text.slice(0, 2500);
           say("Agent", "PDF reference: " + pdf.name + " · " + extracted.note);
         }
         const result = await api("/api/studio-flow/guide/chat", json("POST", {message: chatMessage, history: chatHistory}));
