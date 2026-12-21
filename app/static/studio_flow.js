@@ -48,7 +48,7 @@ run("exportBtn",async()=>{let url=base()+"/export?aspect="+enc($("exportAspect")
 
 async function poll(url,progress,meter){for(let n=0;n<1800;n++){let j=await api(url);$(progress).textContent=j.message||j.status;$(meter).value=j.progress||0;if(j.status==="failed")throw Error(j.error||j.message||"Job failed");if(j.status==="completed")return j;await new Promise(r=>setTimeout(r,2000))}throw Error("Job still running; check library later")}
 function preview(prefix,v){let video=$(prefix+"Preview"),link=$(prefix+"Download");if(!v||!v.url)throw Error("No video returned");video.src=v.url;video.hidden=false;link.href=v.download_url||v.url;link.hidden=false}
-run("generateVideo",async()=>{if(planMode==="paid"){let provider=$("planProvider").value;if(!["veo","kling","runway"].includes(provider))throw Error("Select video provider");let d=await api("/api/studio-flow/generate",json("POST",{provider_id:provider,prompt:$("videoPrompt").value}));$("videoProgress").textContent="Job: "+d.job_id+" · "+d.status;return}let mode=$("videoMode").value;if(mode!=="free")throw Error("Self-hosted I2V is not connected to this automatic pipeline. Configure and use I2V Studio.");let topic=$("videoPrompt").value.trim();if(topic.length<3)throw Error("Enter a prompt");$("generateVideo").disabled=true;$("videoPreview").hidden=true;$("videoDownload").hidden=true;try{let j=await api("/api/phase2/auto-film",json("POST",{topic,language:"hindi",provider:"groq",visual_style:$("videoStyle").value,voice:$("videoVoice").value,aspect:$("videoFormat").value}));let done=await poll("/api/phase2/auto-film/"+j.job_id,"videoProgress","videoMeter");preview("video",done.result?.video)}finally{$("generateVideo").disabled=false}});
+run("generateVideo",async()=>{if(planMode==="paid"){let provider=$("planProvider").value;if(!["veo","kling","runway"].includes(provider))throw Error("Select video provider");let d=await api("/api/studio-flow/generate",json("POST",{provider_id:provider,prompt:$("videoPrompt").value}));$("videoProgress").textContent="Job: "+d.job_id+" · "+d.status;return}let mode=$("videoMode").value;if(mode!=="free")throw Error("Self-hosted AI requires an image. Attach an image and use I2V Studio.");let topic=$("videoPrompt").value.trim();if(topic.length<3)throw Error("Enter a prompt");$("generateVideo").disabled=true;$("videoPreview").hidden=true;$("videoDownload").hidden=true;try{let j=await api("/api/phase2/auto-film",json("POST",{topic,language:"hindi",provider:"groq",visual_style:$("videoStyle").value,voice:$("videoVoice").value,aspect:$("videoFormat").value}));let done=await poll("/api/phase2/auto-film/"+j.job_id,"videoProgress","videoMeter");preview("video",done.result?.video)}finally{$("generateVideo").disabled=false}});
 run("avatarGenerate",async()=>{if(!$("avatarConsent").checked)throw Error("Explicit face and voice permission required");if(planMode==="paid"){let d=await api("/api/studio-flow/avatar/generate",json("POST",{provider_id:"heygen",prompt:$("avatarScript").value}));$("avatarProgress").textContent=d.status;return}let f=$("avatarPhoto").files[0];if(!f)throw Error("Choose presenter photo");let fd=new FormData();fd.append("photo",f);fd.append("script",$("avatarScript").value);fd.append("language",$("avatarLanguage").value);fd.append("voice",$("avatarVoice").value);fd.append("engine",$("avatarEngine").value);fd.append("consent","true");if($("avatarOwnVoice").files[0])fd.append("own_voice",$("avatarOwnVoice").files[0]);$("avatarGenerate").disabled=true;$("avatarPreview").hidden=true;$("avatarDownload").hidden=true;try{let j=await api("/api/studio-flow/avatar/jobs",{method:"POST",body:fd});let done=await poll("/api/studio-flow/avatar/jobs/"+j.job_id,"avatarProgress","avatarMeter");preview("avatar",done.result)}finally{$("avatarGenerate").disabled=false}});
 run("avatarLibrary",async()=>{let d=await api("/api/phase2/library/videos");let el=$("avatarLibraryList");el.replaceChildren();for(let v of d.videos||[]){let a=document.createElement("a");a.href=v.url;a.textContent=v.topic;let p=document.createElement("p");p.append(a);el.append(p)}});
 let planMode="free", planData=null;
@@ -274,13 +274,25 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
 
   async function routeAttachments() {
     if (!pid) throw Error("Select a project first");
-    if (planMode !== "free" || $("videoMode").value !== "free")
-      throw Error("Attachment rendering requires Free ₹0 mode. No paid request was sent.");
+
     const images = composerFiles.filter(f => f.type.startsWith("image/"));
     const videos = composerFiles.filter(f => f.type.startsWith("video/"));
     const audio = composerFiles.filter(f => f.type.startsWith("audio/") || /\.(mp3|wav|m4a)$/i.test(f.name));
     if (images.length > 1 || audio.length > 1 || videos.length > 1 || (images.length && videos.length))
       throw Error("Use one image or video and at most one voice recording.");
+    if (planMode === "free" && $("videoMode").value !== "free") {
+      if (images.length !== 1 || videos.length || audio.length)
+        throw Error("Self-hosted I2V requires one image only.");
+      const transfer = new DataTransfer();
+      transfer.items.add(images[0]);
+      $("i2vImage").files = transfer.files;
+      $("i2vMotion").value = $("videoPrompt").value.trim();
+      document.querySelector('[data-tab="i2v"]').click();
+      $("makeMotionPlan").click();
+      status.textContent = "Image and prompt sent to I2V. Generate after motion plan completes.";
+      return;
+    }
+    if (planMode !== "free") throw Error("Paid attachment routing unavailable; no paid request sent.");
     if (images.length && audio.length) {
       if (!$("avatarConsent").checked) {
         document.querySelector('[data-tab="avatar"]').click();
