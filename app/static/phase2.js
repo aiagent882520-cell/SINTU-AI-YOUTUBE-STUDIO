@@ -181,3 +181,19 @@ $("makeImages").addEventListener("click",async()=>{if(!current||$("imageProvider
   }catch(e){if(label)label.textContent="Create Film start failed: "+e.message;create.disabled=false;}
  });
 })();
+
+
+/* Persistent queue controls: actions are written to SQLite by the server. */
+(function(){
+ const id=()=>String(document.getElementById("studioJobId")?.value||"").trim();
+ const status=document.getElementById("studioJobActionStatus");
+ async function act(action){
+  const job=id();if(!job){if(status)status.textContent="पहले persistent Job ID डालें।";return;}
+  const button=document.getElementById(action==="cancel"?"cancelStudioJob":"retryStudioJob");if(button)button.disabled=true;
+  try{const result=await api("/api/studio/jobs/"+encodeURIComponent(job)+"/"+action,{method:"POST",body:"{}"});if(status)status.textContent="Job "+job+" · "+result.status+(result.transitions?" · "+result.transitions.join(" → "):"")+" · saved";
+  }catch(error){if(status)status.textContent=action+" failed: "+error.message;}
+  finally{if(button)button.disabled=false;}
+ }
+ document.getElementById("cancelStudioJob")?.addEventListener("click",()=>act("cancel"));
+ document.getElementById("retryStudioJob")?.addEventListener("click",()=>act("retry"));
+})();
