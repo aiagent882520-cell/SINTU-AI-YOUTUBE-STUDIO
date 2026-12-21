@@ -1,5 +1,6 @@
 """Verify the explicit ComfyUI CPU fallback launcher without requiring a GPU host."""
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -16,7 +17,7 @@ def _fake_comfy_host(tmp_path, torch_info):
     (comfy_root / "main.py").write_text("# fake host entrypoint\n", encoding="utf-8")
     fake_python = tmp_path / "fake-python"
     fake_python.write_text(
-        "#!/usr/bin/env bash\n"
+        f"#!{shutil.which('bash')}\n"
         "if [[ \"$1\" == \"-c\" ]]; then\n"
         "  printf '%s\\n' \"$FAKE_TORCH_INFO\"\n"
         "  exit 0\n"
