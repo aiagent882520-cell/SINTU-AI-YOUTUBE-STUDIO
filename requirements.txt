@@ -8,3 +8,6 @@ cryptography>=50.0.0,<51
 # Phase 2 free online Hindi TTS (no API key; internet required)
 edge-tts>=7.2,<8
 python-multipart>=0.0.9,<1.0
+
+# PDF text extraction for guided studio attachments
+pypdf>=5,<7
