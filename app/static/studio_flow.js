@@ -18,27 +18,40 @@ run("uploadImage",async()=>{let f=$("sceneImage").files[0];if(!f)throw Error("Ch
 async function assets(){let d=await api("/api/phase2/projects/"+pid+"/assets");let el=$("assetPicker");el.replaceChildren(new Option("Choose asset",""));for(let k of ["images","audio","subtitles"])for(let a of d[k]||[])el.add(new Option(k+" · scene "+a.scene+" · "+a.asset_id.slice(0,6),a.asset_id))}
 run("loadCharacters",async()=>{$("charactersResult").textContent=JSON.stringify(await api("/api/studio-casting/projects/"+(pid||"missing")+"/characters"),null,2)});
 run("loadLocations",async()=>{$("locationsResult").textContent=JSON.stringify(await api("/api/studio-casting/projects/"+(pid||"missing")+"/locations"),null,2)});
-run("makeMotionPlan",async()=>{let f=$("i2vImage").files[0];if(!f)throw Error("Choose image");let fd=new FormData();fd.append("file",f);let d=await api("/api/i2v/upload",{method:"POST",body:fd});i2vId=d.asset_id;let p=await api("/api/i2v/"+i2vId+"/motion-plan",json("POST",{motion_instructions:$("i2vMotion").value}));$("motionResult").textContent=JSON.stringify(p,null,2);$("i2vStatus").textContent="Motion plan only; not a generated video."});
-run("generateI2v",async()=>{
+async function prepareI2v(){
+  let f=$("i2vImage").files[0];if(!f)throw Error("Choose image");
+  i2vId="";$("i2vStatus").textContent="Uploading source image…";
+  let fd=new FormData();fd.append("file",f);
+  let d=await api("/api/i2v/upload",{method:"POST",body:fd});
+  let p=await api("/api/i2v/"+d.asset_id+"/motion-plan",json("POST",{motion_instructions:$("i2vMotion").value}));
+  i2vId=d.asset_id;$("motionResult").textContent=JSON.stringify(p,null,2);
+  $("i2vStatus").textContent="Motion plan ready; not a generated video.";
+}
+async function renderI2v(){
   if(planMode==="paid"){showPlan();return}
   if(!i2vId)throw Error("Create motion plan first");
-  const button=$("generateI2v");
-  button.disabled=true;
-  try {
+  const button=$("generateI2v");button.disabled=true;
+  try{
     const job=await api("/api/i2v/"+i2vId+"/generate",{method:"POST"});
-    $("i2vStatus").textContent="Self-hosted ComfyUI · submitted";
+    $("i2vStatus").textContent="Self-hosted ComfyUI · submitted · "+job.job_id;
     for(let n=0;n<180;n++){
       await new Promise(resolve=>setTimeout(resolve,2000));
       const result=await api("/api/i2v/jobs/"+job.job_id);
-      $("i2vStatus").textContent="ComfyUI · "+result.status;
+      $("i2vStatus").textContent="ComfyUI · "+result.status+" · "+job.job_id;
       if(result.status==="failed")throw Error(result.message||"Workflow failed");
       if(result.status==="completed" && result.url){
-        preview("video",{url:result.url,download_url:result.url});
-        return;
+        preview("video",{url:result.url,download_url:result.url});return;
       }
     }
     throw Error("Polling timed out; job ID: "+job.job_id);
-  } finally {button.disabled=false}
+  }finally{button.disabled=false}
+}
+run("makeMotionPlan",prepareI2v);
+run("generateI2v",renderI2v);
+run("autoI2v",async()=>{
+  if(planMode==="paid"){showPlan();return}
+  const b=$("autoI2v");b.disabled=true;
+  try{await prepareI2v();await renderI2v()}finally{b.disabled=false}
 });
 async function timeline(){let d=await api(tb());let el=$("clips");el.replaceChildren();for(let c of d.clips){let r=document.createElement("p");let tr=d.tracks.find(t=>t.track_id===c.track_id);r.append(document.createTextNode((tr?.code||"")+" · "+c.start_s+"s / "+c.duration_s+"s "));let edit=document.createElement("button");edit.textContent="Edit";edit.onclick=async()=>{let v=prompt("Start, duration (seconds)",c.start_s+", "+c.duration_s);if(!v)return;let [a,b]=v.split(",").map(Number);try{await api(tb()+"/clips/"+c.clip_id,json("PATCH",{start_s:a,duration_s:b}));await timeline()}catch(e){alert(e.message)}};r.append(edit);let del=document.createElement("button");del.textContent="Remove";del.onclick=async()=>{try{await api(tb()+"/clips/"+c.clip_id,{method:"DELETE"});await timeline()}catch(e){alert(e.message)}};r.append(del);el.append(r)}}
 run("loadTimeline",async()=>{await assets();await timeline()});
