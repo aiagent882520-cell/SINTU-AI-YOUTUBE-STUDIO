@@ -44,4 +44,34 @@
  <div class="flow-card"><div class="flow-row"><h3>Scenebuilder Timeline</h3><button id="flowAddScene" type="button">+ Scene</button></div><p class="flow-muted">← / → से reorder · ＋ duplicate · × delete</p><div class="flow-row"><label for="flowJumpTo">Jump To Scene</label><input id="flowJumpTo" type="number" min="1" value="1"><button id="flowJumpButton" type="button">Go</button><button id="flowUndo" type="button">Undo</button><button id="flowRedo" type="button">Redo</button></div><div id="flowTimeline" class="flow-timeline"></div><button id="flowRenderFinal" type="button">Timeline से Final MP4 Render करें</button><p id="flowRenderStatus" class="flow-notice" role="status">Timeline edits, Start/End frames, camera motion, Hindi SRT और -18 dB BGM final render में शामिल होंगे।</p><h3>Audio Track</h3><div id="flowAudioTrack" class="flow-track">Pratham / Priyamvada Voice</div><div id="flowBgmTrack" class="flow-track">Ambient BGM · -18 dB</div><h3>SRT Subtitle Track</h3><div id="flowSubtitleTrack" class="flow-track">SRT subtitles</div><label for="flowCustomAudio">Custom Audio Track (MP3/WAV/M4A)</label><input id="flowCustomAudio" type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/x-m4a"><button id="flowMusicHandoff" type="button">SINTU Original BGM Info</button><p id="flowAudioNotice" class="flow-notice" role="status"></p><label for="flowVoice">Narration Voice</label><select id="flowVoice"><option value="pratham">Pratham</option><option value="priyamvada">Priyamvada</option></select></div>
  <div class="flow-card"><h3>Prompt Gallery · Documentary Templates</h3><div id="flowPromptGallery" class="flow-gallery"></div></div>
  <div class="flow-row"><button id="flowExportPlan" type="button">Export Filmmaking Plan (JSON)</button><span class="flow-muted">Current renderer: FFmpeg Motion; AI video is not active.</span></div>
-</div></section></main><script src="/static/phase2.js?v=verified-documentary-pipeline3" defer></script><script src="/static/flow_filmmaker.js?v=5" defer></script><script src="/static/unified_automation.js?v=3" defer></script></body></html>
+</div></section>
+<section class="panel" id="castingStudio">
+ <h2>Character Studio · Role-Based Casting · Location Continuity</h2>
+ <p class="hint">Project-linked Character Bible, scene cast lists and reusable locations. Character identity references are stored without replacing original media.</p>
+ <div class="cast-columns">
+  <div><h3>Create Character</h3><form id="castingCharacterForm" class="cast-form">
+   <label>Name<input name="name" required maxlength="120" placeholder="Character name"></label>
+   <label>Role<input name="role" maxlength="120" value="character"></label>
+   <label>Age appearance<input name="age_appearance" maxlength="120"></label>
+   <label>Voice identity<input name="voice_identity" maxlength="160" placeholder="Pratham / Priyamvada"></label>
+   <label>Costume<input name="costume" maxlength="500"></label>
+   <label>Appearance<textarea name="appearance" maxlength="1000"></textarea></label>
+   <label>Personality<textarea name="personality" maxlength="1000"></textarea></label>
+   <label>Walking style<input name="walking_style" maxlength="500"></label>
+   <label>Speaking style<input name="speaking_style" maxlength="500"></label>
+   <button type="submit">Save Character</button>
+  </form><div id="castingCharacters"></div></div>
+  <div><h3>Location & Environment</h3><form id="castingLocationForm" class="cast-form">
+   <label>Location name<input name="name" required maxlength="160" placeholder="Ancient temple"></label>
+   <label>Category<input name="category" maxlength="120" placeholder="Temple / Forest / Court"></label>
+   <label>Environment notes<textarea name="environment_notes" maxlength="2000"></textarea></label>
+   <label>Default lighting<input name="lighting_default" maxlength="300"></label>
+   <label>Default weather<input name="weather_default" maxlength="300"></label>
+   <button type="submit">Save Location</button>
+  </form><div id="castingLocations"></div></div>
+ </div>
+ <h3>Role-Based Scene Casting</h3><label for="castingScene">Scene</label><select id="castingScene"></select><div id="castingMembers"></div>
+ <div class="flow-row"><button id="saveCastingList" type="button">Save Scene Cast List</button><button id="autoExtractCasting" type="button">Auto-Extract from Phase 1 (Groq Free)</button></div>
+ <p id="castingStatus" class="hint" role="status">Phase 2 project load karein.</p>
+</section>
+</main><script src="/static/studio_casting.js?v=1" defer></script><script src="/static/phase2.js?v=verified-documentary-pipeline3" defer></script><script src="/static/flow_filmmaker.js?v=5" defer></script><script src="/static/unified_automation.js?v=3" defer></script></body></html>

@@ -53,6 +53,7 @@ from . import principal_ai_council, principal_knowledge_graph
 from . import access_control
 from .phase1_studio import router as phase1_studio_router
 from .phase2_studio import router as phase2_studio_router
+from .studio_casting import router as studio_casting_router
 from .phase3_roles import router as phase3_roles_router, is_emergency_stopped
 from .automation_engines import router as automation_engines_router
 from . import phase3_roles
@@ -94,6 +95,7 @@ async def app_lifespan(application: FastAPI):
     """Recover durable work and supervise workers for the application lifetime."""
     try:
         phase3_roles.ensure_schema()
+        studio_casting.ensure_schema()
         recover_interrupted_runs()
         durable_render_queue.recover_expired_leases()
         production_factory_supervisor.start()
@@ -117,6 +119,7 @@ app.include_router(earning_router)
 app.include_router(termux_bridge_router)
 app.include_router(phase1_studio_router)
 app.include_router(phase2_studio_router)
+app.include_router(studio_casting_router)
 app.include_router(phase3_roles_router)
 app.include_router(automation_engines_router)
 
