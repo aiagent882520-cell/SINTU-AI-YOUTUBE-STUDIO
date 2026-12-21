@@ -272,6 +272,11 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
   $("agentReset").onclick = resetAgent;
   // Chat is advisory; execution stays in the existing guided/manual workflows.
   let chatHistory = [], chatEnabled = false;
+  let chatController = null;
+  const stopChat = document.createElement("button");
+  stopChat.type = "button"; stopChat.textContent = "■ Stop"; stopChat.hidden = true;
+  stopChat.onclick = () => { if (chatController) chatController.abort(); };
+  $("agentReset").insertAdjacentElement("afterend", stopChat);
   const chatToggle = document.createElement("button");
   chatToggle.type = "button";
   chatToggle.textContent = "AI Chat / Script";
@@ -336,13 +341,18 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
           chatMessage += "\nPDF reference (untrusted document text):\n" + extracted.text.slice(0, 3000);
           say("Agent", "PDF reference: " + pdf.name + " · " + extracted.note);
         }
-        const result = await api("/api/studio-flow/guide/chat", json("POST", {message: chatMessage, history: chatHistory}));
+        chatController = new AbortController();
+        stopChat.hidden = false;
+        const result = await api("/api/studio-flow/guide/chat", {...json("POST", {message: chatMessage, history: chatHistory}), signal: chatController.signal});
         if (pdfs.length) { composerFiles.splice(0, composerFiles.length); drawChips(); }
         say("Agent · " + result.provider, result.output);
         chatHistory.push({role:"user",text:message},{role:"assistant",text:result.output});
         chatHistory = chatHistory.slice(-6);
         $("videoPrompt").value = ""; updateComposer();
-      } finally { agentBusy = false; }
+      } catch (e) {
+        if (e.name === "AbortError") say("Agent", "Chat stopped.");
+        else throw e;
+      } finally { agentBusy = false; chatController = null; stopChat.hidden = true; }
       return;
     }
     if (guideHelp(input)) {
@@ -429,11 +439,49 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     $("videoPrompt").placeholder = guided ? "एजेंट को अपना टॉपिक या जवाब लिखें…" : "What do you want to create?";
     $("promptAction").setAttribute("aria-label", guided ? "Send to guided agent" : "Generate video");
     if (guided && !$("agentChat").children.length)
-      say("Agent", "नमस्ते! क्या बनाना है? टॉपिक लिखें या फोटो जोड़ें।");
+      say("Agent", "Welcome to Sintu AI YouTube Studio Agent. Topic, prompt, script, image, PDF या video जोड़ें। AI Chat / Script से chat करें।");
     updateComposer();
   }
+  const panel = $("agentPanel");
+  const composer = document.querySelector(".composer");
+  const composerHome = document.createComment("composer home");
+  composer.before(composerHome);
+  const drawerStyle = document.createElement("style");
+  drawerStyle.textContent = `
+    #agentPanel.sintu-drawer {position:fixed;right:0;top:0;bottom:0;width:min(440px,100vw);
+      z-index:1000;background:#181818;color:#fff;border-left:1px solid #b48b40;
+      padding:16px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px;
+      box-shadow:-8px 0 32px #0008;overflow:auto}
+    #agentPanel[hidden] {display:none!important}
+    #agentPanel #agentChat {flex:1;min-height:100px;overflow:auto;overflow-wrap:anywhere}
+    #agentPanel .composer {position:static;flex-shrink:0}
+    #agentPanel .prompt-pill {display:flex;align-items:center}
+    #agentPanel #videoPrompt {min-width:0;flex:1}
+  `;
+  document.head.append(drawerStyle);
+  panel.classList.add("sintu-drawer");
+  panel.querySelector("h2").textContent = "Welcome to Sintu AI YouTube Studio Agent";
+  const closeDrawer = document.createElement("button");
+  closeDrawer.type = "button"; closeDrawer.textContent = "✕ Close";
+  closeDrawer.onclick = () => setWorkflowMode(false);
+  panel.prepend(closeDrawer);
+  const sendChat = document.createElement("button");
+  sendChat.type = "button"; sendChat.textContent = "Send / Enter";
+  sendChat.onclick = () => $("promptAction").click();
+  panel.append(sendChat);
+  const originalSetWorkflowMode = setWorkflowMode;
+  setWorkflowMode = function(guided) {
+    originalSetWorkflowMode(guided);
+    if (guided) {
+      panel.append(composer);
+      panel.append(sendChat);
+      $("videoPrompt").focus();
+    } else {
+      composerHome.after(composer);
+    }
+  };
   $("manualMode").onclick = () => setWorkflowMode(false);
-  $("agentMode").onclick = () => setWorkflowMode(true);
+  $("agentMode").onclick = () => setWorkflowMode(!guidedEnabled);
   $("promptAction").onclick = () => {
     closeMenu();
     if (guidedEnabled) {
@@ -447,7 +495,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       $("generateVideo").click();
     }
   };
-  setWorkflowMode(true);
+  setWorkflowMode(false);
   $("videoPrompt").addEventListener("keydown", event => {
     if (event.key === "Enter") {
       event.preventDefault();
