@@ -115,6 +115,11 @@ def set_emergency_stop(enabled: bool, actor: str) -> None:
             if studio_db.exists():
                 import sqlite3
                 with sqlite3.connect(studio_db, timeout=20) as studio:
+                    studio.row_factory = sqlite3.Row
+                    pending = studio.execute("SELECT job_id,status FROM studio_jobs WHERE status IN ('pending','queued','processing')").fetchall()
+                    for job in pending:
+                        studio.execute("INSERT INTO studio_job_events(job_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?)",
+                            (job["job_id"], job["status"], "cancelled", "Owner Emergency Stop", _now()))
                     studio.execute("UPDATE studio_jobs SET status='cancelled',updated_at=?,error_log=CASE WHEN error_log='' THEN 'Cancelled by Owner Emergency Stop' ELSE error_log || char(10) || 'Cancelled by Owner Emergency Stop' END WHERE status IN ('pending','queued','processing')", (_now(),))
                     studio.commit()
 
