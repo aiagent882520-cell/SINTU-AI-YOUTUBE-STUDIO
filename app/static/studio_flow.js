@@ -56,7 +56,7 @@ $("planSettingsOpen").onclick=()=>{$("planPanel").hidden=false;$("planPanel").sc
 $("planSettingsLink").onclick=()=>{$("planPanel").hidden=false;if($("ownerPlan").hidden){$("planNotice").textContent="Owner login required to change settings.";return;}$("planDefault").focus();};
 run("planSave",async()=>{planData=await api("/api/studio/plan-settings",json("POST",{default_mode:$("planDefault").value,allow_paid_upgrades:$("planApproval").checked}));$("planNotice").textContent="Owner settings saved.";if(planMode==="paid")showPlan();});
 loadPlan();
-projects().catch(e=>$("status").textContent=e.message);
+projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
 
   // Composer controls reuse the existing video generation handler.
   const composerFiles = [];
@@ -164,4 +164,32 @@ projects().catch(e=>$("status").textContent=e.message);
     }
   });
   updateComposer();
+
+  // Photo Studio bridge: use the authenticated file endpoint, never a filesystem path.
+  let bridgePhoto = null;
+  async function openPhotoBridge() {
+    const params = new URLSearchParams(location.search);
+    const id = params.get("photo");
+    const target = params.get("target");
+    if (!id || !/^[a-f0-9]{32}$/.test(id)) return;
+    const response = await fetch("/api/photos/" + id + "/file", {credentials: "same-origin"});
+    if (!response.ok) throw Error("Photo unavailable");
+    const blob = await response.blob();
+    bridgePhoto = new File([blob], "studio-photo." + (blob.type.split("/")[1] || "png"), {type: blob.type});
+    if (target === "avatar") {
+      const transfer = new DataTransfer();
+      transfer.items.add(bridgePhoto);
+      $("avatarPhoto").files = transfer.files;
+      document.querySelector('[data-tab="avatar"]').click();
+    } else if (target === "i2v") {
+      const transfer = new DataTransfer();
+      transfer.items.add(bridgePhoto);
+      $("i2vImage").files = transfer.files;
+      document.querySelector('[data-tab="i2v"]').click();
+    } else if (target === "timeline") {
+      document.querySelector('[data-tab="timeline"]').click();
+      $("status").textContent = "Select a project, then attach this photo.";
+    }
+    drawChips();
+  }
 })();

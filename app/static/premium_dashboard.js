@@ -233,3 +233,12 @@
  refreshDashboardStatus();
  window.setInterval(refreshDashboardStatus,60000);
 })();
+/* Photo Studio navigation */
+document.addEventListener("DOMContentLoaded", () => {
+  const nav = document.querySelector("nav");
+  if (!nav || nav.querySelector('a[href="/photos"]')) return;
+  const link = document.createElement("a");
+  link.href = "/photos";
+  link.textContent = "Photo Studio";
+  nav.append(link);
+});
