@@ -230,6 +230,31 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
   }
   $("micPrompt").onclick = dictate;
   $("videoPrompt").oninput = updateComposer;
+  // Local feature guide: navigation help works without a paid provider.
+  const guideFeatures = [
+    ["Manual / Guided Agent", "ऊपर Manual System या Guided Agent ON चुनें। Agent में सवालों के जवाब दें; Manual में controls खुद चलाएँ।", /manual|guided|agent|गाइड|एजेंट|मैनुअल/i],
+    ["Photo / PDF", "Prompt के पास + दबाएँ। Upload Image / Photo या Attach PDF चुनें। PDF में पहले 10 पेज का selectable text पढ़ा जाता है; scan/OCR नहीं।", /pdf|photo|image upload|फोटो|फोटू|अटैच/i],
+    ["Scenes", "Scenes tab में project चुनें या बनाएँ। Prompt, duration, aspect और motion भरें, फिर Save scene दबाएँ।", /scene|सीन|दृश्य/i],
+    ["Characters", "Characters tab में project चुनकर Load characters दबाएँ। Reference के लिए prompt के पास + → Attach @Ingredient / Character।", /character|किरदार|कैरेक्टर/i],
+    ["Locations", "Locations tab में project चुनकर Load locations दबाएँ।", /location|लोकेशन|जगह/i],
+    ["I2V", "I2V tab में image और motion instructions दें। पहले Check AI video readiness करें। असली AI motion के लिए configured GPU workflow चाहिए; FFmpeg motion असली AI नहीं है।", /i2v|gpu|motion|image.to.video|मोशन/i],
+    ["Timeline", "Timeline tab में project asset और track चुनें, start और duration दें, फिर Add asset to track। Undo/Redo भी हैं।", /timeline|टाइमलाइन|track/i],
+    ["Export", "Export tab में aspect और quality चुनें। Timeline में narration, music, subtitles जोड़कर Render & download verified MP4 दबाएँ।", /export|render|download|mp4|एक्सपोर्ट|डाउनलोड/i],
+    ["Avatar", "Avatar tab में presenter photo, script, language और voice चुनें। अपनी या अनुमति प्राप्त व्यक्ति की फोटो/आवाज ही इस्तेमाल करें और consent checkbox भरें।", /avatar|talking|अवतार|बोलती फोटो/i],
+    ["Auto Film", "ऊपर prompt में topic लिखें, format, style और voice चुनें। Free ₹0 में Generate Video से script, images, voice और FFmpeg video बनता है। यह असली AI I2V नहीं है।", /auto film|generate video|voice|script|वीडियो|आवाज|स्क्रिप्ट/i],
+    ["Owner settings", "ऊपर Owner Settings में provider settings हैं। Paid mode को अभी बंद रखें; ₹0 mode में paid API नहीं चलती।", /paid|free|settings|owner|सेटिंग|पैसे/i],
+    ["Dashboard / Photo Studio", "ऊपर Dashboard या Photo Studio लिंक खोलें। Photo Studio से फोटो को Studio Flow के संबंधित tool में भेज सकते हैं।", /dashboard|photo studio|डैशबोर्ड/i]
+  ];
+  function guideHelp(input) {
+    if (!/कहाँ|कहां|कैसे|क्या है|नहीं करना|help|where|how|what is|guide|मदद/i.test(input)) return false;
+    const matches = guideFeatures.filter(x => x[2].test(input));
+    if (!matches.length) {
+      say("Agent", "मैं Scenes, Characters, Locations, I2V, Timeline, Export, Avatar, Photo/PDF और Auto Film में मदद कर सकता हूँ। किस फीचर के बारे में पूछना है?");
+    } else {
+      for (const [name, help] of matches) say("Agent · " + name, help);
+    }
+    return true;
+  }
   // Guided conversation: collect missing choices before routing to existing studio tools.
   let agentStep = "topic", agentTopic = "", agentBusy = false;
   function say(who, message) {
@@ -250,10 +275,25 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     const input = $("videoPrompt").value.trim();
     if (!input && !composerFiles.length) { dictate(); return; }
     if (planMode !== "free") { status.textContent = "Guided Agent केवल ₹0 mode में चलता है।"; return; }
-    if (agentStep === "topic") {
-      if (!input) { say("Agent", "फोटो से क्या बनाना है? थोड़ा विवरण लिखें।"); return; }
-      agentTopic = input;
+    if (guideHelp(input)) {
       say("आप", input);
+      $("videoPrompt").value = ""; updateComposer(); return;
+    }
+    if (agentStep === "topic") {
+      const pdfs = composerFiles.filter(f => f.type === "application/pdf" || /\\.pdf$/i.test(f.name));
+      if (pdfs.length) {
+        if (pdfs.length > 1) { say("Agent", "एक बार में एक PDF जोड़ें।"); return; }
+        const pdf = pdfs[0];
+        const result = await api("/api/studio-flow/guide/pdf-text", {method:"POST", headers:{"Content-Type":"application/pdf"}, body:pdf});
+        say("Agent", "PDF text पढ़ लिया: " + pdf.name + " · " + result.note);
+        composerFiles.splice(composerFiles.indexOf(pdf), 1); drawChips();
+        if (!input) { $("videoPrompt").value = "PDF आधारित वीडियो: " + result.text.slice(0, 1800); }
+        else { $("videoPrompt").value = input + "\\nPDF संदर्भ: " + result.text.slice(0, 1800); }
+        agentTopic = $("videoPrompt").value.trim();
+      }
+      if (!input) { say("Agent", "फोटो से क्या बनाना है? थोड़ा विवरण लिखें।"); return; }
+      agentTopic = $("videoPrompt").value.trim();
+      say("आप", input || "PDF आधारित वीडियो");
       $("videoPrompt").value = "";
       agentStep = "format";
       say("Agent", "वीडियो Short (9:16) चाहिए या Long (16:9)? Short या Long लिखें।");
@@ -399,6 +439,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
   async function routeAttachments() {
     if (!pid) throw Error("Select a project first");
 
+    if (composerFiles.some(f => f.type === "application/pdf" || /\.pdf$/i.test(f.name))) throw Error("PDF के लिए Guided Agent ON करें।");
     const images = composerFiles.filter(f => f.type.startsWith("image/"));
     const videos = composerFiles.filter(f => f.type.startsWith("video/"));
     const audio = composerFiles.filter(f => f.type.startsWith("audio/") || /\.(mp3|wav|m4a)$/i.test(f.name));
