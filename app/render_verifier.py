@@ -14,12 +14,14 @@ def verify_render(path,expected_duration=None,resolution=None,audio_expected=Tru
  if probe.returncode: return {"verified":False,"failure_reason":"FFprobe rejected file: "+(probe.stderr or probe.stdout)[-1000:],"exists":True}
  try:data=json.loads(probe.stdout)
  except Exception:return {"verified":False,"failure_reason":"FFprobe returned invalid JSON.","exists":True}
+ format_data=data.get("format") or {};format_name=str(format_data.get("format_name") or "")
+ if "mp4" not in format_name:errors.append("Container is not MP4: "+(format_name or "unknown"))
  streams=data.get("streams",[]);video=next((x for x in streams if x.get("codec_type")=="video"),None);audio=next((x for x in streams if x.get("codec_type")=="audio"),None)
  if not video:errors.append("Valid video stream missing.")
  elif video.get("codec_name")!="h264":errors.append("Video codec must be h264; found "+str(video.get("codec_name")))
  if audio_expected and not audio:errors.append("Expected audio stream missing.")
  if audio_expected and audio and audio.get("codec_name")!="aac":errors.append("Audio codec must be aac; found "+str(audio.get("codec_name")))
- duration=float((data.get("format") or {}).get("duration") or 0)
+ duration=float(format_data.get("duration") or 0)
  if duration<=0:errors.append("Invalid duration.")
  if expected_duration is not None and abs(duration-float(expected_duration))>tolerance_s:errors.append(f"Duration mismatch: expected {expected_duration:.3f}s, got {duration:.3f}s.")
  if resolution and video and (int(video.get("width",0)),int(video.get("height",0)))!=tuple(resolution):errors.append(f"Resolution mismatch: expected {resolution}, got {(video.get('width'),video.get('height'))}.")
