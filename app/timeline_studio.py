@@ -154,54 +154,81 @@ def redo(project_id:str,request:Request):return _restore(project_id,request,"red
 def compile_audio_duck_filter(narration_index:int=0,bgm_index:int=1,duck_db:float=-18.0):
  gain=10**(duck_db/20)
  return f"[{bgm_index}:a]volume={gain:.3f}[bgm];[{bgm}][{narration_index}:a]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[ducked];[{narration_index}:a][ducked]amix=inputs=2:duration=longest:normalize=0[aout]"
+def _drawtext_escape(value):
+ return str(value).replace("\\","\\\\").replace(":","\\:").replace("'","\\'").replace("%","\\%").replace(",","\\,")
+
 @router.post("/projects/{project_id}/render")
-def render_timeline(project_id:str,request:Request,aspect:str="16:9",quality:str="720p"):
+def render_timeline(project_id:str,request:Request,aspect:str="16:9",quality:str="720p",
+                    title_text:str="",credits_text:str="",watermark_text:str="SINTU AI",
+                    watermark_corner:str="bottom_right",watermark_opacity:float=0.75):
  owner=_ctx(project_id,request)
  if aspect not in {"16:9","9:16","1:1"} or quality not in {"720p","1080p"}:raise HTTPException(422,"Unsupported output format.")
- with _connect() as c:
-  tracks=_state(c,project_id,owner)["tracks"];clips=_state(c,project_id,owner)["clips"]
- active=[x for x in clips if x["track_id"] in {t["track_id"] for t in tracks if t["visible"] and not t["muted"]}]
- if not active:raise HTTPException(409,"Timeline has no visible clips.")
- videos=[x for x in active if next(t["code"] for t in tracks if t["track_id"]==x["track_id"]).startswith("V")]
- if not videos:raise HTTPException(409,"At least one video-track clip is required.")
+ if watermark_corner not in {"top_left","top_right","bottom_left","bottom_right"} or not 0<=watermark_opacity<=1:raise HTTPException(422,"Invalid watermark placement or opacity.")
+ with _connect() as c: tracks=_state(c,project_id,owner)["tracks"];clips=_state(c,project_id,owner)["clips"]
+ track_by_id={t["track_id"]:t for t in tracks}
+ active=[x for x in clips if x["track_id"] in track_by_id and track_by_id[x["track_id"]]["visible"] and not track_by_id[x["track_id"]]["muted"]]
+ videos=sorted([x for x in active if track_by_id[x["track_id"]]["code"].startswith("V")],key=lambda x:(track_by_id[x["track_id"]]["sort_order"],x["start_s"],x["sort_order"]))
+ if not videos:raise HTTPException(409,"At least one visible video-track clip is required.")
+ for clip in active:
+  asset=Path(clip["asset_path"]).resolve();root=Path(os.getenv("SINTU_DATA_DIR",str(Path(_db()).parent))).resolve()
+  if not asset.is_file() or not asset.is_relative_to(root):raise HTTPException(422,"A timeline asset is missing or outside the SINTU data directory.")
  root=Path(os.getenv("SINTU_DATA_DIR",str(Path(_db()).parent))).resolve();outdir=root/"timeline_renders";outdir.mkdir(exist_ok=True)
- output=outdir/(uuid.uuid4().hex+".mp4");w,h=(1920,1080) if aspect=="16:9" else (1080,1920) if aspect=="9:16" else (1080,1080)
+ output=outdir/(uuid.uuid4().hex+".mp4")
+ w,h=(1920,1080) if aspect=="16:9" else (1080,1920) if aspect=="9:16" else (1080,1080)
  if quality=="720p":w,h=tuple(int(v*2/3) for v in (w,h))
- ordered_videos=sorted(videos,key=lambda a:(a["start_s"],a["sort_order"]))
+ total=max(float(x["start_s"])+float(x["duration_s"])/float(x["speed"]) for x in videos)
  audio_tracks={t["track_id"]:t for t in tracks if t["code"].startswith("A") and t["visible"] and not t["muted"]}
- audio_clips=[x for x in active if x["track_id"] in audio_tracks and Path(x["asset_path"]).is_file()]
- cmd=[os.getenv("SINTU_FFMPEG_BIN","ffmpeg"),"-y"]
- for x in ordered_videos:
-  cmd += ["-ss",str(x["trim_in_s"]),"-t",str(x["duration_s"]),"-i",x["asset_path"]]
- video_count=len(ordered_videos)
+ audio_clips=[x for x in active if x["track_id"] in audio_tracks and audio_tracks[x["track_id"]]["code"]!="A4" or (x in active and x["track_id"] in audio_tracks)]
+ cmd=[os.getenv("SINTU_FFMPEG_BIN","ffmpeg"),"-y","-f","lavfi","-i",f"color=c=black:s={w}x{h}:r=30:d={total:.4f}"]
+ for x in videos:cmd += ["-ss",str(x["trim_in_s"]),"-t",str(x["duration_s"]),"-i",x["asset_path"]]
+ video_count=len(videos)
  for x in audio_clips:cmd += ["-ss",str(x["trim_in_s"]),"-t",str(x["duration_s"]),"-i",x["asset_path"]]
- filters=[]
- for i,x in enumerate(ordered_videos):
-  filters.append(f"[{i}:v]setpts=PTS/{x['speed']},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[v{i}]")
- filters.append("".join(f"[v{i}]" for i in range(video_count))+f"concat=n={video_count}:v=1:a=0[vbase]")
+ filters=[];base="[0:v]"
+ for i,x in enumerate(videos,1):
+  code=track_by_id[x["track_id"]]["code"]
+  color=json.loads(x["color_json"] or "{}")
+  brightness=float(color.get("brightness",0));contrast=float(color.get("contrast",1));saturation=float(color.get("saturation",1));sharpness=float(color.get("sharpness",0))
+  vf=f"[{i}:v]trim=duration={x['duration_s']},setpts=PTS/{x['speed']}+{x['start_s']}/TB,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+  if x["flip"]:vf+=",hflip"
+  rotation=int(x["rotate"])%360
+  if rotation==90:vf+=",transpose=1"
+  elif rotation==180:vf+=",hflip,vflip"
+  elif rotation==270:vf+=",transpose=2"
+  vf+=f",eq=brightness={brightness}:contrast={contrast}:saturation={saturation}"
+  if sharpness>0:vf+=f",unsharp=5:5:{min(sharpness,5):.3f}:5:5:0"
+  vf+=f",fps=30[vid{i}]"
+  filters.append(vf)
+  out=f"[mix{i}]";filters.append(f"{base}[vid{i}]overlay=0:0:eof_action=pass:enable='between(t,{x['start_s']},{x['start_s']+x['duration_s']/x['speed']})'{out}")
+  base=out
  audio_expected=bool(audio_clips)
  if audio_clips:
   labels=[]
   for j,x in enumerate(audio_clips):
-   track=audio_tracks[x["track_id"]];idx=video_count+j;label=f"aud{j}"
-   delay=max(0,round(x["start_s"]*1000))
-   gain=max(0.0,min(4.0,float(x["volume"])*float(track["volume"])))
-   filters.append(f"[{idx}:a]atempo={max(.5,min(2.0,float(x['speed']))):.4f},volume={gain:.4f},adelay={delay}|{delay},aresample=48000[{label}]")
-   labels.append(f"[{label}]")
-  narration=next((j for j,x in enumerate(audio_clips) if audio_tracks[x["track_id"]]["code"]=="A1"),None)
-  bgm=next((j for j,x in enumerate(audio_clips) if audio_tracks[x["track_id"]]["code"]=="A3"),None)
+   idx=1+video_count+j;label=f"aud{j}";track=audio_tracks[x["track_id"]]
+   delay=max(0,round(x["start_s"]*1000));gain=max(0.0,min(4.0,float(x["volume"])*float(track["volume"])))
+   filters.append(f"[{idx}:a]atempo={max(.5,min(2.0,float(x['speed']))):.4f},volume={gain:.4f},adelay={delay}|{delay},aresample=48000[{label}]");labels.append((label,track["code"]))
+  narration=next((n for n,(label,code) in enumerate(labels) if code=="A1"),None);bgm=next((n for n,(label,code) in enumerate(labels) if code=="A3"),None)
   if narration is not None and bgm is not None:
    filters.append(f"[aud{bgm}]volume=0.126[bgmduck];[bgmduck][aud{narration}]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[ducked];[aud{narration}][ducked]amix=inputs=2:duration=longest:normalize=0[aout]")
-  else:filters.append("".join(labels)+f"amix=inputs={len(labels)}:duration=longest:normalize=0[aout]")
-  filters.append(f"[vbase]drawtext=text='SINTU AI':fontcolor=white@0.75:fontsize=24:x=w-tw-24:y=h-th-24[vmark]")
- else:filters.append("[vbase]drawtext=text='SINTU AI':fontcolor=white@0.75:fontsize=24:x=w-tw-24:y=h-th-24[vmark]")
- cmd += ["-filter_complex",";".join(filters),"-map","[vmark]"]
- if audio_expected:cmd += ["-map","[aout]","-c:a","aac","-b:a","160k"]
- cmd += ["-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",str(output)]
+   remaining=[f"[aud{n}]" for n,(label,code) in enumerate(labels) if n not in {narration,bgm}]
+   if remaining:filters.append("[aout]"+"".join(remaining)+f"amix=inputs={len(remaining)+1}:duration=longest:normalize=0[aall]")
+   else:filters.append("[aout]anull[aall]")
+  else:filters.append("".join(f"[{label}]" for label,code in labels)+f"amix=inputs={len(labels)}:duration=longest:normalize=0[aall]")
+ watermark=_drawtext_escape(watermark_text)
+ xexpr="24" if watermark_corner.endswith("left") else "w-tw-24"
+ yexpr="24" if watermark_corner.startswith("top") else "h-th-24"
+ filters.append(f"{base}drawtext=text='{watermark}':fontcolor=white@{watermark_opacity:.3f}:fontsize=24:x={xexpr}:y={yexpr}[vmark]")
+ vbase="[vmark]"
+ if title_text:
+  filters.append(f"{vbase}drawtext=text='{_drawtext_escape(title_text)}':fontcolor=white:fontsize=48:x=(w-tw)/2:y=h*0.12:box=1:boxcolor=black@0.45[vtitle]");vbase="[vtitle]"
+ if credits_text:
+  filters.append(f"{vbase}drawtext=text='{_drawtext_escape(credits_text)}':fontcolor=white:fontsize=28:x=(w-tw)/2:y=h*0.82:box=1:boxcolor=black@0.45[vcredits]");vbase="[vcredits]"
+ cmd += ["-filter_complex",";".join(filters),"-map",vbase]
+ if audio_expected:cmd += ["-map","[aall]","-c:a","aac","-b:a","160k"]
+ cmd += ["-t",f"{total:.4f}","-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",str(output)]
  run=subprocess.run(cmd,capture_output=True,text=True,timeout=1800,check=False)
  if run.returncode:raise HTTPException(502,detail="FFmpeg timeline render failed: "+(run.stderr or "")[-1200:])
- expected=sum(x["duration_s"]/x["speed"] for x in ordered_videos)
- result=verify_render(output,expected_duration=expected,resolution=(w,h),audio_expected=audio_expected)
+ result=verify_render(output,expected_duration=total,resolution=(w,h),audio_expected=audio_expected,tolerance_s=2.0)
  if not result["verified"]:
   with _connect() as c:c.execute("INSERT INTO timeline_history(project_id,owner_username,snapshot_json,created_at,action) VALUES(?,?,?,?,?)",(project_id,owner,json.dumps({"render_failure":result}),_now(),"render_failed"))
   raise HTTPException(502,detail={"render_verified":False,"failure_reason":result["failure_reason"]})
