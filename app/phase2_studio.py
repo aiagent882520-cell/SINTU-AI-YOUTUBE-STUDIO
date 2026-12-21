@@ -888,7 +888,7 @@ def _scene_prompt_package(project: dict, index: int) -> dict:
     ).strip()
     visual_style = project["output"].get("visual_style", "2d")
     style_lock = (
-        ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos. " if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos. ")
+        ("hand-crafted 2D cinematic documentary film illustration, dramatic lighting, rich architectural detail, 16:9, rich depth, widescreen, no text, no watermark, no logos. " if visual_style == "2d" else "photorealistic 3D CGI documentary render, Unreal Engine 5 cinematic lighting, aerial perspective, 16:9, dramatic lighting, rich depth, 16:9 widescreen, no text, no watermark, no logos. ")
         + "Keep the same character identity and costume across every scene; preserve consistent visual identity and color grading. Prioritize the real subject, exterior architecture, aerial context, pillars and carvings. No random close-up faces, no unrelated monks, no invented domes or mismatched architecture. "
     )
     ship_lock = ""
@@ -1758,7 +1758,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         "watermark_text": metadata["watermark_text"], "watermark_position": metadata["watermark_position"],
         "watermark_opacity": metadata["watermark_opacity"], "engine_mode": metadata["engine_mode"],
         "audio_stream_verified": metadata["audio_stream_verified"],
-        "notice": ("यह MP4 आपके self-hosted ComfyUI GPU workflow से scene-wise moving video और FFmpeg audio/subtitle/watermark assembly के साथ बनी है।" if payload.engine_mode == "self_hosted_gpu" else "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, Ken Burns zoom/pan, smooth scene crossfade, SRT subtitles और auto-generated -18 dB cinematic ambient music शामिल है।") + " FFprobe ने video और audio दोनों streams की पुष्टि की है।",
+        "notice": ("यह MP4 आपके self-hosted ComfyUI GPU workflow से scene-wise moving video और FFmpeg audio/subtitle/watermark assembly के साथ बनी है।" if payload.engine_mode == "self_hosted_gpu" else "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, Ken Burns zoom/pan, smooth scene crossfade, SRT subtitles और auto-generated -18 dB multi-harmonic cinematic ambient music शामिल है।") + " FFprobe ने video और audio दोनों streams की पुष्टि की है।",
     }
 
 
