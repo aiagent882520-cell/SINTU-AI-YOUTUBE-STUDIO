@@ -220,9 +220,11 @@ def render_timeline(project_id:str,request:Request,aspect:str="16:9",quality:str
  filters.append(f"{base}drawtext=text='{watermark}':fontcolor=white@{watermark_opacity:.3f}:fontsize=24:x={xexpr}:y={yexpr}[vmark]")
  vbase="[vmark]"
  if title_text:
-  filters.append(f"{vbase}drawtext=text='{_drawtext_escape(title_text)}':fontcolor=white:fontsize=48:x=(w-tw)/2:y=h*0.12:box=1:boxcolor=black@0.45[vtitle]");vbase="[vtitle]"
+  filters.append(f"{vbase}drawbox=x=0:y=0:w=iw:h=ih:color=black@0.82:t=fill:enable='between(t,0,3)'[titlebg]")
+  filters.append(f"[titlebg]drawtext=text='{_drawtext_escape(title_text)}':fontcolor=white:fontsize=48:x=(w-tw)/2:y=(h-th)/2:enable='between(t,0,3)'[vtitle]");vbase="[vtitle]"
  if credits_text:
-  filters.append(f"{vbase}drawtext=text='{_drawtext_escape(credits_text)}':fontcolor=white:fontsize=28:x=(w-tw)/2:y=h*0.82:box=1:boxcolor=black@0.45[vcredits]");vbase="[vcredits]"
+  filters.append(f"{vbase}drawbox=x=0:y=0:w=iw:h=ih:color=black@0.82:t=fill:enable='gte(t,{max(0,total-4):.3f})'[creditsbg]")
+  filters.append(f"[creditsbg]drawtext=text='{_drawtext_escape(credits_text)}':fontcolor=white:fontsize=28:x=(w-tw)/2:y=(h-th)/2:enable='gte(t,{max(0,total-4):.3f})'[vcredits]");vbase="[vcredits]"
  cmd += ["-filter_complex",";".join(filters),"-map",vbase]
  if audio_expected:cmd += ["-map","[aall]","-c:a","aac","-b:a","160k"]
  cmd += ["-t",f"{total:.4f}","-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",str(output)]
