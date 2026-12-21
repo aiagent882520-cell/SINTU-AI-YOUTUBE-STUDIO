@@ -120,7 +120,7 @@ body.sidebar-collapsed main{padding-left:24px}
  .premium-hero{grid-template-columns:100px minmax(0,1fr) 150px}
  .premium-trending{grid-template-columns:repeat(5,minmax(0,1fr))}
 }
-@media(max-width:767px){
+@media(max-width:767px), (hover:none) and (pointer:coarse){
  html,body{width:100%;max-width:100vw;overflow-x:hidden}
  body{padding:0}
  .premium-top{position:relative;top:auto;z-index:80;display:flex;min-height:68px;gap:8px;padding:8px 13px}
