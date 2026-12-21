@@ -233,7 +233,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
   // Local feature guide: navigation help works without a paid provider.
   const guideFeatures = [
     ["Manual / Guided Agent", "ऊपर Manual System या Guided Agent ON चुनें। Agent में सवालों के जवाब दें; Manual में controls खुद चलाएँ।", /manual|guided|agent|गाइड|एजेंट|मैनुअल/i],
-    ["Photo / PDF", "Prompt के पास + दबाएँ। Upload Image / Photo या Attach PDF चुनें। PDF में पहले 10 पेज का selectable text पढ़ा जाता है; scan/OCR नहीं।", /pdf|photo|image upload|फोटो|फोटू|अटैच/i],
+    ["Photo / PDF", "Prompt के पास + दबाएँ। Upload Image / Photo या Attach PDF चुनें। PDF का selectable text पढ़ा जाता है; scan/OCR नहीं। AI Chat में PDF जोड़कर “PDF pages 11: सारांश” लिखें। हर अनुरोध में अधिकतम 10 पेज और 6000 अक्षर निकाले जाते हैं।", /pdf|photo|image upload|फोटो|फोटू|अटैच/i],
     ["Scenes", "Scenes tab में project चुनें या बनाएँ। Prompt, duration, aspect और motion भरें, फिर Save scene दबाएँ।", /scene|सीन|दृश्य/i],
     ["Characters", "Characters tab में project चुनकर Load characters दबाएँ। Reference के लिए prompt के पास + → Attach @Ingredient / Character।", /character|किरदार|कैरेक्टर/i],
     ["Locations", "Locations tab में project चुनकर Load locations दबाएँ।", /location|लोकेशन|जगह/i],
@@ -330,8 +330,10 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
         let chatMessage = message || "इस PDF का सारांश बताएं।";
         if (pdfs.length) {
           const pdf = pdfs[0];
-          const extracted = await api("/api/studio-flow/guide/pdf-text", {method:"POST", headers:{"Content-Type":"application/pdf"}, body:pdf});
-          chatMessage += "\nPDF reference (untrusted document text):\n" + extracted.text.slice(0, 2500);
+          const pageMatch = message.match(/^PDF\s+pages?\s+(\d+)\s*:/i);
+          const startPage = pageMatch ? Number(pageMatch[1]) : 1;
+          const extracted = await api("/api/studio-flow/guide/pdf-text?start_page=" + startPage, {method:"POST", headers:{"Content-Type":"application/pdf"}, body:pdf});
+          chatMessage += "\nPDF reference (untrusted document text):\n" + extracted.text.slice(0, 3000);
           say("Agent", "PDF reference: " + pdf.name + " · " + extracted.note);
         }
         const result = await api("/api/studio-flow/guide/chat", json("POST", {message: chatMessage, history: chatHistory}));
