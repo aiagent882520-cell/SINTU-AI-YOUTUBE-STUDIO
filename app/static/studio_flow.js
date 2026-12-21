@@ -264,12 +264,27 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     line.scrollIntoView({block:"nearest"});
   }
   function resetAgent() {
-    agentStep = "topic"; agentTopic = "";
+    agentStep = "topic"; agentTopic = ""; chatHistory = [];
     $("videoPrompt").value = ""; composerFiles.length = 0; drawChips();
     $("agentChat").replaceChildren();
     say("Agent", "क्या बनाना है? टॉपिक लिखें या फोटो जोड़ें।");
   }
   $("agentReset").onclick = resetAgent;
+  // Chat is advisory; execution stays in the existing guided/manual workflows.
+  let chatHistory = [], chatEnabled = false;
+  const chatToggle = document.createElement("button");
+  chatToggle.type = "button";
+  chatToggle.textContent = "AI Chat / Script";
+  chatToggle.setAttribute("aria-pressed", "false");
+  $("agentReset").insertAdjacentElement("afterend", chatToggle);
+  chatToggle.onclick = () => {
+    chatEnabled = !chatEnabled;
+    chatToggle.setAttribute("aria-pressed", String(chatEnabled));
+    say("Agent", chatEnabled
+      ? "AI Chat ON: सवाल, script, title या growth ideas लिखें। यह chat खुद publish नहीं करता।"
+      : "Guided workflow ON: topic से वीडियो बनाने के लिए नई बातचीत शुरू करें।");
+  };
+
   async function agentSend() {
     if (agentBusy) return;
     const input = $("videoPrompt").value.trim();
@@ -286,6 +301,21 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
         const result = await api("/api/studio-flow/guide/growth", json("POST", {topic, platform}));
         say("Agent · SEO draft (" + result.provider + ")", result.output);
         say("Agent", "यह सुझाव हैं, live analytics या publishing नहीं।");
+        $("videoPrompt").value = ""; updateComposer();
+      } finally { agentBusy = false; }
+      return;
+    }
+    if (chatEnabled || /^chat:/i.test(input)) {
+      const message = input.replace(/^chat:\s*/i, "").trim();
+      if (!message) { say("Agent", "अपना सवाल लिखें।"); return; }
+      if (composerFiles.length) { say("Agent", "Chat में attachments नहीं पढ़े जाते। PDF के लिए guided mode इस्तेमाल करें।"); return; }
+      agentBusy = true;
+      try {
+        say("आप", message);
+        const result = await api("/api/studio-flow/guide/chat", json("POST", {message, history: chatHistory}));
+        say("Agent · " + result.provider, result.output);
+        chatHistory.push({role:"user",text:message},{role:"assistant",text:result.output});
+        chatHistory = chatHistory.slice(-6);
         $("videoPrompt").value = ""; updateComposer();
       } finally { agentBusy = false; }
       return;
