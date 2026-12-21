@@ -61,6 +61,7 @@ def ensure_schema() -> None:
             category TEXT NOT NULL DEFAULT '', environment_notes TEXT NOT NULL DEFAULT '',
             lighting_default TEXT NOT NULL DEFAULT '', weather_default TEXT NOT NULL DEFAULT '',
             ref_asset_path TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS scene_locations (scene_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, location_id TEXT NOT NULL REFERENCES locations(location_id), updated_at TEXT NOT NULL)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS scene_characters (
             scene_id TEXT NOT NULL, character_id TEXT NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,
             role_in_scene TEXT NOT NULL DEFAULT '', entry_action TEXT NOT NULL DEFAULT '',
@@ -556,3 +557,47 @@ def get_studio_job(job_id: str, request: Request):
     data["payload"] = _json(data.pop("payload_json"), {})
     data["result"] = _json(data.pop("result_json"), {})
     return data
+
+
+class SceneLocationInput(BaseModel):
+    location_id: str | None = Field(default=None, min_length=8, max_length=64)
+
+
+@router.get("/projects/{project_id}/scenes/{scene_id}/location")
+def get_scene_location(project_id: str, scene_id: str, request: Request):
+    ensure_schema()
+    project = _project(project_id, request)
+    if scene_id not in _scene_ids(project):
+        raise HTTPException(status_code=404, detail="Scene does not exist in this project.")
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT sl.location_id,l.name FROM scene_locations sl JOIN locations l ON l.location_id=sl.location_id WHERE sl.project_id=? AND sl.scene_id=?",
+            (project_id, scene_id),
+        ).fetchone()
+    return {"scene_id": scene_id, "location_id": row["location_id"] if row else None,
+            "location_name": row["name"] if row else None}
+
+
+@router.put("/projects/{project_id}/scenes/{scene_id}/location")
+def set_scene_location(project_id: str, scene_id: str, payload: SceneLocationInput, request: Request):
+    ensure_schema()
+    project = _project(project_id, request)
+    if scene_id not in _scene_ids(project):
+        raise HTTPException(status_code=404, detail="Scene does not exist in this project.")
+    with _connect() as conn:
+        if payload.location_id:
+            exists = conn.execute(
+                "SELECT 1 FROM locations WHERE location_id=? AND project_id=?",
+                (payload.location_id, project_id),
+            ).fetchone()
+            if not exists:
+                raise HTTPException(status_code=422, detail="Location does not belong to this project.")
+            conn.execute(
+                """INSERT INTO scene_locations(scene_id,project_id,location_id,updated_at) VALUES(?,?,?,?)
+                ON CONFLICT(scene_id) DO UPDATE SET project_id=excluded.project_id,
+                location_id=excluded.location_id,updated_at=excluded.updated_at""",
+                (scene_id, project_id, payload.location_id, _now()),
+            )
+        else:
+            conn.execute("DELETE FROM scene_locations WHERE scene_id=? AND project_id=?", (scene_id, project_id))
+    return {"scene_id": scene_id, "location_id": payload.location_id, "saved": True}
