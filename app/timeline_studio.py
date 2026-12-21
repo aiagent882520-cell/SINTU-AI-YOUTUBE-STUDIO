@@ -87,8 +87,14 @@ def update_clip(project_id:str,clip_id:str,patch:dict,request:Request):
   if row["locked"]:raise HTTPException(409,"Track is locked.")
   values=dict(row)
   values.update(patch)
-  if values["duration_s"]<=0 or values["start_s"]<0 or values["speed"]<=0 or not 0<=values["volume"]<=4:raise HTTPException(422,"Invalid clip timing/speed/volume.")
+  if values["duration_s"]<=0 or values["start_s"]<0 or values["speed"]<=0 or not 0<=values["volume"]<=4 or values["trim_in_s"]<0 or values["trim_out_s"]<0:raise HTTPException(422,"Invalid clip timing/speed/volume/trim.")
   if values["transition"] not in TRANSITIONS:raise HTTPException(422,"Unsupported transition.")
+  if "color_json" in patch:
+   colors=values["color_json"]
+   if not isinstance(colors,dict) or set(colors)-{"brightness","contrast","saturation","sharpness","font","size","color","position","outline"}:raise HTTPException(422,"Unsupported clip color or subtitle style field.")
+   for key,value in colors.items():
+    if key in {"brightness","contrast","saturation","sharpness"} and (not isinstance(value,(int,float)) or not math.isfinite(value)):raise HTTPException(422,"Color values must be finite numbers.")
+  if "rotate" in patch:values["rotate"]=int(values["rotate"])%360
   if "asset_path" in patch:
    path=Path(patch["asset_path"]).resolve();root=Path(os.getenv("SINTU_DATA_DIR",str(Path(_db()).parent))).resolve()
    if not path.is_file() or not path.is_relative_to(root):raise HTTPException(422,"Asset path is outside data directory.")
@@ -131,6 +137,7 @@ def delete_clip(project_id:str,clip_id:str,request:Request):
 @router.patch("/projects/{project_id}/tracks/{code}")
 def update_track(project_id:str,code:str,patch:dict,request:Request):
  owner=_ctx(project_id,request);allowed={"locked","visible","muted","volume","label"}
+ if code not in {x[0] for x in TRACKS}:raise HTTPException(404,"Unknown timeline track code.")
  if set(patch)-allowed or not patch:raise HTTPException(422,"Invalid track update.")
  if "volume" in patch and not 0<=float(patch["volume"])<=4:raise HTTPException(422,"Track volume out of range.")
  with _connect() as c:
