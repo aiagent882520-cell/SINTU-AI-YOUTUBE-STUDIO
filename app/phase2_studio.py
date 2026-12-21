@@ -27,6 +27,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import phase1_studio
+from .render_verifier import verify_render
 from . import comfyui_client, image_generator, video_generator
 
 router = APIRouter(prefix="/api/phase2", tags=["Phase 2 Visuals Voice Audio"])
@@ -1684,6 +1685,21 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         actual_duration = float(info.get("format", {}).get("duration") or 0)
         if actual_duration <= 0 or "mp4" not in str(info.get("format", {}).get("format_name", "")):
             raise HTTPException(status_code=502, detail="Output container MP4 नहीं है या duration invalid है।")
+        strict_verification = verify_render(output_path, expected_duration=actual_render_duration,
+                                            resolution=(width, height), audio_expected=True, tolerance_s=2.0)
+        with _connect() as verification_conn:
+            verification_conn.execute("""CREATE TABLE IF NOT EXISTS render_verification_events(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL, owner_username TEXT NOT NULL,
+                output_path TEXT NOT NULL, verified INTEGER NOT NULL, failure_reason TEXT,
+                verification_json TEXT NOT NULL, created_at TEXT NOT NULL)""")
+            verification_conn.execute("INSERT INTO render_verification_events(project_id,owner_username,output_path,verified,failure_reason,verification_json,created_at) VALUES(?,?,?,?,?,?,?)",
+                (project_id, owner, str(output_path), int(strict_verification["verified"]),
+                 strict_verification.get("failure_reason"), json.dumps(strict_verification),
+                 datetime.now(timezone.utc).isoformat()))
+        if not strict_verification["verified"]:
+            output_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=502, detail={"render_verified": False,
+                "failure_reason": strict_verification.get("failure_reason") or "FFprobe verification failed."})
         with _connect() as conn:
             image_rows = conn.execute("SELECT metadata_json FROM phase2_assets WHERE owner_username=? AND project_id=? AND asset_type IN ('image','start_frame','end_frame') ORDER BY scene_number", (owner, project_id)).fetchall()
         image_sources = [json.loads(row["metadata_json"]).get("source", "unknown") for row in image_rows]
@@ -1712,7 +1728,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             "duration_seconds": actual_duration, "expected_audio_seconds": round(total_duration, 3),
             "audio_video_sync": "per-scene MP3 muxed with its scene image; scene duration measured from MP3",
             "motion": "ComfyUI-generated moving video per scene" if payload.engine_mode == "self_hosted_gpu" else "mandatory per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "motion_scene_count": len(scene_clips), "ambient_music_db": -18, "audio_stream_verified": True, "transitions": f"smooth FFmpeg xfade/acrossfade, target 0.8 seconds (actual {crossfade_seconds:.3f}s)", "ambience": "FFmpeg-generated multi-harmonic cinematic ambient music pad mixed at -18 dB; no external music file required", "subtitles": "SRT burned into video",
-            "codec": "H.264 yuv420p + AAC 48 kHz stereo", "size_bytes": output_path.stat().st_size,
+            "codec": "H.264 yuv420p + AAC 48 kHz stereo", "size_bytes": output_path.stat().st_size, "ffprobe_verification": strict_verification,
         }
         video_id = _save_asset(owner, project_id, 0, "video", output_path, metadata)
     except HTTPException:
