@@ -296,7 +296,7 @@ def _provider_candidates(selected_override=None):
             candidates.append("local")
         if not candidates:
             detail = " ".join(unavailable)
-            raise ProviderNotConfigured("No configured free AI provider is ready. Configure Groq, a supported local model, or Gemini Free Tier. " + detail + " Paid APIs remain blocked.")
+            raise ProviderNotConfigured("No configured free AI provider is ready. Configure Gemini Free Tier, Groq, or a supported local model. " + detail + " Paid APIs remain blocked.")
         return candidates
     if selected in {"local", "gemini", "groq"}:
         if selected == "gemini" and os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() not in GEMINI_FREE_MODELS:
