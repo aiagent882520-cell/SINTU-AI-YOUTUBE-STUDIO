@@ -89,6 +89,21 @@ def ensure_schema() -> None:
             event_id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, from_status TEXT NOT NULL,
             to_status TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_studio_job_events_job ON studio_job_events(job_id,event_id)")
+        # Older Termux databases may already have studio_versions with a
+        # partial legacy schema. Add the indexed columns before creating the index.
+        version_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(studio_versions)").fetchall()
+        }
+        legacy_migrations = (
+            ("entity_type", "TEXT NOT NULL DEFAULT ''"),
+            ("entity_id", "TEXT NOT NULL DEFAULT ''"),
+            ("version", "INTEGER NOT NULL DEFAULT 1"),
+        )
+        for column_name, column_definition in legacy_migrations:
+            if column_name not in version_columns:
+                conn.execute(
+                    f"ALTER TABLE studio_versions ADD COLUMN {column_name} {column_definition}"
+                )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_studio_versions_entity ON studio_versions(entity_type, entity_id, version)")
 
 
