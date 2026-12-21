@@ -2,7 +2,7 @@
 <html lang="hi">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#101827"><title>SINTU AI Studio Flow</title><link rel="stylesheet" href="/static/phase2.css"><link rel="stylesheet" href="/static/flow_filmmaker.css"></head>
 <body>
-<header><a href="/phase1">← Phase 1</a><div><strong>SINTU AI STUDIO FLOW</strong><span>Self-contained filmmaker workspace · Free ₹0 / Pro locked</span><label class="flow-plan-switch">Plan <select id="flowPlanSwitch" aria-label="Studio plan"><option value="free">Free — ₹0 Local/Cloudflare</option><option value="pro" disabled>Pro — Paid APIs [Locked]</option></select></label></div><span id="apiState">जाँच रहे हैं…</span></header>
+<header><a href="/phase1">← Phase 1</a><div><strong>SINTU AI STUDIO FLOW</strong><span>Self-contained filmmaker workspace · Free ₹0 / Pro locked</span><label class="flow-plan-switch">Plan <select id="flowPlanSwitch" aria-label="Studio plan"><option value="free">Free — ₹0 Local/Cloudflare</option><option value="pro" disabled>Pro — Paid APIs [Locked]</option></select></label></div><div class="flow-mode-switch" role="group" aria-label="Director mode"><button id="automaticMode" type="button" aria-pressed="true">AUTOMATIC MODE</button><button id="manualDirectorMode" type="button" aria-pressed="false">MANUAL DIRECTOR MODE</button></div><span id="apiState">जाँच रहे हैं…</span></header>
 <main>
 <section class="intro"><p class="eyebrow">SINTU AI STUDIO FLOW · ZERO-COST WORKSPACE</p><h1>अपना पूरा Documentary Film यहीं बनाएँ।</h1><p>Hindi neural TTS · Scene-wise audio · SRT subtitles · Local AI images</p></section>
 <section class="panel"><h2>Phase 1 प्रोजेक्ट लोड करें</h2><div class="load-row"><select id="projectSelect"><option value="">प्रोजेक्ट चुनें…</option></select><button id="loadProject" type="button">Phase 2 में लोड करें</button></div><p id="projectNotice" class="hint" role="status"></p><div id="projectInfo" hidden></div></section>
@@ -16,7 +16,7 @@
 <div class="flow-shell">
  <section class="flow-card unified-automation-engines" id="flowUnifiedAutomation" aria-label="Unified automation engines">
 <h3>Unified Automation Engines</h3><p class="flow-muted">Exactly two runners · persisted backend progress only.</p>
-<label for="flowAutomationTopic">Project topic</label><input id="flowAutomationTopic" maxlength="5000" placeholder="Project topic">
+<label for="flowAutomationTopic">Project topic</label><input id="flowAutomationTopic" maxlength="5000" placeholder="Project topic"><button type="button" id="createCompleteFilm">🎬 CREATE COMPLETE FILM</button><p id="createCompleteFilmStatus" role="status" class="flow-muted">Stage 16 Owner Review और Stage 19 YouTube Publish पर human approval आवश्यक रहेगा।</p>
 <div class="flow-row"><div><h4>Agent 1 — 21 Automation</h4><button type="button" id="flowRun21">Run 21 Automation</button><progress id="flowProgress21" max="21" value="0"></progress><p id="flowStatus21" role="status">Not started · Stage 0/21</p></div>
 <div><h4>Agent 2 — 61 Full Automation</h4><button type="button" id="flowRun61">Run 61 Full Automation</button><progress id="flowProgress61" max="61" value="0"></progress><p id="flowStatus61" role="status">Not started · Task 0/61</p></div></div></section>
 <div class="flow-head"><div><span class="flow-kicker">SINTU FILMMAKER · SCENEBUILDER</span><h2>Video Creator / Editor</h2><p>Ingredients · Frames · Camera · Timeline · Prompt Gallery</p></div><span id="flowSaveState" class="flow-muted">Local project draft</span></div>
