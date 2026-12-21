@@ -6499,8 +6499,16 @@ async def studio_guide_pdf_text(request: Request):
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
             raise HTTPException(status_code=422, detail="Encrypted PDF is not supported.")
+        # Bound each request to ten pages; allow subsequent page windows.
+        try:
+            start = int(request.query_params.get("start_page", "1"))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid start_page.")
+        if start < 1 or start > len(reader.pages):
+            raise HTTPException(status_code=400, detail="Page outside PDF.")
+        end = min(start + 9, len(reader.pages))
         parts = []
-        for page in reader.pages[:10]:
+        for page in reader.pages[start - 1:end]:
             parts.append((page.extract_text() or "")[:4000])
         text = "\n".join(parts).strip()[:6000]
     except HTTPException:
@@ -6509,7 +6517,9 @@ async def studio_guide_pdf_text(request: Request):
         raise HTTPException(status_code=422, detail="Could not read this PDF.")
     if not text:
         raise HTTPException(status_code=422, detail="No selectable text found; scanned PDFs need OCR.")
-    return {"text": text, "pages": len(reader.pages), "note": "First 10 pages, up to 6000 characters; no OCR."}
+    return {"text": text, "pages": len(reader.pages), "start_page": start, "end_page": end,
+            "next_page": end + 1 if end < len(reader.pages) else None,
+            "note": f"Pages {start}-{end}, up to 6000 characters; no OCR."}
 
 
 @app.post("/api/studio-flow/guide/growth")
