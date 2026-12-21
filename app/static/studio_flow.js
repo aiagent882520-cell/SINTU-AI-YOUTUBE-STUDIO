@@ -106,11 +106,21 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     drawChips();
     status.textContent = "Attachment ready. Choose a destination below.";
   };
-  $("ingredientPrompt").onclick = () => {
+  $("ingredientPrompt").onclick = async () => {
     closeMenu();
-    $("videoPrompt").value += " @";
-    $("videoPrompt").focus();
-    updateComposer();
+    try {
+      if (!pid) throw Error("Select a project first.");
+      const data = await api("/api/studio-casting/projects/"+pid+"/characters");
+      const chars = data.characters || [];
+      if (!chars.length) throw Error("No saved characters in this project.");
+      const choice = prompt(chars.map((c,i) => (i+1)+". "+c.name).join("\\n")+"\\nChoose character number");
+      if (!choice) return;
+      const c = chars[Number(choice)-1];
+      if (!c) throw Error("Invalid character.");
+      $("videoPrompt").value += " @"+c.name;
+      updateComposer();
+      status.textContent = "Character name added to prompt; reference image not attached.";
+    } catch (e) { status.textContent = e.message; }
   };
   function dictate() {
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -164,6 +174,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
 
   // Photo Studio bridge: use the authenticated file endpoint, never a filesystem path.
   let bridgePhoto = null;
+  let locationPhotoTarget = new URLSearchParams(location.search).get("target") || "";
   async function openPhotoBridge() {
     const params = new URLSearchParams(location.search);
     const id = params.get("photo");
@@ -187,14 +198,18 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       document.querySelector('[data-tab="timeline"]').click();
       $("status").textContent = "Select a project, then attach this photo.";
     }
+    composerFiles.push(bridgePhoto);
     drawChips();
+    if (target === "timeline") {
+      status.textContent = "Photo attached. Select a project and use Generate to add it to Timeline.";
+    }
   }
 
   async function routeAttachments() {
     if (!pid) throw Error("Select a project first");
     const images = composerFiles.filter(f => f.type.startsWith("image/"));
     const videos = composerFiles.filter(f => f.type.startsWith("video/"));
-    const audio = composerFiles.filter(f => f.type.startsWith("audio/") || /\\.(mp3|wav|m4a)$/i.test(f.name));
+    const audio = composerFiles.filter(f => f.type.startsWith("audio/") || /\.(mp3|wav|m4a)$/i.test(f.name));
     if (images.length > 1 || audio.length > 1 || videos.length > 1)
       throw Error("Use at most one image, video and voice per submission.");
     const prompt = $("videoPrompt").value.trim();
@@ -222,6 +237,17 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       document.querySelector('[data-tab="avatar"]').click();
       $("avatarGenerate").click();
       status.textContent = "Avatar job requested; see Avatar progress.";
+    } else if (images.length && locationPhotoTarget === "timeline") {
+      const d = await api(base()+"/image", {method:"POST",headers:{"Content-Type":images[0].type},body:images[0]});
+      await api(base()+"/attach", json("POST",{asset_id:d.asset_id,track_code:"V1",start_s:0,duration_s:Number($("clipDuration").value)||4,scene_id:sid||null}));
+      document.querySelector('[data-tab="timeline"]').click();
+      await timeline();
+      status.textContent = "Photo added to Timeline.";
+    } else if (images.length && locationPhotoTarget === "avatar") {
+      const dt = new DataTransfer(); dt.items.add(images[0]); $("avatarPhoto").files = dt.files;
+      $("avatarScript").value = prompt;
+      document.querySelector('[data-tab="avatar"]').click();
+      status.textContent = "Photo and script ready in Avatar. Confirm consent and generate.";
     } else if (images.length) {
       const dt = new DataTransfer(); dt.items.add(images[0]); $("i2vImage").files = dt.files;
       $("i2vMotion").value = prompt;
