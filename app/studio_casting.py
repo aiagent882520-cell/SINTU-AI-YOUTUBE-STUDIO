@@ -710,3 +710,28 @@ def set_scene_location(project_id: str, scene_id: str, payload: SceneLocationInp
         else:
             conn.execute("DELETE FROM scene_locations WHERE scene_id=? AND project_id=?", (scene_id, project_id))
     return {"scene_id": scene_id, "location_id": payload.location_id, "saved": True}
+
+
+@router.get("/characters/{character_id}/references/{ref_id}/file")
+def reference_file(character_id: str, ref_id: str, request: Request):
+    """Serve a reference only after checking access to its owning project."""
+    from fastapi.responses import FileResponse
+    ensure_schema()
+    with _connect() as conn:
+        character = conn.execute(
+            "SELECT project_id FROM characters WHERE character_id=?", (character_id,)
+        ).fetchone()
+        if not character:
+            raise HTTPException(404, "Character not found")
+        _project(character["project_id"], request)
+        ref = conn.execute(
+            "SELECT asset_path FROM character_references WHERE character_id=? AND ref_id=?",
+            (character_id, ref_id),
+        ).fetchone()
+    if not ref:
+        raise HTTPException(404, "Reference not found")
+    path = Path(ref["asset_path"]).resolve()
+    root = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve() / "studio_assets"
+    if not path.is_relative_to(root) or not path.is_file():
+        raise HTTPException(404, "Reference unavailable")
+    return FileResponse(path)

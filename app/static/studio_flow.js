@@ -106,21 +106,51 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     drawChips();
     status.textContent = "Attachment ready. Choose a destination below.";
   };
+  async function chooseFile(url, name) {
+    const response = await fetch(url, {credentials: "same-origin"});
+    if (!response.ok) throw Error("Reference unavailable");
+    const blob = await response.blob();
+    composerFiles.push(new File([blob], name, {type: blob.type}));
+    drawChips();
+    status.textContent = "Reference attached.";
+  }
   $("ingredientPrompt").onclick = async () => {
     closeMenu();
     try {
       if (!pid) throw Error("Select a project first.");
-      const data = await api("/api/studio-casting/projects/"+pid+"/characters");
+      const data = await api("/api/studio-casting/projects/" + pid + "/characters");
       const chars = data.characters || [];
       if (!chars.length) throw Error("No saved characters in this project.");
-      const choice = prompt(chars.map((c,i) => (i+1)+". "+c.name).join("\\n")+"\\nChoose character number");
+      const choice = prompt(chars.map((c,i) => (i+1)+". "+c.name).join("\n")+"\nChoose character number");
       if (!choice) return;
-      const c = chars[Number(choice)-1];
-      if (!c) throw Error("Invalid character.");
-      $("videoPrompt").value += " @"+c.name;
+      const character = chars[Number(choice)-1];
+      if (!character) throw Error("Invalid character.");
+      const base = "/api/studio-casting/characters/" + encodeURIComponent(character.character_id) + "/references";
+      const refs = (await api(base)).references || [];
+      if (!refs.length) throw Error("This character has no saved image references.");
+      const pick = prompt(refs.map((v,i) => (i+1)+". "+v.view_type).join("\n")+"\nChoose reference number");
+      if (!pick) return;
+      const ref = refs[Number(pick)-1];
+      if (!ref) throw Error("Invalid reference.");
+      await chooseFile(base + "/" + encodeURIComponent(ref.ref_id) + "/file", character.name + "-reference.jpg");
+      $("videoPrompt").value += " @" + character.name;
       updateComposer();
-      status.textContent = "Character name added to prompt; reference image not attached.";
-    } catch (e) { status.textContent = e.message; }
+    } catch (error) { status.textContent = error.message; }
+  };
+  const photoPicker = document.querySelector('a[href="/photos"]');
+  if (photoPicker) photoPicker.onclick = async event => {
+    event.preventDefault();
+    closeMenu();
+    try {
+      const data = await api("/api/photos");
+      const photos = (data.photos || []).filter(p => !p.trash);
+      if (!photos.length) throw Error("No saved photos. Open Photo Studio to upload.");
+      const pick = prompt(photos.map((p,i) => (i+1)+". "+p.title).join("\n")+"\nChoose photo number");
+      if (!pick) return;
+      const photo = photos[Number(pick)-1];
+      if (!photo) throw Error("Invalid photo.");
+      await chooseFile("/api/photos/" + photo.id + "/file", photo.title);
+    } catch (error) { status.textContent = error.message; }
   };
   function dictate() {
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
