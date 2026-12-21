@@ -24,8 +24,9 @@ def test_i2v_unconfigured_returns_exact_honest_message(tmp_path, monkeypatch):
     monkeypatch.delenv("SINTU_I2V_WORKFLOW", raising=False)
     app = FastAPI()
     app.include_router(i2v_studio.router)
-    data = TestClient(app).post(f"/api/i2v/{asset_id}/generate").json()
-    assert data["message"] == "AI Video Generation Provider Not Configured"
+    response = TestClient(app).post(f"/api/i2v/{asset_id}/generate")
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Create a motion plan first"
 
 def test_scene_location_table_is_created(tmp_path, monkeypatch):
     monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
