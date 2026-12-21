@@ -146,6 +146,7 @@
 <button data-tab="i2v">I2V</button>
 <button data-tab="timeline">Timeline</button>
 <button data-tab="export">Export</button>
+<button data-tab="thumbnail">Thumbnail</button>
 <button data-tab="avatar">Avatar</button>
 </nav>
 <section id="create" class="view active">
@@ -264,6 +265,16 @@
 <button id="exportBtn">Render &amp; download verified MP4</button>
 <p id="exportStatus" role="status">
 </p>
+</section>
+<section id="thumbnail" class="view">
+<h1>Thumbnail Studio (₹0)</h1>
+<p>Local 1280×720 JPG maker. Use your own image; no AI generation or paid API.</p>
+<label>Background image<input id="thumbImage" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<label>Headline<input id="thumbTitle" maxlength="70" placeholder="Thumbnail title"></label>
+<button id="thumbMake">Create thumbnail</button>
+<canvas id="thumbCanvas" width="1280" height="720" style="width:100%;height:auto" hidden></canvas>
+<a id="thumbDownload" download="sintu-thumbnail.jpg" hidden>Download JPG</a>
+<p id="thumbStatus" role="status"></p>
 </section>
 <section id="avatar" class="view">
 <h1>Talking Avatar Studio</h1>
