@@ -18,7 +18,7 @@ function renderSceneCards(){
 async function loadProjects(){const d=await api("/api/phase2/projects");$("projectSelect").innerHTML='<option value="">प्रोजेक्ट चुनें…</option>'+d.projects.filter(p=>p.id).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.topic)+' · '+esc(p.updated_at||"")+'</option>').join("");}
 async function loadSavedImages(){if(!current)return [];const d=await api("/api/phase2/projects/"+current.id+"/assets");$("imageResults").innerHTML=(d.images||[]).map(a=>'<article class="result-card"><h3>Scene '+a.scene+' · Saved image</h3><img loading="lazy" src="'+esc(a.url)+'" alt="Saved scene image"><a href="'+esc(a.download_url)+'">Image डाउनलोड</a><small>'+esc(a.provider)+'</small></article>').join("");return d.images||[];}
 
-async function selectProject(id){if(!id)throw new Error("पहले Phase 1 प्रोजेक्ट चुनें।");current=await api("/api/phase2/projects/"+id);window.sintuPhase2Project=current;document.dispatchEvent(new CustomEvent("sintu:phase2-project-loaded",{detail:{id:current.id}}));if($("reviewGateConfirmed"))$("reviewGateConfirmed").checked=false;chatgptFreeCompleted.clear();try{JSON.parse(localStorage.getItem("sintu_chatgpt_free_completed_"+id)||"[]").forEach(n=>chatgptFreeCompleted.add(Number(n)));}catch(e){}$("autoProduce").textContent="1-Click Auto: Voice + Images (₹0) · "+current.scenes.length+" Scenes";$("autoProduce").disabled=!$("reviewGateConfirmed")?.checked;$("projectAutoPanel").hidden=false;$("finalRenderPanel").hidden=false;$("standaloneVoicePanel").hidden=true;$("standaloneImagePanel").hidden=true;$("voicePanel").hidden=false;$("imagePanel").hidden=false;$("phase2VisualStyle").value=current.visual_style||"2d";$("projectAutoSummary").textContent="“"+current.topic+"” · "+current.scenes.length+" scenes · "+($("phase2VisualStyle").value==="3d"?"3D CGI":"2D cinematic")+" style · research source "+(current.research?.sources?.length||0)+"; हर scene की narration और visual prompt Phase 1 से लोड हुई।";$("projectInfo").hidden=false;const scriptText=typeof current.script==="string"?current.script:JSON.stringify(current.script??"",null,2);$("projectInfo").innerHTML="<strong>"+esc(current.topic)+"</strong><p>"+current.scenes.length+" scenes · "+current.character_bible.length+" characters</p><details><summary>Phase 1 Script (पहले से लोड)</summary><pre>"+esc(scriptText)+"</pre></details>";$("projectNotice").textContent="Phase 1 का पूरा scene package Phase 2 में लोड हो गया।";renderSceneCards();const images=await loadSavedImages();document.dispatchEvent(new CustomEvent("sintu:phase2-project-loaded",{detail:{id:current.id,topic:current.topic,scenes:current.scenes,images,audio:d.audio||[],subtitles:d.subtitles||[]}}));}
+async function selectProject(id){if(!id)throw new Error("पहले Phase 1 प्रोजेक्ट चुनें।");current=await api("/api/phase2/projects/"+id);try{const facts=await api("/api/studio-casting/projects/"+id+"/scenes/fact-check");current.scenes=current.scenes.map((scene,i)=>({...scene,fact_check:facts.scenes[String(scene.scene??(i+1))]||{verification_status:"uncertain",source_urls:[],archival_disclaimer:"Generated visuals are illustrative, not archival footage."}}));}catch(e){}window.sintuPhase2Project=current;document.dispatchEvent(new CustomEvent("sintu:phase2-project-loaded",{detail:{id:current.id}}));if($("reviewGateConfirmed"))$("reviewGateConfirmed").checked=false;chatgptFreeCompleted.clear();try{JSON.parse(localStorage.getItem("sintu_chatgpt_free_completed_"+id)||"[]").forEach(n=>chatgptFreeCompleted.add(Number(n)));}catch(e){}$("autoProduce").textContent="1-Click Auto: Voice + Images (₹0) · "+current.scenes.length+" Scenes";$("autoProduce").disabled=!$("reviewGateConfirmed")?.checked;$("projectAutoPanel").hidden=false;$("finalRenderPanel").hidden=false;$("standaloneVoicePanel").hidden=true;$("standaloneImagePanel").hidden=true;$("voicePanel").hidden=false;$("imagePanel").hidden=false;$("phase2VisualStyle").value=current.visual_style||"2d";$("projectAutoSummary").textContent="“"+current.topic+"” · "+current.scenes.length+" scenes · "+($("phase2VisualStyle").value==="3d"?"3D CGI":"2D cinematic")+" style · research source "+(current.research?.sources?.length||0)+"; हर scene की narration और visual prompt Phase 1 से लोड हुई।";$("projectInfo").hidden=false;const scriptText=typeof current.script==="string"?current.script:JSON.stringify(current.script??"",null,2);$("projectInfo").innerHTML="<strong>"+esc(current.topic)+"</strong><p>"+current.scenes.length+" scenes · "+current.character_bible.length+" characters</p><details><summary>Phase 1 Script (पहले से लोड)</summary><pre>"+esc(scriptText)+"</pre></details>";$("projectNotice").textContent="Phase 1 का पूरा scene package Phase 2 में लोड हो गया।";renderSceneCards();const images=await loadSavedImages();document.dispatchEvent(new CustomEvent("sintu:phase2-project-loaded",{detail:{id:current.id,topic:current.topic,scenes:current.scenes,images,audio:d.audio||[],subtitles:d.subtitles||[]}}));}
 
 async function loadSavedVideoLibrary(){
   const box=$("videoLibraryItems"),notice=$("videoLibraryNotice");
@@ -133,4 +133,50 @@ $("makeImages").addEventListener("click",async()=>{if(!current||$("imageProvider
   }catch(e){
     $("projectNotice").textContent="Phase 1 project list उपलब्ध नहीं है: "+e.message+" बिना project के Standalone Voice और Image इस्तेमाल कर सकते हैं।";$("projectAutoPanel").hidden=true;$("standaloneVoicePanel").hidden=false;$("standaloneImagePanel").hidden=false;
   }
+})();
+
+
+/* Director mode is a presentation preference only; project data remains untouched. */
+(function(){
+ const key="sintu_studio_director_mode_v1";
+ const auto=document.getElementById("automaticMode"),manual=document.getElementById("manualDirectorMode");
+ function setMode(mode){
+  document.body.dataset.directorMode=mode;
+  if(auto)auto.setAttribute("aria-pressed",String(mode==="automatic"));
+  if(manual)manual.setAttribute("aria-pressed",String(mode==="manual"));
+  try{localStorage.setItem(key,mode);}catch(e){}
+  const status=document.getElementById("flowModeStatus");
+  if(status)status.textContent=mode==="manual"?"MANUAL DIRECTOR MODE · All scenes, characters, assets and timeline remain saved.":"AUTOMATIC MODE · Persistent automation runners; approval gates remain active.";
+ }
+ let mode="automatic";try{mode=localStorage.getItem(key)==="manual"?"manual":"automatic";}catch(e){}
+ setMode(mode);auto?.addEventListener("click",()=>setMode("automatic"));manual?.addEventListener("click",()=>setMode("manual"));
+ const create=document.getElementById("createCompleteFilm"),label=document.getElementById("createCompleteFilmStatus");
+ create?.addEventListener("click",async()=>{
+  const topic=(document.getElementById("flowAutomationTopic")?.value||current?.topic||"").trim();
+  if(!topic){if(label)label.textContent="पहले project चुनें या topic लिखें।";return;}
+  const runButton=document.getElementById("flowRun21");
+  if(!runButton){if(label)label.textContent="Automation runner UI उपलब्ध नहीं है।";return;}
+  create.disabled=true;if(label)label.textContent="Agent 1 — 21 Automation शुरू हो रहा है…";
+  try{
+   const started=await api("/api/automation/engines/21/start",{method:"POST",body:JSON.stringify({topic,format_id:"youtube-long"})});
+   if(label)label.textContent="Agent 1 queued · "+started.run_id+" · SQLite progress monitor active.";
+   let polls=0;
+   const poll=async()=>{
+    try{
+     const d=await api("/api/automation/engines/21/runs/"+started.run_id);
+     if(label)label.textContent="Agent 1 · "+d.completed+"/"+d.total+" · "+d.status+" · Stage 16 Owner Review / Stage 19 Publish are approval-gated.";
+     if(d.status==="completed"){
+      if(label)label.textContent+=" Starting Agent 2 — 61 Full Automation…";
+      const second=await api("/api/automation/engines/61/start",{method:"POST",body:JSON.stringify({topic,format_id:"youtube-long"})});
+      if(label)label.textContent="Agent 1 complete. Agent 2 queued · "+second.run_id+" · YouTube publish still requires explicit human approval.";
+      const poll2=async()=>{const z=await api("/api/automation/engines/61/runs/"+second.run_id);if(label)label.textContent="Agent 2 · "+z.completed+"/"+z.total+" · "+z.status+" · Stage 16/19 approvals are not bypassed.";if(!["completed","failed","blocked","cancelled","paused","awaiting_approval"].includes(z.status)){setTimeout(poll2,2500);}else create.disabled=false;};
+      setTimeout(poll2,1500);return;
+     }
+     if(["failed","blocked","cancelled","paused","awaiting_approval"].includes(d.status)){create.disabled=false;return;}
+     if(++polls<240)setTimeout(poll,2500);else{if(label)label.textContent="Progress monitor paused; persisted run remains available in automation dashboard.";create.disabled=false;}
+    }catch(e){if(label)label.textContent="Run status error: "+e.message;create.disabled=false;}
+   };
+   setTimeout(poll,1500);
+  }catch(e){if(label)label.textContent="Create Film start failed: "+e.message;create.disabled=false;}
+ });
 })();
