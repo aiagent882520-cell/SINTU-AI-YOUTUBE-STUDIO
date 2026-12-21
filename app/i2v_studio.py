@@ -66,6 +66,10 @@ def create_motion_plan(asset_id: str, payload: MotionInput):
         raw = result["output"]
         plan = json.loads(raw[raw.find("{"):raw.rfind("}") + 1])
         plan.update({"intensity": payload.intensity, "mode": payload.mode})
+        with sqlite3.connect(_db()) as conn:
+            conn.execute("INSERT INTO i2v_jobs VALUES(?,?,?,?,?,?)",
+                         (uuid.uuid4().hex, "motion_plan", row[0],
+                          json.dumps(plan, ensure_ascii=False), "planned", _now()))
         return {"asset_id": asset_id, "motion_plan": plan, "provider": result.get("provider"), "is_ai_video": False}
     except (ProviderNotConfigured, ProviderRequestError) as exc:
         raise HTTPException(503, detail=str(exc)) from None
