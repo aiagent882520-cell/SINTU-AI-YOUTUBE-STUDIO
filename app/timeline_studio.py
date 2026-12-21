@@ -50,6 +50,7 @@ class ClipInput(BaseModel):
  flip:bool=False;rotate:int=Field(default=0);sort_order:int=Field(default=0)
 def _clip_validate(p):
  if p.transition not in TRANSITIONS:raise HTTPException(422,"Unsupported transition.")
+ if p.trim_out_s>=p.duration_s:raise HTTPException(422,"Trim-out must be shorter than source clip duration.")
  if set(p.color_json)-{"brightness","contrast","saturation","sharpness"}:raise HTTPException(422,"Unsupported color parameter.")
  for k,v in p.color_json.items():
   if not isinstance(v,(int,float)) or not math.isfinite(v):raise HTTPException(422,"Color values must be finite numbers.")
@@ -87,7 +88,7 @@ def update_clip(project_id:str,clip_id:str,patch:dict,request:Request):
   if row["locked"]:raise HTTPException(409,"Track is locked.")
   values=dict(row)
   values.update(patch)
-  if values["duration_s"]<=0 or values["start_s"]<0 or values["speed"]<=0 or not 0<=values["volume"]<=4 or values["trim_in_s"]<0 or values["trim_out_s"]<0:raise HTTPException(422,"Invalid clip timing/speed/volume/trim.")
+  if values["duration_s"]<=0 or values["start_s"]<0 or values["speed"]<=0 or not 0<=values["volume"]<=4 or values["trim_in_s"]<0 or values["trim_out_s"]<0 or values["trim_out_s"]>=values["duration_s"]:raise HTTPException(422,"Invalid clip timing/speed/volume/trim.")
   if values["transition"] not in TRANSITIONS:raise HTTPException(422,"Unsupported transition.")
   if "color_json" in patch:
    colors=values["color_json"]
@@ -161,6 +162,23 @@ def redo(project_id:str,request:Request):return _restore(project_id,request,"red
 def compile_audio_duck_filter(narration_index:int=0,bgm_index:int=1,duck_db:float=-18.0):
  gain=10**(duck_db/20)
  return f"[{bgm_index}:a]volume={gain:.3f}[bgm];[{bgm}][{narration_index}:a]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[ducked];[{narration_index}:a][ducked]amix=inputs=2:duration=longest:normalize=0[aout]"
+def _clip_source_duration(clip):
+ source_duration=float(clip["duration_s"])-float(clip.get("trim_out_s",0) or 0)
+ if source_duration<=0: raise ValueError("trim_out_s must be shorter than duration_s")
+ return source_duration
+
+def _transition_filters(transition, source_duration):
+ """Return actual FFmpeg fades; alpha fades reveal the preceding timeline layer."""
+ if transition not in TRANSITIONS: raise ValueError("Unsupported transition")
+ d=max(0.05,min(1.0,float(source_duration)/2))
+ if transition=="cut": return []
+ if transition in {"crossfade","dissolve"}: return [f"fade=t=in:st=0:d={d:.4f}:alpha=1"]
+ if transition=="wipe": return [f"fade=t=in:st=0:d={d:.4f}:alpha=1:type=wipeleft"]
+ if transition=="fade_in": return [f"fade=t=in:st=0:d={d:.4f}"]
+ if transition=="fade_out": return [f"fade=t=out:st={max(0,float(source_duration)-d):.4f}:d={d:.4f}"]
+ if transition=="fade_black": return [f"fade=t=in:st=0:d={d:.4f}",f"fade=t=out:st={max(0,float(source_duration)-d):.4f}:d={d:.4f}"]
+ return []
+
 def _drawtext_escape(value):
  return str(value).replace("\\","\\\\").replace(":","\\:").replace("'","\\'").replace("%","\\%").replace(",","\\,")
 
@@ -185,19 +203,19 @@ def render_timeline(project_id:str,request:Request,aspect:str="16:9",quality:str
  output=outdir/(uuid.uuid4().hex+".mp4")
  w,h=(1920,1080) if aspect=="16:9" else (1080,1920) if aspect=="9:16" else (1080,1080)
  if quality=="720p":w,h=tuple(int(v*2/3) for v in (w,h))
- total=max(float(x["start_s"])+float(x["duration_s"])/float(x["speed"]) for x in videos)
+ total=max(float(x["start_s"])+_clip_source_duration(x)/float(x["speed"]) for x in videos)
  audio_tracks={t["track_id"]:t for t in tracks if t["code"].startswith("A") and t["visible"] and not t["muted"]}
  audio_clips=[x for x in active if x["track_id"] in audio_tracks]
  cmd=[os.getenv("SINTU_FFMPEG_BIN","ffmpeg"),"-y","-f","lavfi","-i",f"color=c=black:s={w}x{h}:r=30:d={total:.4f}"]
- for x in videos:cmd += ["-ss",str(x["trim_in_s"]),"-t",str(x["duration_s"]),"-i",x["asset_path"]]
+ for x in videos:cmd += ["-ss",str(x["trim_in_s"]),"-t",str(_clip_source_duration(x)),"-i",x["asset_path"]]
  video_count=len(videos)
- for x in audio_clips:cmd += ["-ss",str(x["trim_in_s"]),"-t",str(x["duration_s"]),"-i",x["asset_path"]]
+ for x in audio_clips:cmd += ["-ss",str(x["trim_in_s"]),"-t",str(_clip_source_duration(x)),"-i",x["asset_path"]]
  filters=[];base="[0:v]"
  for i,x in enumerate(videos,1):
   code=track_by_id[x["track_id"]]["code"]
   color=json.loads(x["color_json"] or "{}")
   brightness=float(color.get("brightness",0));contrast=float(color.get("contrast",1));saturation=float(color.get("saturation",1));sharpness=float(color.get("sharpness",0))
-  vf=f"[{i}:v]trim=duration={x['duration_s']},setpts=PTS/{x['speed']}+{x['start_s']}/TB,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+  vf=f"[{i}:v]trim=duration={_clip_source_duration(x):.4f},setpts=PTS/{x['speed']}+{x['start_s']}/TB,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
   if x["flip"]:vf+=",hflip"
   rotation=int(x["rotate"])%360
   if rotation==90:vf+=",transpose=1"
@@ -205,9 +223,11 @@ def render_timeline(project_id:str,request:Request,aspect:str="16:9",quality:str
   elif rotation==270:vf+=",transpose=2"
   vf+=f",eq=brightness={brightness}:contrast={contrast}:saturation={saturation}"
   if sharpness>0:vf+=f",unsharp=5:5:{min(sharpness,5):.3f}:5:5:0"
+  transitions=_transition_filters(x["transition"],_clip_source_duration(x))
+  if transitions: vf+=","+",".join(transitions)
   vf+=f",fps=30[vid{i}]"
   filters.append(vf)
-  out=f"[mix{i}]";filters.append(f"{base}[vid{i}]overlay=0:0:eof_action=pass:enable='between(t,{x['start_s']},{x['start_s']+x['duration_s']/x['speed']})'{out}")
+  out=f"[mix{i}]";filters.append(f"{base}[vid{i}]overlay=0:0:eof_action=pass:enable='between(t,{x['start_s']},{x['start_s']+_clip_source_duration(x)/x['speed']})'{out}")
   base=out
  subtitle_clips=[x for x in active if track_by_id[x["track_id"]]["code"]=="S1" and Path(x["asset_path"]).suffix.lower()==".srt"]
  for sub_index,sub in enumerate(subtitle_clips):
