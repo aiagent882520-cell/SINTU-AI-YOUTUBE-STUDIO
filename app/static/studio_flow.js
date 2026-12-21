@@ -230,12 +230,75 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
   }
   $("micPrompt").onclick = dictate;
   $("videoPrompt").oninput = updateComposer;
-  $("promptAction").onclick = () => {
-    closeMenu();
-    if (composerFiles.length) { routeAttachments().catch(e => status.textContent = e.message); return; }
-    if ($("videoPrompt").value.trim()) $("generateVideo").click();
-    else dictate();
-  };
+  // Guided conversation: collect missing choices before routing to existing studio tools.
+  let agentStep = "topic", agentTopic = "", agentBusy = false;
+  function say(who, message) {
+    const line = document.createElement("p");
+    line.textContent = who + ": " + message;
+    $("agentChat").append(line);
+    line.scrollIntoView({block:"nearest"});
+  }
+  function resetAgent() {
+    agentStep = "topic"; agentTopic = "";
+    $("videoPrompt").value = ""; composerFiles.length = 0; drawChips();
+    $("agentChat").replaceChildren();
+    say("Agent", "क्या बनाना है? टॉपिक लिखें या फोटो जोड़ें।");
+  }
+  $("agentReset").onclick = resetAgent;
+  async function agentSend() {
+    if (agentBusy) return;
+    const input = $("videoPrompt").value.trim();
+    if (!input && !composerFiles.length) { dictate(); return; }
+    if (planMode !== "free") { status.textContent = "Guided Agent केवल ₹0 mode में चलता है।"; return; }
+    if (agentStep === "topic") {
+      if (!input) { say("Agent", "फोटो से क्या बनाना है? थोड़ा विवरण लिखें।"); return; }
+      agentTopic = input;
+      say("आप", input);
+      $("videoPrompt").value = "";
+      agentStep = "format";
+      say("Agent", "वीडियो Short (9:16) चाहिए या Long (16:9)? Short या Long लिखें।");
+      return;
+    }
+    if (agentStep === "format") {
+      if (!/short|long|9:16|16:9|शॉर्ट|लॉन्ग/i.test(input)) { say("Agent", "Short या Long लिखें।"); return; }
+      $("videoFormat").value = /long|16:9|लॉन्ग/i.test(input) ? "landscape" : "portrait";
+      say("आप", input); $("videoPrompt").value = ""; agentStep = "style";
+      say("Agent", "2D या 3D स्टाइल चाहिए?"); return;
+    }
+    if (agentStep === "style") {
+      if (!/^(2d|3d)$/i.test(input)) { say("Agent", "2D या 3D लिखें।"); return; }
+      $("videoStyle").value = input.toLowerCase(); say("आप", input);
+      $("videoPrompt").value = ""; agentStep = "voice";
+      say("Agent", "हिंदी आवाज़ Pratham या Priyamvada? नाम लिखें।"); return;
+    }
+    if (agentStep === "voice") {
+      if (!/pratham|priyamvada|प्रथम|प्रियंवदा/i.test(input)) { say("Agent", "Pratham या Priyamvada लिखें।"); return; }
+      $("videoVoice").value = /priyamvada|प्रियंवदा/i.test(input) ? "priyamvada" : "pratham";
+      say("आप", input); $("videoPrompt").value = ""; agentStep = "confirm";
+      say("Agent", composerFiles.length ? "Attachment मिला। बनाएं लिखें। फोटो के साथ मौजूदा timeline/avatar/I2V विकल्प लागू होंगे; असली AI motion के लिए GPU जरूरी है।" : "हिंदी स्क्रिप्ट, scene images, voice और FFmpeg MP4 बनाना है। शुरू करने के लिए बनाएं लिखें।"); return;
+    }
+    if (agentStep === "confirm") {
+      if (!/^(बनाएं|बनाएँ|बनाओ|start|generate|yes|हाँ|हां)$/i.test(input)) { say("Agent", "शुरू करने के लिए बनाएं लिखें, या नई बातचीत दबाएँ।"); return; }
+      agentBusy = true;
+      try {
+        $("videoPrompt").value = agentTopic;
+        if (composerFiles.length) {
+          if (!pid) { say("Agent", "फोटो के लिए पहले नीचे Project बनाएं या चुनें।"); return; }
+          await routeAttachments();
+          say("Agent", "संबंधित studio में भेज दिया। वहाँ status देखें।");
+        } else {
+          say("Agent", "₹0 Auto Film शुरू हो रहा है। नीचे progress देखें।");
+          $("generateVideo").click();
+        }
+        agentStep = "done";
+      } catch(e) { say("Agent", e.message); }
+      finally { agentBusy = false; }
+      return;
+    }
+    say("Agent", "नई बातचीत दबाकर अगला वीडियो शुरू करें।");
+  }
+  $("promptAction").onclick = () => { closeMenu(); agentSend().catch(e => say("Agent", e.message)); };
+  say("Agent", "क्या बनाना है? टॉपिक लिखें या फोटो जोड़ें।");
   $("videoPrompt").addEventListener("keydown", event => {
     if (event.key === "Enter") {
       event.preventDefault();
