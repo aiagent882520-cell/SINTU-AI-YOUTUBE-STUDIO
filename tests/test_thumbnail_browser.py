@@ -1,6 +1,12 @@
 """Browser regression test for the local thumbnail composer (no paid APIs)."""
 from pathlib import Path
+import sys
 import pytest
+
+# Playwright does not ship an Android browser/driver for Termux.
+# Run this real-browser regression in the dedicated Chromium CI workflow.
+if sys.platform == "android" or hasattr(sys, "getandroidapilevel"):
+    pytest.skip("Playwright Chromium is unsupported on Android/Termux; run thumbnail browser CI", allow_module_level=True)
 
 sync_playwright = pytest.importorskip("playwright.sync_api").sync_playwright
 
