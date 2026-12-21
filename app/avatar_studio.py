@@ -42,7 +42,7 @@ def capabilities():
 def update(j,**kw):
     with p._RENDER_JOBS_LOCK: p._RENDER_JOBS[j].update(kw)
 
-def run(j,pid,owner,raw,mime,script,language,voice,engine):
+def run(j,pid,owner,raw,mime,script,language,voice,engine,own_audio=None):
     try:
         update(j,status="running",progress=10,message="Generating voice and subtitles")
         p.VIDEO_DIR.mkdir(parents=True,exist_ok=True)
@@ -50,7 +50,11 @@ def run(j,pid,owner,raw,mime,script,language,voice,engine):
             d=Path(tmp); photo=d/("portrait"+{"image/jpeg":".jpg","image/png":".png","image/webp":".webp"}[mime])
             photo.write_bytes(raw)
             audio=d/"voice.mp3"
-            _,bounds=p._generate_edge_mp3_with_boundaries(script,VOICES[language][voice],"+0%",audio)
+            if own_audio:
+                audio.write_bytes(own_audio)
+                bounds=[]
+            else:
+                _,bounds=p._generate_edge_mp3_with_boundaries(script,VOICES[language][voice],"+0%",audio)
             duration,_=p._audio_duration_seconds(audio)
             srt=p._build_audio_synced_srt([{"text":script,"duration_seconds":duration,"word_boundaries":bounds}])
             (d/"captions.srt").write_text(srt,encoding="utf-8")
@@ -90,15 +94,34 @@ def run(j,pid,owner,raw,mime,script,language,voice,engine):
         update(j,status="failed",progress=100,message=str(e)[:1200])
 
 @router.post("/jobs",status_code=202)
-async def start(request:Request,photo:UploadFile=File(...),script:str=Form(...),language:str=Form("hindi"),voice:str=Form("pratham"),engine:str=Form("phone")):
+async def start(request:Request,photo:UploadFile=File(...),script:str=Form(...),language:str=Form("hindi"),voice:str=Form("pratham"),engine:str=Form("phone"), consent:bool=Form(False), own_voice:UploadFile|None=File(None)):
+    if not consent:
+        raise HTTPException(422,"Explicit face and voice permission required")
     engine_check(engine)
+    own_audio=None
+    if own_voice:
+        name=own_voice.filename or ""
+        if "/" in name or chr(92) in name or ".." in name or Path(name).suffix.lower() not in (".mp3",".wav",".m4a"):
+            raise HTTPException(415,"Use a safe MP3, WAV or M4A filename")
+        own_audio=await own_voice.read(15*1024*1024+1)
+        if not own_audio or len(own_audio)>15*1024*1024:
+            raise HTTPException(413,"Voice sample must be 1 byte to 15 MB")
+        with tempfile.NamedTemporaryFile(suffix=Path(name).suffix) as tmp:
+            tmp.write(own_audio); tmp.flush()
+            try:
+                probe=subprocess.run(["ffprobe","-v","error","-show_streams","-of","json",tmp.name],capture_output=True,text=True,timeout=20,check=True)
+                streams=json.loads(probe.stdout).get("streams",[])
+                if not any(x.get("codec_type")=="audio" for x in streams) or any(x.get("codec_type")=="video" for x in streams):
+                    raise ValueError()
+            except (OSError,ValueError,subprocess.SubprocessError):
+                raise HTTPException(415,"Invalid audio sample") from None
     if language not in VOICES or voice not in VOICES[language] or not 1<=len(script.strip())<=4000:
         raise HTTPException(422,"Invalid language, voice or script")
     raw=await photo.read(10*1024*1024+1); validate_photo(raw,photo.content_type)
     project=p1.create_project(p1.ProjectInput(topic="Avatar: "+script[:100],video_format="short",language="english" if language=="english" else "hindi"),request)
     pid=project["id"]; owner=p._owner(request); j=uuid.uuid4().hex
     with p._RENDER_JOBS_LOCK: p._RENDER_JOBS[j]={"owner":owner,"project_id":pid,"status":"queued","progress":0,"message":"Avatar queued"}
-    p._RENDER_EXECUTOR.submit(run,j,pid,owner,raw,photo.content_type,script,language,voice,engine)
+    p._RENDER_EXECUTOR.submit(run,j,pid,owner,raw,photo.content_type,script,language,voice,engine,own_audio)
     return {"job_id":j,"status":"queued"}
 
 @router.get("/jobs/{job_id}")

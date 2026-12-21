@@ -103,3 +103,35 @@
   .prompt-pill { gap: 6px; padding-left: 10px; }
   .promptbar { min-width: 0; }
 }
+
+/* Keyboard accessibility */
+.prompt-pill:focus-within {
+  outline: 1px solid #d7ad4c;
+  outline-offset: 2px;
+}
+.prompt-pill button:focus-visible {
+  outline: 2px solid #f4d47d;
+  outline-offset: 2px;
+}
+#composerStatus:empty {
+  display: none;
+}
+#composerStatus {
+  color: #d7bd78;
+  overflow-wrap: anywhere;
+}
+#chips:empty {
+  display: none;
+}
+#chips {
+  margin-bottom: 6px;
+}
+#avatarConsent {
+  width: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  #micPrompt.listening {
+    animation: none;
+    color: #ff7979;
+  }
+}
