@@ -33,7 +33,11 @@ def test_clip_split_trim_undo_redo_persists(monkeypatch,tmp_path):
     trim=c.patch(f"/api/timeline/projects/{pid}/clips/{cid}",json={"trim_in_s":0.5,"duration_s":2.5})
     assert trim.status_code==200,trim.text
     assert c.post(f"/api/timeline/projects/{pid}/undo",json={}).status_code==200
+    undone=c.get(f"/api/timeline/projects/{pid}").json()["clips"]
+    assert len(undone)==2 and undone[0]["duration_s"]==3
     assert c.post(f"/api/timeline/projects/{pid}/redo",json={}).status_code==200
+    redone=c.get(f"/api/timeline/projects/{pid}").json()["clips"]
+    assert len(redone)==2 and redone[0]["duration_s"]==2.5
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT count(*) FROM timeline_clips").fetchone()[0]==2
         assert conn.execute("SELECT count(*) FROM timeline_history").fetchone()[0]>=4
@@ -59,3 +63,14 @@ def test_ffprobe_verification_rejects_missing_empty_and_invalid_files(tmp_path):
     invalid=tmp_path/"invalid.mp4";invalid.write_bytes(b"not an mp4")
     bad=render_verifier.verify_render(invalid)
     assert not bad["verified"] and bad["failure_reason"]
+
+    
+def test_configurable_duck_gain_is_minus_18_db():
+    assert abs(audio_subtitle_studio._duck_gain(-18) - 0.1258925) < 0.00001
+    assert audio_subtitle_studio._duck_gain(0) == 1.0
+    try:
+        audio_subtitle_studio._duck_gain(3)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Positive duck gain must be rejected.")
