@@ -109,6 +109,14 @@ def set_emergency_stop(enabled: bool, actor: str) -> None:
             VALUES(?,?,?,?,?,?,?,?)
         """, (actor, "owner", "emergency_stop_" + ("enabled" if enabled else "disabled"),
               "POST", "/api/phase3/owner/emergency-stop", 200, "local", _now()))
+        if enabled:
+            # Stop all not-yet-completed persistent studio work immediately.
+            studio_db = Path(os.getenv("SINTU_DATA_DIR", str(Path(__file__).resolve().parent.parent))).expanduser().resolve() / "sintu_studio.db"
+            if studio_db.exists():
+                import sqlite3
+                with sqlite3.connect(studio_db, timeout=20) as studio:
+                    studio.execute("UPDATE studio_jobs SET status='cancelled',updated_at=?,error_log=CASE WHEN error_log='' THEN 'Cancelled by Owner Emergency Stop' ELSE error_log || char(10) || 'Cancelled by Owner Emergency Stop' END WHERE status IN ('pending','queued','processing')", (_now(),))
+                    studio.commit()
 
 
 class RegistrationInput(BaseModel):
