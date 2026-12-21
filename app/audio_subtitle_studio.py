@@ -79,8 +79,16 @@ def subtitles(project_id:str,p:SubtitleInput,request:Request):
  try:srt=export_subtitles(cues,"srt");vtt=export_subtitles(cues,"vtt")
  except (ValueError,TypeError) as e:raise HTTPException(422,str(e)) from None
  root=Path(os.getenv("SINTU_DATA_DIR",str(Path(phase2_studio._db_path()).parent))).resolve()/"subtitles";root.mkdir(parents=True,exist_ok=True)
- stem=uuid.uuid4().hex;(root/(stem+".srt")).write_text(srt,encoding="utf-8");(root/(stem+".vtt")).write_text(vtt,encoding="utf-8")
- return {"srt":srt,"vtt":vtt,"srt_path":str(root/(stem+".srt")),"vtt_path":str(root/(stem+".vtt")),"settings":{"font":p.font,"size":p.size,"color":p.color,"position":p.position,"outline":p.outline},"devanagari_utf8":True}
+ stem=uuid.uuid4().hex;srt_path=root/(stem+".srt");vtt_path=root/(stem+".vtt")
+ srt_path.write_text(srt,encoding="utf-8");vtt_path.write_text(vtt,encoding="utf-8")
+ owner=phase2_studio._owner(request)
+ with timeline_studio._connect() as conn:
+  timeline_studio._ensure_project_tracks(conn,project_id,owner)
+  track=conn.execute("SELECT track_id,locked FROM timeline_tracks WHERE project_id=? AND owner_username=? AND code='S1'",(project_id,owner)).fetchone()
+  if track["locked"]:raise HTTPException(409,"S1 subtitle track is locked.")
+  order=conn.execute("SELECT COALESCE(MAX(sort_order),-1)+1 AS n FROM timeline_clips WHERE track_id=?",(track["track_id"],)).fetchone()["n"]
+  conn.execute("INSERT INTO timeline_clips VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(uuid.uuid4().hex,track["track_id"],project_id,owner,None,str(srt_path),0,p.audio_duration_s,0,0,1,"cut",1,json.dumps({"font":p.font,"size":p.size,"color":p.color,"position":p.position,"outline":p.outline}),0,0,order))
+ return {"srt":srt,"vtt":vtt,"srt_path":str(srt_path),"vtt_path":str(vtt_path),"settings":{"font":p.font,"size":p.size,"color":p.color,"position":p.position,"outline":p.outline},"timeline_track":"S1","devanagari_utf8":True}
 @router.get("/capabilities")
 def audio_capabilities():
  return {"languages":LANG_VOICES,"bgm_default_db":-18,"bgm_linear_gain":round(_duck_gain(-18),6),"sound_effects":sorted(SFX),"subtitle_formats":["srt","vtt"]}
