@@ -37,3 +37,8 @@ def test_missing_consistency_image_returns_null():
     data = i2v_studio.measurable_consistency("/missing/reference.png", "/missing/generated.png")
     assert data["score"] is None
     assert data["note"] == "measurable_comparison_unavailable"
+
+def test_scene_location_validation_is_project_scoped():
+    assert studio_casting.validate_scene_location("project-a", "project-a") is True
+    assert studio_casting.validate_scene_location("project-b", "project-a") is False
+    assert studio_casting.validate_scene_location(None, "project-a") is False
