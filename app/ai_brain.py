@@ -277,11 +277,16 @@ def _provider_candidates(selected_override=None):
     selected = (selected_override or os.getenv("AI_PROVIDER", "auto")).strip().lower()
     status = provider_status(selected)
     if selected == "auto":
-        # Zero-cost priority: Groq, local Ollama/llama.cpp, then Gemini fallback.
+        # Zero-cost priority: Gemini, Groq, then local fallback.
         candidates = []
         unavailable = []
         groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
         gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+        if status["gemini"]["configured"]:
+            if gemini_model in GEMINI_FREE_MODELS:
+                candidates.append("gemini")
+            else:
+                unavailable.append("Gemini model is not on the zero-cost allowlist: " + gemini_model)
         if status["groq"]["configured"]:
             if groq_model in GROQ_FREE_MODELS:
                 candidates.append("groq")
@@ -289,14 +294,9 @@ def _provider_candidates(selected_override=None):
                 unavailable.append("Groq model is not on the zero-cost allowlist: " + groq_model)
         if status["local"]["model_available"]:
             candidates.append("local")
-        if status["gemini"]["configured"]:
-            if gemini_model in GEMINI_FREE_MODELS:
-                candidates.append("gemini")
-            else:
-                unavailable.append("Gemini model is not on the zero-cost allowlist: " + gemini_model)
         if not candidates:
             detail = " ".join(unavailable)
-            raise ProviderNotConfigured("No configured free text provider is ready. Configure Groq, a supported local model, or Gemini Free Tier. " + detail + " Paid APIs remain blocked.")
+            raise ProviderNotConfigured("No configured free AI provider is ready. Configure Groq, a supported local model, or Gemini Free Tier. " + detail + " Paid APIs remain blocked.")
         return candidates
     if selected in {"local", "gemini", "groq"}:
         if selected == "gemini" and os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() not in GEMINI_FREE_MODELS:
