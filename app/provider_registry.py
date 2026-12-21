@@ -109,13 +109,13 @@ def capability_registry():
     groq = bool(os.getenv("GROQ_API_KEY", "").strip()) and os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip() in {"openai/gpt-oss-120b", "llama-3.3-70b-versatile"}
     cloudflare = bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() and os.getenv("CLOUDFLARE_API_TOKEN", "").strip())
     workflow = os.getenv("SINTU_I2V_WORKFLOW", "").strip()
-    comfy = bool(os.getenv("COMFYUI_URL", "").strip() and workflow and __import__("pathlib").Path(workflow).is_file())
+    comfy = False  # No verified workflow execution adapter is wired yet; never report ready.
     edge = importlib.util.find_spec("edge_tts") is not None
     ffmpeg = bool(shutil.which("ffmpeg"))
     return {
       "text": [_cap_entry("groq_free", os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"), "free", groq, ["text", "planning", "motion_plan"], "Groq Free quota applies.", 2)],
-      "image": [_cap_entry("cloudflare_flux_schnell", "@cf/black-forest-labs/flux-1-schnell", "free", cloudflare, ["text_to_image"], "Cloudflare free allocation; quota not guaranteed.", 10, 0, ["1024x1024"])],
-      "image_edit": [_cap_entry("comfyui_image_edit", "ComfyUI image workflow", "self_hosted", bool(os.getenv("COMFYUI_URL") and os.getenv("SINTU_IMAGE_EDIT_WORKFLOW")), ["image_to_image"], "Self-hosted hardware/runtime cost.", 25)],
+      "image": [_cap_entry("cloudflare_flux_schnell", "@cf/black-forest-labs/flux-1-schnell", "free", cloudflare, ["text_to_image"], "Cloudflare free allocation; quota not guaranteed.", 10, 0, ["1024x1024"]), _cap_entry("imagen", "Imagen", "paid_locked", False, ["text_to_image"], "Paid locked.")],
+      "image_edit": [_cap_entry("comfyui_image_edit", "ComfyUI image workflow", "self_hosted", False, ["image_to_image"], "No verified image-edit executor is connected.", 25), _cap_entry("openai_paid", "OpenAI image editing", "paid_locked", False, ["image_to_image"], "Paid locked.")],
       "image_to_video": [_cap_entry("comfyui_wan_ltx", "Wan 2.1 / LTX-Video", "self_hosted", comfy, ["image_to_video"], "Self-hosted only.", 25, 10, ["576p", "720p"], True, True)] + [_cap_entry(pid, label, "paid_locked", False, ["image_to_video"], "Paid locked.") for pid, label in (("veo", "Veo"), ("kling", "Kling"), ("runway", "Runway"))],
       "text_to_video": [_cap_entry("comfyui_t2v", "Local T2V workflow", "self_hosted", bool(os.getenv("COMFYUI_URL") and os.getenv("SINTU_T2V_WORKFLOW")), ["text_to_video"], "Self-hosted only.", 2, 10, ["576p", "720p"]), _cap_entry("veo", "Veo", "paid_locked", False, ["text_to_video"], "Paid locked.")],
       "video_to_video": [_cap_entry("comfyui_v2v", "Local V2V workflow", "self_hosted", bool(os.getenv("COMFYUI_URL") and os.getenv("SINTU_V2V_WORKFLOW")), ["video_to_video"], "Self-hosted only.", 100, 60, ["720p"], True, True), _cap_entry("runway", "Runway", "paid_locked", False, ["video_to_video"], "Paid locked.")],
