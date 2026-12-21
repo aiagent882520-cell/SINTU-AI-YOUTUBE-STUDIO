@@ -47,13 +47,14 @@ from .policy import paid_upgrades_allowed, production_actions_allowed, external_
 from .blender_renderer import BLENDER_DIR, blender_status, render_scene, BlenderUnavailable, BlenderRenderFailed
 from .agent_orchestrator import workflow_team, orchestration_summary
 from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
-from .provider_registry import list_providers, provider_summary
+from .provider_registry import list_providers, provider_summary, router as provider_registry_router
 from .production_factory_orchestrator import build_pipeline_plan
 from . import principal_ai_council, principal_knowledge_graph
 from . import access_control
 from .phase1_studio import router as phase1_studio_router
 from .phase2_studio import router as phase2_studio_router
 from .studio_casting import router as studio_casting_router
+from .i2v_studio import router as i2v_studio_router
 from .phase3_roles import router as phase3_roles_router, is_emergency_stopped
 from .automation_engines import router as automation_engines_router
 from . import phase3_roles
@@ -121,6 +122,8 @@ app.include_router(termux_bridge_router)
 app.include_router(phase1_studio_router)
 app.include_router(phase2_studio_router)
 app.include_router(studio_casting_router)
+app.include_router(provider_registry_router)
+app.include_router(i2v_studio_router)
 app.include_router(phase3_roles_router)
 app.include_router(automation_engines_router)
 
