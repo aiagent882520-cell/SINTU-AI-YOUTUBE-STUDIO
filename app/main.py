@@ -55,6 +55,7 @@ from .phase1_studio import router as phase1_studio_router
 from .phase2_studio import router as phase2_studio_router
 from .studio_casting import router as studio_casting_router
 from .i2v_studio import router as i2v_studio_router
+from . import timeline_studio
 from .timeline_studio import router as timeline_studio_router
 from .audio_subtitle_studio import router as audio_subtitle_studio_router
 from .phase3_roles import router as phase3_roles_router, is_emergency_stopped
