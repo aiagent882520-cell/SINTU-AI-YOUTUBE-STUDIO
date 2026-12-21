@@ -56,6 +56,6 @@ def test_production_readiness_panel_reports_real_capabilities_and_labels_fallbac
     assert "renderProductionReadiness(capabilities)" in JS
     assert 'request("/api/capabilities")' in JS
     assert "WIKIMEDIA / PROCEDURAL FALLBACK" in JS
-    assert "PIPER / HINDI TTS MODEL MISSING" in JS
+    assert "BLOCKED · TTS MISSING" in JS
     assert "BLOCKED · LOCAL VIDEO WORKFLOW MISSING" in JS
     assert "FFMPEG" in JS
