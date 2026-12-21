@@ -545,6 +545,40 @@ def transition_studio_job(job_id: str, status: str, result: dict | None = None, 
         return {"job_id": job_id, "status": status, "retries": retries, "backoff_seconds": backoff}
 
 
+@router.post("/jobs/{job_id}/cancel")
+def cancel_studio_job(job_id: str, request: Request):
+    ensure_schema()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM studio_jobs WHERE job_id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Studio job not found.")
+        _project(row["project_id"], request)
+        if row["status"] not in {"pending", "queued", "processing"}:
+            raise HTTPException(status_code=409, detail=f"Cannot cancel job in {row['status']} state.")
+        conn.execute("UPDATE studio_jobs SET status='cancelled',updated_at=?,error_log=? WHERE job_id=?",
+                     (_now(), ((row["error_log"] or "") + "\\nCancelled by project owner").strip(), job_id))
+    return {"job_id": job_id, "status": "cancelled", "persisted": True}
+
+
+@router.post("/jobs/{job_id}/retry")
+def retry_studio_job(job_id: str, request: Request):
+    ensure_schema()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM studio_jobs WHERE job_id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Studio job not found.")
+        _project(row["project_id"], request)
+        if row["status"] not in {"failed", "cancelled"}:
+            raise HTTPException(status_code=409, detail=f"Cannot retry job in {row['status']} state.")
+        now = _now()
+        conn.execute("UPDATE studio_jobs SET status='retrying',retries=retries+1,updated_at=? WHERE job_id=?", (now, job_id))
+        conn.execute("UPDATE studio_jobs SET status='queued',available_at=?,updated_at=?,error_log=error_log || char(10) || 'Retry queued by project owner' WHERE job_id=?",
+                     (now, now, job_id))
+    return {"job_id": job_id, "transitions": ["retrying", "queued"], "status": "queued", "persisted": True}
+
+
 @router.get("/jobs/{job_id}")
 def get_studio_job(job_id: str, request: Request):
     ensure_schema()
