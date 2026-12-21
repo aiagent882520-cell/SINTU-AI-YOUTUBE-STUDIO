@@ -72,6 +72,7 @@ def ensure_schema() -> None:
             version_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, entity_type TEXT NOT NULL,
             entity_id TEXT NOT NULL, version INTEGER NOT NULL, payload_json TEXT NOT NULL,
             created_at TEXT NOT NULL, UNIQUE(entity_type, entity_id, version))""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS scene_fact_checks (project_id TEXT NOT NULL, scene_id TEXT NOT NULL, source_urls_json TEXT NOT NULL DEFAULT '[]', verification_status TEXT NOT NULL DEFAULT 'uncertain' CHECK(verification_status IN ('verified','uncertain','disputed')), archival_disclaimer TEXT NOT NULL DEFAULT 'Generated visuals are illustrative, not archival footage.', updated_at TEXT NOT NULL, PRIMARY KEY(project_id,scene_id))""")
         conn.execute("""CREATE TABLE IF NOT EXISTS studio_jobs (
             job_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, job_type TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN ('pending','queued','processing','completed','failed','cancelled','retrying')),
@@ -99,6 +100,14 @@ def recover_interrupted_jobs() -> int:
             error_log=CASE WHEN error_log='' THEN 'Retry limit reached during restart recovery' ELSE error_log || char(10) || 'Retry limit reached during restart recovery' END
             WHERE status='processing' AND retries >= max_retries""", (_now(),))
     return max(0, recovered)
+
+
+EXECUTABLE_EXTENSIONS = {".exe", ".com", ".bat", ".cmd", ".sh", ".ps1", ".py", ".js", ".mjs", ".jar", ".apk", ".so", ".dll", ".msi"}
+
+def safe_upload_filename(filename: str | None) -> bool:
+    name = str(filename or "").replace(chr(92), "/")
+    path = Path(name)
+    return bool(name and ".." not in path.parts and not name.startswith("/") and path.suffix.lower() not in EXECUTABLE_EXTENSIONS)
 
 
 def _owner(request: Request) -> str:
@@ -282,6 +291,8 @@ async def upload_character_reference(character_id: str, request: Request, view_t
     if not character:
         raise HTTPException(status_code=404, detail="Character not found.")
     _project(character["project_id"], request)
+    if not safe_upload_filename(file.filename):
+        raise HTTPException(status_code=415, detail="Unsafe upload filename or executable extension rejected.")
     if file.content_type not in {"image/jpeg", "image/png", "image/webp"}:
         raise HTTPException(status_code=415, detail="Only JPEG, PNG and WEBP reference images are supported.")
     raw = await file.read(MAX_REFERENCE_BYTES + 1)
@@ -600,6 +611,37 @@ def validate_scene_location(location_project_id: str | None, project_id: str) ->
 
 class SceneLocationInput(BaseModel):
     location_id: str | None = Field(default=None, min_length=8, max_length=64)
+
+
+class SceneFactCheckInput(BaseModel):
+    source_urls: list[str] = Field(default_factory=list, max_length=30)
+    verification_status: Literal["verified", "uncertain", "disputed"] = "uncertain"
+    archival_disclaimer: str = Field(default="Generated visuals are illustrative, not archival footage.", max_length=500)
+
+
+@router.get("/projects/{project_id}/scenes/fact-check")
+def get_scene_fact_checks(project_id: str, request: Request):
+    project = _project(project_id, request)
+    scenes = project.get("output", {}).get("scenes", [])
+    ids = {str(scene.get("scene") or i) for i, scene in enumerate(scenes, 1)}
+    with _connect() as conn:
+        rows = conn.execute("SELECT * FROM scene_fact_checks WHERE project_id=?", (project_id,)).fetchall()
+    saved = {row["scene_id"]: {"source_urls": _json(row["source_urls_json"], []), "verification_status": row["verification_status"], "archival_disclaimer": row["archival_disclaimer"]} for row in rows}
+    return {"scenes": {sid: saved.get(sid, {"source_urls": [], "verification_status": "uncertain", "archival_disclaimer": "Generated visuals are illustrative, not archival footage."}) for sid in ids}}
+
+
+@router.put("/projects/{project_id}/scenes/{scene_id}/fact-check")
+def save_scene_fact_check(project_id: str, scene_id: str, payload: SceneFactCheckInput, request: Request):
+    project = _project(project_id, request)
+    if scene_id not in _scene_ids(project):
+        raise HTTPException(status_code=404, detail="Scene does not exist in this project.")
+    urls = [str(url).strip() for url in payload.source_urls]
+    if any(not url.startswith("https://") or any(ch.isspace() for ch in url) for url in urls):
+        raise HTTPException(status_code=422, detail="Source URLs must be valid HTTPS links.")
+    disclaimer = payload.archival_disclaimer.strip() or "Generated visuals are illustrative, not archival footage."
+    with _connect() as conn:
+        conn.execute("""INSERT INTO scene_fact_checks(project_id,scene_id,source_urls_json,verification_status,archival_disclaimer,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(project_id,scene_id) DO UPDATE SET source_urls_json=excluded.source_urls_json,verification_status=excluded.verification_status,archival_disclaimer=excluded.archival_disclaimer,updated_at=excluded.updated_at""", (project_id, scene_id, json.dumps(urls), payload.verification_status, disclaimer, _now()))
+    return {"scene_id": scene_id, "source_urls": urls, "verification_status": payload.verification_status, "archival_disclaimer": disclaimer, "saved": True}
 
 
 @router.get("/projects/{project_id}/scenes/{scene_id}/location")
