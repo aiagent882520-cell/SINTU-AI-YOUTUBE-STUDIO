@@ -18,6 +18,7 @@ from . import phase1_studio
 from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text
 
 router = APIRouter(prefix="/api/studio-casting", tags=["SINTU Character & Casting Studio"])
+jobs_router = APIRouter(prefix="/api/studio", tags=["Persistent Studio Jobs"])
 ROOT = Path(__file__).resolve().parent.parent
 MAX_REFERENCE_BYTES = 10 * 1024 * 1024
 REFERENCE_TYPES = {"front", "side", "three_quarter", "full_body", "close_up", "expression", "costume"}
@@ -556,6 +557,7 @@ def transition_studio_job(job_id: str, status: str, result: dict | None = None, 
         return {"job_id": job_id, "status": status, "retries": retries, "backoff_seconds": backoff}
 
 
+@jobs_router.post("/jobs/{job_id}/cancel")
 @router.post("/jobs/{job_id}/cancel")
 def cancel_studio_job(job_id: str, request: Request):
     ensure_schema()
@@ -572,6 +574,7 @@ def cancel_studio_job(job_id: str, request: Request):
     return {"job_id": job_id, "status": "cancelled", "persisted": True}
 
 
+@jobs_router.post("/jobs/{job_id}/retry")
 @router.post("/jobs/{job_id}/retry")
 def retry_studio_job(job_id: str, request: Request):
     ensure_schema()
