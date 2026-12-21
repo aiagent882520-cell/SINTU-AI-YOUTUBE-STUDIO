@@ -133,6 +133,8 @@ app.include_router(i2v_studio_router)
 app.include_router(timeline_studio_router)
 from . import standalone_flow
 app.include_router(standalone_flow.router)
+from . import avatar_studio
+app.include_router(avatar_studio.router)
 app.include_router(audio_subtitle_studio_router)
 app.include_router(phase3_roles_router)
 app.include_router(automation_engines_router)
@@ -150,6 +152,7 @@ def _is_media_production_action(path: str) -> bool:
     }
     return (
         path in fixed
+        or path in {"/api/phase2/auto-film", "/api/studio-flow/avatar/jobs"}
         or bool(re.fullmatch(r"/api/studio/render-queue/[^/]+/execute", path))
         or bool(re.fullmatch(r"/api/production/runs/[^/]+/(produce-media|render)", path))
     )

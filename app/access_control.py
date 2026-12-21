@@ -18,6 +18,8 @@ FEATURES = (
 FEATURE_KEYS = frozenset(item["key"] for item in FEATURES)
 
 _ROUTE_FEATURES = (
+    ("/api/studio-flow", "video_editor"),
+    ("/studio-flow", "video_editor"),
     ("/phase1", "ai_assistant"),
     ("/phase2", "video_editor"),
     ("/api/phase2", "video_editor"),
