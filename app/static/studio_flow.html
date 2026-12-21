@@ -1,10 +1,300 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SINTU AI Studio Flow</title><link rel="stylesheet" href="/static/studio_flow.css"></head><body><header class="top"><a class="brand" href="/studio-flow">SINTU <b>AI</b> Studio Flow</a><a href="/">Dashboard</a><div class="plan-toggle" role="group" aria-label="Studio mode"><button type="button" data-mode="free">Free (₹0)</button><button type="button" data-mode="paid">Paid (Pro)</button></div><button type="button" id="planSettingsOpen">Owner Settings</button></header><main><section id="planPanel" hidden><h2>Pro providers &amp; owner settings</h2><p id="planNotice" role="status"></p><label>Pro provider<select id="planProvider"></select></label><p id="providerStatus"></p><button type="button" id="planSettingsLink">Add API Key &amp; Enable Paid Approval in Settings</button><div id="ownerPlan" hidden><label>Default mode<select id="planDefault"><option value="free">Free (₹0)</option><option value="paid">Paid (Pro)</option></select></label><label><input id="planApproval" type="checkbox"> Owner approval: allow paid upgrades</label><button type="button" id="planSave">Save owner settings</button><p>Set API keys in server environment. Key values are never displayed. Global zero-cost lock must also be explicitly lifted on server; paid adapters are not yet available.</p></div></section><section class="promptbar"><h1>1-Box Prompt → Complete Video</h1><div class="plan-toggle" role="group" aria-label="Studio mode"><button type="button" data-mode="free">Free (₹0)</button><button type="button" data-mode="paid">Paid (Pro)</button></div><label>Video prompt<textarea id="videoPrompt" placeholder="Example: Airoplane kese uarta hai video banao..."></textarea></label><div class="fields"><label>Format<select id="videoFormat"><option value="portrait">9:16 Short</option><option value="landscape">16:9 Long</option></select></label><label>Style<select id="videoStyle"><option value="2d">2D</option><option value="3d">3D</option></select></label><label>Mode<select id="videoMode"><option value="free">Free ₹0</option><option value="gpu">Self-Hosted GPU</option><option value="pro">Pro API</option></select></label><label>Voice<select id="videoVoice"><option value="pratham">Pratham</option><option value="priyamvada">Priyamvada</option></select></label></div><button id="generateVideo">Generate Video</button><p id="videoProgress" role="status"></p><progress id="videoMeter" max="100" value="0"></progress><video id="videoPreview" controls hidden></video><a id="videoDownload" hidden>Download MP4</a><p>Free mode uses still images with FFmpeg motion; not AI image-to-video. GPU requires a configured workflow.</p></section>
-<section><h2>Project</h2><label>Project<select id="projectPicker"><option value="">Choose project</option></select></label><label>New project name<input id="projectName" placeholder="Project topic"></label><button id="newProject">Create project</button><p id="status" role="status"></p></section>
-<nav class="tabs"><button class="active" data-tab="create">Scenes</button><button data-tab="characters">Characters</button><button data-tab="locations">Locations</button><button data-tab="i2v">I2V</button><button data-tab="timeline">Timeline</button><button data-tab="export">Export</button><button data-tab="avatar">Avatar</button></nav>
-<section id="create" class="view active"><h1>Scene editor</h1><label>Prompt<textarea id="scenePrompt"></textarea></label><div class="fields"><label>Duration (seconds)<input id="duration" type="number" min="1" max="120" value="4"></label><label>Aspect<select id="aspect"><option>16:9</option><option>9:16</option><option>1:1</option></select></label></div><label>Motion<textarea id="motionText"></textarea></label><label>Start frame<input id="startFrame"></label><label>End frame<input id="endFrame"></label><label>Camera<textarea id="cameraNotes"></textarea></label><button id="saveScene">Save scene</button><button id="newScene">New scene</button><div id="sceneList"></div><label>Scene image JPG/PNG/WEBP<input id="sceneImage" type="file" accept="image/jpeg,image/png,image/webp"></label><button id="uploadImage">Upload image</button><p id="imageStatus"></p></section>
-<section id="characters" class="view"><h1>Characters</h1><button id="loadCharacters">Load characters</button><pre id="charactersResult"></pre></section>
-<section id="locations" class="view"><h1>Locations</h1><button id="loadLocations">Load locations</button><pre id="locationsResult"></pre></section>
-<section id="i2v" class="view"><h1>Image to video</h1><div class="plan-toggle" role="group" aria-label="Studio mode"><button type="button" data-mode="free">Free (₹0)</button><button type="button" data-mode="paid">Paid (Pro)</button></div><label>Image<input id="i2vImage" type="file" accept="image/*"></label><label>Motion instructions<textarea id="i2vMotion"></textarea></label><button id="makeMotionPlan">Create motion plan</button><button id="generateI2v">Check AI generation</button><p id="i2vStatus"></p><pre id="motionResult"></pre><p>AI video requires a configured and supported provider. Camera motion is not AI video.</p></section>
-<section id="timeline" class="view"><h1>Timeline</h1><button id="loadTimeline">Load timeline</button><label>Project asset<select id="assetPicker"></select></label><label>Track<select id="track"><option>V1</option><option>V2</option><option>V3</option><option>V4</option><option>A1</option><option>A2</option><option>A3</option><option>A4</option><option>S1</option></select></label><div class="fields"><label>Start seconds<input id="start" type="number" min="0" value="0"></label><label>Duration seconds<input id="clipDuration" type="number" min="1" max="120" value="4"></label></div><button id="attach">Add asset to track</button><div id="clips"></div><button id="undo">Undo</button><button id="redo">Redo</button></section>
-<section id="export" class="view"><h1>Export MP4</h1><label>Aspect<select id="exportAspect"><option>16:9</option><option>9:16</option><option>1:1</option></select></label><label>Quality<select id="quality"><option>720p</option><option>1080p</option></select></label><p>SINTU AI watermark · H.264 · FFprobe verification. Add narration, music and subtitles to timeline first.</p><button id="exportBtn">Render &amp; download verified MP4</button><p id="exportStatus" role="status"></p></section>
-<section id="avatar" class="view"><h1>Talking Avatar Studio</h1><div class="plan-toggle" role="group" aria-label="Studio mode"><button type="button" data-mode="free">Free (₹0)</button><button type="button" data-mode="paid">Paid (Pro)</button></div><label>Presenter photo<input id="avatarPhoto" type="file" accept="image/jpeg,image/png,image/webp"></label><div class="fields"><label>Language<select id="avatarLanguage"><option value="hindi">Hindi</option><option value="english">English</option><option value="gujarati">Gujarati</option></select></label><label>Voice<select id="avatarVoice"><option value="pratham">Pratham / matching voice</option><option value="priyamvada">Priyamvada / matching voice</option></select></label><label>Engine<select id="avatarEngine"><option value="phone">Free ₹0 Phone Mode</option><option value="gpu">Self-Hosted GPU Lip-Sync</option><option value="pro">Pro Cloud Avatar API</option></select></label></div><label>Script<textarea id="avatarScript"></textarea></label><p>Voice-Visual Avatar (Not Lip-Sync): portrait, audio waveform, subtitles and watermark. GPU requires a configured adapter; Pro is locked.</p><button id="avatarGenerate">Generate Avatar</button><p id="avatarProgress" role="status"></p><progress id="avatarMeter" max="100" value="0"></progress><video id="avatarPreview" controls hidden></video><a id="avatarDownload" hidden>Download Avatar</a><button id="avatarLibrary">My Video Library</button><div id="avatarLibraryList"></div></section></main><script src="/static/studio_flow.js" defer></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SINTU AI Studio Flow</title>
+<link rel="stylesheet" href="/static/studio_flow.css">
+</head>
+<body>
+<header class="top">
+<a class="brand" href="/studio-flow">SINTU <b>AI</b> Studio Flow</a>
+<a href="/photos">Photo Studio</a>
+<a href="/">Dashboard</a>
+<div class="plan-toggle" role="group" aria-label="Studio mode">
+<button type="button" data-mode="free">Free (₹0)</button>
+<button type="button" data-mode="paid">Paid (Pro)</button>
+</div>
+<button type="button" id="planSettingsOpen">Owner Settings</button>
+</header>
+<main>
+<section id="planPanel" hidden>
+<h2>Pro providers &amp; owner settings</h2>
+<p id="planNotice" role="status">
+</p>
+<label>Pro provider<select id="planProvider">
+</select>
+</label>
+<p id="providerStatus">
+</p>
+<button type="button" id="planSettingsLink">Add API Key &amp; Enable Paid Approval in Settings</button>
+<div id="ownerPlan" hidden>
+<label>Default mode<select id="planDefault">
+<option value="free">Free (₹0)</option>
+<option value="paid">Paid (Pro)</option>
+</select>
+</label>
+<label>
+<input id="planApproval" type="checkbox"> Owner approval: allow paid upgrades</label>
+<button type="button" id="planSave">Save owner settings</button>
+<p>Set API keys in server environment. Key values are never displayed. Global zero-cost lock must also be explicitly lifted on server; paid adapters are not yet available.</p>
+</div>
+</section>
+<section class="promptbar">
+<h1>1-Box Prompt → Complete Video</h1>
+<div class="plan-toggle" role="group" aria-label="Studio mode">
+<button type="button" data-mode="free">Free (₹0)</button>
+<button type="button" data-mode="paid">Paid (Pro)</button>
+</div>
+<div class="composer">
+<div id="chips" aria-live="polite">
+</div>
+<div class="prompt-pill">
+<button id="attachOpen" type="button" aria-label="Attachments" aria-expanded="false">
+<svg viewBox="0 0 24 24">
+<path d="M12 4v16M4 12h16"/>
+</svg>
+</button>
+<input id="videoPrompt" placeholder="What do you want to create?" aria-label="Video prompt">
+<button id="micPrompt" type="button" aria-label="Dictate prompt">
+<svg viewBox="0 0 24 24">
+<rect x="9" y="2" width="6" height="13" rx="3"/>
+<path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>
+</svg>
+</button>
+<button id="promptAction" type="button" aria-label="Start voice input">
+<svg id="wave" viewBox="0 0 24 24">
+<path d="M5 8v8M12 3v18M19 10v4"/>
+</svg>
+<svg id="arrow" hidden viewBox="0 0 24 24">
+<path d="M12 20V4m-7 7 7-7 7 7"/>
+</svg>
+</button>
+</div>
+<div id="attachMenu" hidden>
+<button type="button" data-upload="image/jpeg,image/png,image/webp">Upload Image / Photo</button>
+<button type="button" data-upload="video/mp4">Upload Video Clip</button>
+<button type="button" data-upload="audio/mpeg,audio/wav,audio/mp4,.m4a">Upload Own Voice</button>
+<a href="/photos">Pick from Photo Studio</a>
+<button type="button" id="ingredientPrompt">Attach @Ingredient / Character</button>
+</div>
+<input type="file" id="composerFile" hidden>
+<p id="composerStatus" role="status">
+</p>
+</div>
+<div class="fields">
+<label>Format<select id="videoFormat">
+<option value="portrait">9:16 Short</option>
+<option value="landscape">16:9 Long</option>
+</select>
+</label>
+<label>Style<select id="videoStyle">
+<option value="2d">2D</option>
+<option value="3d">3D</option>
+</select>
+</label>
+<label>Mode<select id="videoMode">
+<option value="free">Free ₹0</option>
+<option value="gpu">Self-Hosted GPU</option>
+<option value="pro">Pro API</option>
+</select>
+</label>
+<label>Voice<select id="videoVoice">
+<option value="pratham">Pratham</option>
+<option value="priyamvada">Priyamvada</option>
+</select>
+</label>
+</div>
+<button id="generateVideo">Generate Video</button>
+<p id="videoProgress" role="status">
+</p>
+<progress id="videoMeter" max="100" value="0">
+</progress>
+<video id="videoPreview" controls hidden>
+</video>
+<a id="videoDownload" hidden>Download MP4</a>
+<p>Free mode uses still images with FFmpeg motion; not AI image-to-video. GPU requires a configured workflow.</p>
+</section>
+<section>
+<h2>Project</h2>
+<label>Project<select id="projectPicker">
+<option value="">Choose project</option>
+</select>
+</label>
+<label>New project name<input id="projectName" placeholder="Project topic">
+</label>
+<button id="newProject">Create project</button>
+<p id="status" role="status">
+</p>
+</section>
+<nav class="tabs">
+<button class="active" data-tab="create">Scenes</button>
+<button data-tab="characters">Characters</button>
+<button data-tab="locations">Locations</button>
+<button data-tab="i2v">I2V</button>
+<button data-tab="timeline">Timeline</button>
+<button data-tab="export">Export</button>
+<button data-tab="avatar">Avatar</button>
+</nav>
+<section id="create" class="view active">
+<h1>Scene editor</h1>
+<label>Prompt<textarea id="scenePrompt">
+</textarea>
+</label>
+<div class="fields">
+<label>Duration (seconds)<input id="duration" type="number" min="1" max="120" value="4">
+</label>
+<label>Aspect<select id="aspect">
+<option>16:9</option>
+<option>9:16</option>
+<option>1:1</option>
+</select>
+</label>
+</div>
+<label>Motion<textarea id="motionText">
+</textarea>
+</label>
+<label>Start frame<input id="startFrame">
+</label>
+<label>End frame<input id="endFrame">
+</label>
+<label>Camera<textarea id="cameraNotes">
+</textarea>
+</label>
+<button id="saveScene">Save scene</button>
+<button id="newScene">New scene</button>
+<div id="sceneList">
+</div>
+<label>Scene image JPG/PNG/WEBP<input id="sceneImage" type="file" accept="image/jpeg,image/png,image/webp">
+</label>
+<button id="uploadImage">Upload image</button>
+<p id="imageStatus">
+</p>
+</section>
+<section id="characters" class="view">
+<h1>Characters</h1>
+<button id="loadCharacters">Load characters</button>
+<pre id="charactersResult">
+</pre>
+</section>
+<section id="locations" class="view">
+<h1>Locations</h1>
+<button id="loadLocations">Load locations</button>
+<pre id="locationsResult">
+</pre>
+</section>
+<section id="i2v" class="view">
+<h1>Image to video</h1>
+<div class="plan-toggle" role="group" aria-label="Studio mode">
+<button type="button" data-mode="free">Free (₹0)</button>
+<button type="button" data-mode="paid">Paid (Pro)</button>
+</div>
+<label>Image<input id="i2vImage" type="file" accept="image/*">
+</label>
+<label>Motion instructions<textarea id="i2vMotion">
+</textarea>
+</label>
+<button id="makeMotionPlan">Create motion plan</button>
+<button id="generateI2v">Check AI generation</button>
+<p id="i2vStatus">
+</p>
+<pre id="motionResult">
+</pre>
+<p>AI video requires a configured and supported provider. Camera motion is not AI video.</p>
+</section>
+<section id="timeline" class="view">
+<h1>Timeline</h1>
+<button id="loadTimeline">Load timeline</button>
+<label>Project asset<select id="assetPicker">
+</select>
+</label>
+<label>Track<select id="track">
+<option>V1</option>
+<option>V2</option>
+<option>V3</option>
+<option>V4</option>
+<option>A1</option>
+<option>A2</option>
+<option>A3</option>
+<option>A4</option>
+<option>S1</option>
+</select>
+</label>
+<div class="fields">
+<label>Start seconds<input id="start" type="number" min="0" value="0">
+</label>
+<label>Duration seconds<input id="clipDuration" type="number" min="1" max="120" value="4">
+</label>
+</div>
+<button id="attach">Add asset to track</button>
+<div id="clips">
+</div>
+<button id="undo">Undo</button>
+<button id="redo">Redo</button>
+</section>
+<section id="export" class="view">
+<h1>Export MP4</h1>
+<label>Aspect<select id="exportAspect">
+<option>16:9</option>
+<option>9:16</option>
+<option>1:1</option>
+</select>
+</label>
+<label>Quality<select id="quality">
+<option>720p</option>
+<option>1080p</option>
+</select>
+</label>
+<p>SINTU AI watermark · H.264 · FFprobe verification. Add narration, music and subtitles to timeline first.</p>
+<button id="exportBtn">Render &amp; download verified MP4</button>
+<p id="exportStatus" role="status">
+</p>
+</section>
+<section id="avatar" class="view">
+<h1>Talking Avatar Studio</h1>
+<div class="plan-toggle" role="group" aria-label="Studio mode">
+<button type="button" data-mode="free">Free (₹0)</button>
+<button type="button" data-mode="paid">Paid (Pro)</button>
+</div>
+<label>Presenter photo<input id="avatarPhoto" type="file" accept="image/jpeg,image/png,image/webp">
+</label>
+<div class="fields">
+<label>Language<select id="avatarLanguage">
+<option value="hindi">Hindi</option>
+<option value="english">English</option>
+<option value="gujarati">Gujarati</option>
+</select>
+</label>
+<label>Voice<select id="avatarVoice">
+<option value="pratham">Pratham / matching voice</option>
+<option value="priyamvada">Priyamvada / matching voice</option>
+</select>
+</label>
+<label>Engine<select id="avatarEngine">
+<option value="phone">Free ₹0 Phone Mode</option>
+<option value="gpu">Self-Hosted GPU Lip-Sync</option>
+<option value="pro">Pro Cloud Avatar API</option>
+</select>
+</label>
+</div>
+<label>Script<textarea id="avatarScript">
+</textarea>
+</label>
+<p>Voice-Visual Avatar (Not Lip-Sync): portrait, audio waveform, subtitles and watermark. GPU requires a configured adapter; Pro is locked.</p>
+<button id="avatarGenerate">Generate Avatar</button>
+<p id="avatarProgress" role="status">
+</p>
+<progress id="avatarMeter" max="100" value="0">
+</progress>
+<video id="avatarPreview" controls hidden>
+</video>
+<a id="avatarDownload" hidden>Download Avatar</a>
+<button id="avatarLibrary">My Video Library</button>
+<div id="avatarLibraryList">
+</div>
+</section>
+</main>
+<script src="/static/studio_flow.js" defer>
+</script>
+</body>
+</html>

@@ -59,8 +59,8 @@
      providerCard("ChatGPT",statusOf(Boolean(openai.configured),!paid),paid?"OpenAI API configuration":"Manual app bridge · API locked");
      const cf=providers.cloudflare||providers.cloudflare_workers_ai||{};
      const image=capabilities.image_generation||{};
-     const cfConfigured=Boolean(cf.configured||image.cloudflare_configured||image.provider==="cloudflare_workers_ai_flux_schnell"||image.provider==="cloudflare");
-     providerCard("Cloudflare",statusOf(cfConfigured),cf.model||"Workers AI configuration from backend");
+     const cfConfigured=image.cloudflare_configured === true;
+     providerCard("Cloudflare",cfConfigured?["ready","Configured (quota unverified)"]:["missing","Missing"],cf.model||"Workers AI configuration from backend");
      const sintuStudioAvailable=Boolean(document.querySelector(".flow-filmmaker-root,#flowFilmmaker"));
      providerCard("SINTU Studio",statusOf(sintuStudioAvailable),sintuStudioAvailable?"Native filmmaker workspace":"Workspace route available at /phase2");
      const readyProviderCount=[gemini.configured,openai.configured,local.configured,sintuStudioAvailable,groq.configured,paid&&claude.configured].filter(Boolean).length;

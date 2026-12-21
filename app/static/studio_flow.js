@@ -57,4 +57,111 @@ $("planSettingsLink").onclick=()=>{$("planPanel").hidden=false;if($("ownerPlan")
 run("planSave",async()=>{planData=await api("/api/studio/plan-settings",json("POST",{default_mode:$("planDefault").value,allow_paid_upgrades:$("planApproval").checked}));$("planNotice").textContent="Owner settings saved.";if(planMode==="paid")showPlan();});
 loadPlan();
 projects().catch(e=>$("status").textContent=e.message);
+
+  // Composer controls reuse the existing video generation handler.
+  const composerFiles = [];
+  let recognition = null;
+  const menu = $("attachMenu");
+  const status = $("composerStatus");
+  function updateComposer() {
+    const ready = Boolean($("videoPrompt").value.trim() || composerFiles.length);
+    $("wave").hidden = ready;
+    $("arrow").hidden = !ready;
+    $("promptAction").setAttribute("aria-label", ready ? "Generate video" : "Start voice input");
+  }
+  function closeMenu() {
+    menu.hidden = true;
+    $("attachOpen").setAttribute("aria-expanded", "false");
+  }
+  function drawChips() {
+    const chips = $("chips");
+    chips.replaceChildren();
+    composerFiles.forEach((item, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = item.name + " ×";
+      button.onclick = () => {
+        composerFiles.splice(index, 1);
+        drawChips();
+      };
+      chips.append(button);
+    });
+    updateComposer();
+  }
+  $("attachOpen").onclick = () => {
+    menu.hidden = !menu.hidden;
+    $("attachOpen").setAttribute("aria-expanded", String(!menu.hidden));
+  };
+  document.querySelectorAll("[data-upload]").forEach(button => {
+    button.onclick = () => {
+      $("composerFile").accept = button.dataset.upload;
+      $("composerFile").click();
+      closeMenu();
+    };
+  });
+  $("composerFile").onchange = () => {
+    const file = $("composerFile").files[0];
+    if (file) composerFiles.push(file);
+    $("composerFile").value = "";
+    drawChips();
+    status.textContent = "Attachment selected; automatic film currently accepts text only.";
+  };
+  $("ingredientPrompt").onclick = () => {
+    closeMenu();
+    $("videoPrompt").value += " @";
+    $("videoPrompt").focus();
+    updateComposer();
+  };
+  function dictate() {
+    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Speech) {
+      status.textContent = "Speech recognition is unavailable in this browser.";
+      return;
+    }
+    if (recognition) {
+      recognition.stop();
+      return;
+    }
+    recognition = new Speech();
+    recognition.lang = "hi-IN";
+    recognition.interimResults = false;
+    $("micPrompt").classList.add("listening");
+    status.textContent = "Listening…";
+    recognition.onresult = event => {
+      $("videoPrompt").value += " " + event.results[0][0].transcript;
+      updateComposer();
+    };
+    recognition.onerror = event => {
+      status.textContent = "Speech input: " + event.error;
+    };
+    recognition.onend = () => {
+      recognition = null;
+      $("micPrompt").classList.remove("listening");
+    };
+    try {
+      recognition.start();
+    } catch (error) {
+      recognition = null;
+      $("micPrompt").classList.remove("listening");
+      status.textContent = error.message;
+    }
+  }
+  $("micPrompt").onclick = dictate;
+  $("videoPrompt").oninput = updateComposer;
+  $("promptAction").onclick = () => {
+    closeMenu();
+    if (composerFiles.length) {
+      status.textContent = "Attachment-to-film routing is not implemented. Remove attachments to generate from text.";
+      return;
+    }
+    if ($("videoPrompt").value.trim()) $("generateVideo").click();
+    else dictate();
+  };
+  $("videoPrompt").addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      $("promptAction").click();
+    }
+  });
+  updateComposer();
 })();
