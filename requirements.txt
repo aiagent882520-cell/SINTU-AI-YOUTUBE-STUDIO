@@ -4,7 +4,7 @@ pydantic>=2.8,<3.0
 openai>=1.40,<3.0
 python-dotenv>=1.0,<2.0
 Pillow>=13.0.0,<14
-cryptography>=50.0.0,<51
+cryptography>=51.0.1,<52
 # Phase 2 free online Hindi TTS (no API key; internet required)
 edge-tts>=7.2,<8
 python-multipart>=0.0.9,<1.0
