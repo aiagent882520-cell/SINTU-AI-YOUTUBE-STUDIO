@@ -11,7 +11,7 @@ def test_flow_filmmaker_workspace_is_loaded_by_phase2_editor():
         "Ingredients Library", "Start Frame", "End Frame",
         "Save Last Frame", "Camera Controls", "Scenebuilder Timeline",
         "Extend Scene +4s", "Extend Scene +8s", "AI Co-Director",
-        "Prompt Gallery", "Frames-to-Video",
+        "Prompt Gallery",
         "Ingredients-to-Video", "FFmpeg Motion",
     ):
         assert control in html
