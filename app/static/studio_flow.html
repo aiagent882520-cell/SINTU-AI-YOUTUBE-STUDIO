@@ -41,10 +41,18 @@
 </div>
 </section>
 <section class="promptbar">
-<h1>SINTU Guided Agent · ₹0</h1>
-<p>अपना टॉपिक या फोटो दें। एजेंट जरूरी जानकारी पूछेगा और सही काम चुनेगा।</p>
+<h1>SINTU AI Studio Flow</h1>
+<div role="group" aria-label="Workflow mode" class="plan-toggle">
+<button id="manualMode" type="button" aria-pressed="true">Manual System</button>
+<button id="agentMode" type="button" aria-pressed="false">🤖 Guided Agent ON</button>
+</div>
+<p id="workflowStatus" role="status">Manual System · सभी controls खुद चुनें।</p>
+<div id="agentPanel" hidden>
+<h2>🤖 SINTU Guided Agent</h2>
+<p>टॉपिक या फोटो दें। एजेंट सवाल पूछकर सही workflow चुनेगा।</p>
 <div id="agentChat" role="log" aria-live="polite"></div>
 <button id="agentReset" type="button">नई बातचीत</button>
+</div>
 <div class="plan-toggle" role="group" aria-label="Studio mode">
 <button type="button" data-mode="free">Free (₹0)</button>
 <button type="button" data-mode="paid">Paid (Pro)</button>
