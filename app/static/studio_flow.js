@@ -304,8 +304,40 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     }
     say("Agent", "नई बातचीत दबाकर अगला वीडियो शुरू करें।");
   }
-  $("promptAction").onclick = () => { closeMenu(); agentSend().catch(e => say("Agent", e.message)); };
-  say("Agent", "क्या बनाना है? टॉपिक लिखें या फोटो जोड़ें।");
+  // Workflow selection is independent of the Free/Paid provider selector.
+  let guidedEnabled = false;
+  function setWorkflowMode(guided) {
+    guidedEnabled = guided;
+    $("agentPanel").hidden = !guided;
+    $("manualMode").classList.toggle("active", !guided);
+    $("agentMode").classList.toggle("active", guided);
+    $("manualMode").setAttribute("aria-pressed", String(!guided));
+    $("agentMode").setAttribute("aria-pressed", String(guided));
+    $("workflowStatus").textContent = guided
+      ? "Guided Agent ON · नीचे टॉपिक लिखें या फोटो जोड़ें।"
+      : "Manual System · सभी controls खुद चुनें।";
+    $("videoPrompt").placeholder = guided ? "एजेंट को अपना टॉपिक या जवाब लिखें…" : "What do you want to create?";
+    $("promptAction").setAttribute("aria-label", guided ? "Send to guided agent" : "Generate video");
+    if (guided && !$("agentChat").children.length)
+      say("Agent", "नमस्ते! क्या बनाना है? टॉपिक लिखें या फोटो जोड़ें।");
+    updateComposer();
+  }
+  $("manualMode").onclick = () => setWorkflowMode(false);
+  $("agentMode").onclick = () => setWorkflowMode(true);
+  $("promptAction").onclick = () => {
+    closeMenu();
+    if (guidedEnabled) {
+      agentSend().catch(e => say("Agent", e.message));
+    } else if (!$("videoPrompt").value.trim() && !composerFiles.length) {
+      dictate();
+    } else if (composerFiles.length) {
+      if (!pid) { $("status").textContent = "Manual mode: पहले project चुनें या बनाएं।"; return; }
+      Promise.resolve().then(() => routeAttachments()).catch(e => { $("status").textContent = e.message; });
+    } else {
+      $("generateVideo").click();
+    }
+  };
+  setWorkflowMode(false);
   $("videoPrompt").addEventListener("keydown", event => {
     if (event.key === "Enter") {
       event.preventDefault();
