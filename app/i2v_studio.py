@@ -74,18 +74,57 @@ def create_motion_plan(asset_id: str, payload: MotionInput):
 
 @router.post("/{asset_id}/generate")
 def generate_i2v(asset_id: str):
+    """Submit only to the explicitly configured self-hosted ComfyUI server."""
+    from .pro_video_adapters import adapter_for
     ensure_schema()
     with sqlite3.connect(_db()) as conn:
         row = conn.execute("SELECT asset_path FROM i2v_assets WHERE asset_id=?", (asset_id,)).fetchone()
+        plan = conn.execute("SELECT payload_json FROM i2v_jobs WHERE source_path=? AND job_type='motion_plan' ORDER BY created_at DESC LIMIT 1", (row[0],)).fetchone() if row else None
     if not row or not Path(row[0]).is_file():
-        raise HTTPException(404, detail="Uploaded image not found.")
-    workflow = os.getenv("SINTU_I2V_WORKFLOW", "").strip()
-    base_url = os.getenv("COMFYUI_URL", "").strip()
-    if not (base_url and workflow and Path(workflow).is_file()):
-        return {"ready": False, "message": "AI Video Generation Provider Not Configured",
-                "alternative": {"label": "Conventional FFmpeg camera-motion alternative (NOT AI I2V)", "available": bool(shutil.which("ffmpeg"))}}
-    return {"ready": False, "message": "AI Video Generation Provider Not Configured",
-            "detail": "Workflow execution adapter is not verified; no generation job was falsely accepted."}
+        raise HTTPException(404, "Image not found")
+    if not plan:
+        raise HTTPException(422, "Create a motion plan first")
+    adapter = adapter_for("comfyui_wan", {})
+    instructions = json.loads(plan[0])
+    prompt = json.dumps(instructions, ensure_ascii=False)
+    job = adapter.submit_image(prompt, Path(row[0]))
+    local_id = uuid.uuid4().hex
+    with sqlite3.connect(_db()) as conn:
+        conn.execute("INSERT INTO i2v_jobs VALUES(?,?,?,?,?,?)",
+                     (local_id, "comfy_video", row[0], json.dumps(job), "submitted", _now()))
+    return {"ready": True, "provider_id": "comfyui_wan", "job_id": local_id, "status": "submitted"}
+
+
+@router.get("/jobs/{job_id}")
+def video_job(job_id: str):
+    from .pro_video_adapters import adapter_for
+    ensure_schema()
+    with sqlite3.connect(_db()) as conn:
+        row = conn.execute("SELECT payload_json FROM i2v_jobs WHERE job_id=? AND job_type='comfy_video'", (job_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Job not found")
+    job = json.loads(row[0])
+    result = adapter_for("comfyui_wan", {}).video_history(job["job_id"])
+    if result.get("filename"):
+        result["url"] = "/api/i2v/jobs/" + job_id + "/video"
+    return result
+
+
+@router.get("/jobs/{job_id}/video")
+def video_file(job_id: str):
+    from fastapi.responses import Response
+    from .pro_video_adapters import adapter_for
+    ensure_schema()
+    with sqlite3.connect(_db()) as conn:
+        row = conn.execute("SELECT payload_json FROM i2v_jobs WHERE job_id=? AND job_type='comfy_video'", (job_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Job not found")
+    adapter = adapter_for("comfyui_wan", {})
+    result = adapter.video_history(json.loads(row[0])["job_id"])
+    if result.get("status") != "completed" or not result.get("filename"):
+        raise HTTPException(409, "Video not ready")
+    return Response(adapter.video_bytes(result), media_type="video/mp4")
+
 
 class ConditioningInput(BaseModel):
     start_asset_id: str = Field(min_length=32, max_length=32)

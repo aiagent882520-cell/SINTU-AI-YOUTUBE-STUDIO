@@ -63,6 +63,60 @@ class RunwayAdapter(Adapter):
 class ComfyUIWanAdapter(Adapter):
     provider_id="comfyui_wan"
     def guard(self): pass
+    def submit_image(self, prompt, path):
+        import uuid
+        from pathlib import Path
+        base = os.getenv("COMFYUI_BASE_URL", "").rstrip("/")
+        if not base or not os.getenv("SINTU_I2V_WORKFLOW"):
+            raise HTTPException(503, "Self-hosted ComfyUI and API workflow required")
+        boundary = "sintu" + uuid.uuid4().hex
+        path = Path(path)
+        name = uuid.uuid4().hex + path.suffix.lower()
+        body = (("--" + boundary + "\r\nContent-Disposition: form-data; name=\"image\"; filename=\"" + name + "\"\r\nContent-Type: application/octet-stream\r\n\r\n").encode()
+                + path.read_bytes() + ("\r\n--" + boundary + "--\r\n").encode())
+        req = urllib.request.Request(base + "/upload/image", data=body,
+            headers={"Content-Type": "multipart/form-data; boundary=" + boundary}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as response:
+                uploaded = json.loads(response.read(2000000))
+            filename = uploaded["name"]
+            folder = uploaded.get("subfolder", "")
+            if not isinstance(filename, str) or not filename or ".." in filename or "/" in filename or ".." in folder:
+                raise ValueError("Invalid upload response")
+        except (OSError, ValueError, KeyError):
+            raise HTTPException(502, "ComfyUI image upload failed") from None
+        return self.submit(prompt, (folder + "/" if folder else "") + filename)
+
+    def video_history(self, job):
+        base = os.getenv("COMFYUI_BASE_URL", "").rstrip("/")
+        if not base:
+            raise HTTPException(503, "ComfyUI URL missing")
+        history = self.request("GET", base + "/history/" + urllib.parse.quote(job, safe="")).get(job, {})
+        state = history.get("status", {})
+        if state.get("status_str") == "error":
+            return {"provider_id": self.provider_id, "status": "failed", "message": "ComfyUI workflow failed"}
+        if not state.get("completed"):
+            return {"provider_id": self.provider_id, "status": "processing"}
+        for output in history.get("outputs", {}).values():
+            for item in output.get("videos", []) + output.get("gifs", []):
+                if item.get("filename", "").lower().endswith(".mp4"):
+                    return {"provider_id": self.provider_id, "status": "completed",
+                            "filename": item["filename"], "subfolder": item.get("subfolder", ""),
+                            "type": item.get("type", "output")}
+        return {"provider_id": self.provider_id, "status": "failed", "message": "Workflow produced no MP4"}
+
+    def video_bytes(self, result):
+        base = os.getenv("COMFYUI_BASE_URL", "").rstrip("/")
+        query = urllib.parse.urlencode({k: result[k] for k in ("filename", "subfolder", "type")})
+        try:
+            with urllib.request.urlopen(base + "/view?" + query, timeout=self.timeout) as response:
+                data = response.read(100 * 1024 * 1024 + 1)
+            if len(data) > 100 * 1024 * 1024:
+                raise ValueError("Video too large")
+            return data
+        except (OSError, ValueError):
+            raise HTTPException(502, "ComfyUI video retrieval failed") from None
+
     def submit(self,prompt,image_url=None):
         base=os.getenv("COMFYUI_BASE_URL","").rstrip("/"); path=os.getenv("SINTU_I2V_WORKFLOW","")
         if not base or not path or not image_url: raise HTTPException(503,"ComfyUI URL, API workflow and server image filename required")
