@@ -249,7 +249,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     const url = URL.createObjectURL(blob);
     preview("video", {url, download_url: url});
     $("videoDownload").download = "sintu-timeline.mp4";
-    status.textContent = "Verified timeline MP4 ready. Prompt is not an AI motion instruction in FFmpeg mode.";
+    status.textContent = "Verified timeline MP4 ready. Prompt saved in scene; FFmpeg does not generate AI motion.";
   }
 
   async function routeAttachments() {
@@ -286,6 +286,17 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       if (audio.length && !$("avatarConsent").checked)
         throw Error("Confirm voice permission in Avatar before uploading narration.");
       const duration = Number($("clipDuration").value) || 4;
+      // Preserve the prompt in the project rather than silently discarding it.
+      const promptText = $("videoPrompt").value.trim();
+      if (promptText && (images.length || videos.length)) {
+        const scene = await api(base()+"/scenes", json("POST", {
+          prompt: promptText, duration, aspect: $("videoFormat").value === "portrait" ? "9:16" : "16:9",
+          motion: "Conventional timeline render; not AI image-to-video."
+        }));
+        sid = scene.scenes[scene.scenes.length - 1].id;
+        scenes = scene.scenes;
+        drawScenes();
+      }
       const items = [];
       for (const file of images) {
         const d = await api(base()+"/image", {method:"POST", headers:{"Content-Type":file.type}, body:file});
@@ -293,7 +304,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       }
       for (const file of [...videos, ...audio]) {
         const d = await api(base()+"/media", {method:"POST",
-          headers:{"Content-Type":file.type || "audio/mp4"}, body:file});
+          headers:{"Content-Type":file.type || "audio/mp4", "X-Voice-Consent": audio.includes(file) && $("avatarConsent").checked ? "true" : "false"}, body:file});
         items.push({id:d.asset_id, track:videos.includes(file) ? "V1" : "A1"});
       }
       for (const item of items) {

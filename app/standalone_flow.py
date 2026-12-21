@@ -127,6 +127,8 @@ async def upload_media(pid: str, request: Request):
     if mime not in types:
         raise HTTPException(415, "Unsupported media type")
     kind, ext = types[mime]
+    if kind == "audio" and request.headers.get("x-voice-consent") != "true":
+        raise HTTPException(422, "Explicit voice permission required / आवाज की अनुमति जरूरी है।")
     limit = 50 * 1024 * 1024 if kind == "video" else 15 * 1024 * 1024
     raw = bytearray()
     async for chunk in request.stream():
