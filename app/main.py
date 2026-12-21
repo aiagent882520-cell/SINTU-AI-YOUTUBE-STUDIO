@@ -55,6 +55,8 @@ from .phase1_studio import router as phase1_studio_router
 from .phase2_studio import router as phase2_studio_router
 from .studio_casting import router as studio_casting_router
 from .i2v_studio import router as i2v_studio_router
+from .timeline_studio import router as timeline_studio_router
+from .audio_subtitle_studio import router as audio_subtitle_studio_router
 from .phase3_roles import router as phase3_roles_router, is_emergency_stopped
 from .automation_engines import router as automation_engines_router
 from . import phase3_roles
@@ -97,6 +99,7 @@ async def app_lifespan(application: FastAPI):
     try:
         phase3_roles.ensure_schema()
         studio_casting.ensure_schema()
+        timeline_studio.ensure_schema()
         studio_casting.recover_interrupted_jobs()
         recover_interrupted_runs()
         durable_render_queue.recover_expired_leases()
@@ -124,6 +127,8 @@ app.include_router(phase2_studio_router)
 app.include_router(studio_casting_router)
 app.include_router(provider_registry_router)
 app.include_router(i2v_studio_router)
+app.include_router(timeline_studio_router)
+app.include_router(audio_subtitle_studio_router)
 app.include_router(phase3_roles_router)
 app.include_router(automation_engines_router)
 
