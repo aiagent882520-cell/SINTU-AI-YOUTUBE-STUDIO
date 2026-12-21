@@ -6510,3 +6510,38 @@ async def studio_guide_pdf_text(request: Request):
     if not text:
         raise HTTPException(status_code=422, detail="No selectable text found; scanned PDFs need OCR.")
     return {"text": text, "pages": len(reader.pages), "note": "First 10 pages, up to 6000 characters; no OCR."}
+
+
+@app.post("/api/studio-flow/guide/growth")
+async def studio_guide_growth(request: Request):
+    """Draft SEO and growth ideas; never publish or spend."""
+    _studio_owner(request)
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON.")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Invalid request.")
+    topic = str(data.get("topic") or "").strip()[:3000]
+    if not topic:
+        raise HTTPException(status_code=400, detail="Topic or script required.")
+    platform = data.get("platform", "youtube")
+    if platform not in ("youtube", "facebook", "instagram"):
+        raise HTTPException(status_code=400, detail="Unsupported platform.")
+    prompt = (
+        "Act as a social video SEO and channel growth strategist. "
+        "Prepare a draft in Hindi for " + platform + ". "
+        "Return 3 truthful titles, a description/caption, relevant hashtags, "
+        "search keywords, thumbnail concept, retention suggestions, a 7-day growth plan "
+        "and realistic monetization ideas. Do not invent search volumes, trends, analytics, "
+        "earnings or eligibility. Mark ideas as hypotheses; live data is not available here. "
+        "No guaranteed growth or revenue. No publishing or spending. User topic or script: " + topic
+    )
+    try:
+        result = generate_text(prompt, "content")
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"output": result["output"], "provider": result["provider"],
+            "model": result["model"], "published": False, "live_research": False}
