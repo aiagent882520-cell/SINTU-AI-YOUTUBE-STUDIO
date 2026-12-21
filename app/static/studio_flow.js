@@ -46,6 +46,12 @@ async function renderI2v(){
     throw Error("Polling timed out; job ID: "+job.job_id);
   }finally{button.disabled=false}
 }
+run("checkI2vReady",async()=>{
+  $("i2vReadyStatus").textContent="Checking self-hosted server…";
+  const d=await api("/api/i2v/readiness");
+  $("i2vReadyStatus").textContent=(d.ready?"Node check passed: ":"Not ready: ")+d.reason+
+    (d.missing_nodes.length?" "+d.missing_nodes.join(", "):"");
+});
 run("makeMotionPlan",prepareI2v);
 run("generateI2v",renderI2v);
 run("autoI2v",async()=>{
