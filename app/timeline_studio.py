@@ -180,7 +180,7 @@ def render_timeline(project_id:str,request:Request,aspect:str="16:9",quality:str
  if quality=="720p":w,h=tuple(int(v*2/3) for v in (w,h))
  total=max(float(x["start_s"])+float(x["duration_s"])/float(x["speed"]) for x in videos)
  audio_tracks={t["track_id"]:t for t in tracks if t["code"].startswith("A") and t["visible"] and not t["muted"]}
- audio_clips=[x for x in active if x["track_id"] in audio_tracks and audio_tracks[x["track_id"]]["code"]!="A4" or (x in active and x["track_id"] in audio_tracks)]
+ audio_clips=[x for x in active if x["track_id"] in audio_tracks]
  cmd=[os.getenv("SINTU_FFMPEG_BIN","ffmpeg"),"-y","-f","lavfi","-i",f"color=c=black:s={w}x{h}:r=30:d={total:.4f}"]
  for x in videos:cmd += ["-ss",str(x["trim_in_s"]),"-t",str(x["duration_s"]),"-i",x["asset_path"]]
  video_count=len(videos)
@@ -202,6 +202,17 @@ def render_timeline(project_id:str,request:Request,aspect:str="16:9",quality:str
   filters.append(vf)
   out=f"[mix{i}]";filters.append(f"{base}[vid{i}]overlay=0:0:eof_action=pass:enable='between(t,{x['start_s']},{x['start_s']+x['duration_s']/x['speed']})'{out}")
   base=out
+ subtitle_clips=[x for x in active if track_by_id[x["track_id"]]["code"]=="S1" and Path(x["asset_path"]).suffix.lower()==".srt"]
+ for sub_index,sub in enumerate(subtitle_clips):
+  subpath=str(Path(sub["asset_path"]).resolve()).replace("\\\\","\\\\\\\\").replace(":","\\\\:").replace("'","\\\\'")
+  style=json.loads(sub["color_json"] or "{}")
+  font=str(style.get("font","Noto Sans Devanagari")).replace("'","")
+  size=max(12,min(120,int(style.get("size",48))))
+  outline=max(0,min(8,int(style.get("outline",2))))
+  position={"bottom":2,"middle":5,"top":8}.get(style.get("position","bottom"),2)
+  color={"white":"&H00FFFFFF","yellow":"&H0000FFFF","gold":"&H0000D7FF","black":"&H00000000"}.get(style.get("color","white"),"&H00FFFFFF")
+  filters.append(f"{base}subtitles=filename='{subpath}':force_style='FontName={font},FontSize={size},PrimaryColour={color},Outline={outline},Alignment={position}'[subbed{sub_index}]")
+  base=f"[subbed{sub_index}]"
  audio_expected=bool(audio_clips)
  if audio_clips:
   labels=[]
