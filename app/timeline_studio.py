@@ -160,10 +160,12 @@ def _drawtext_escape(value):
 @router.post("/projects/{project_id}/render")
 def render_timeline(project_id:str,request:Request,aspect:str="16:9",quality:str="720p",
                     title_text:str="",credits_text:str="",watermark_text:str="SINTU AI",
-                    watermark_corner:str="bottom_right",watermark_opacity:float=0.75):
+                    watermark_corner:str="bottom_right",watermark_opacity:float=0.75,duck_db:float=-18.0):
  owner=_ctx(project_id,request)
  if aspect not in {"16:9","9:16","1:1"} or quality not in {"720p","1080p"}:raise HTTPException(422,"Unsupported output format.")
  if watermark_corner not in {"top_left","top_right","bottom_left","bottom_right"} or not 0<=watermark_opacity<=1:raise HTTPException(422,"Invalid watermark placement or opacity.")
+ if not -48<=duck_db<=0:raise HTTPException(422,"BGM duck level must be between -48 and 0 dB.")
+ duck_gain=10**(duck_db/20)
  with _connect() as c: tracks=_state(c,project_id,owner)["tracks"];clips=_state(c,project_id,owner)["clips"]
  track_by_id={t["track_id"]:t for t in tracks}
  active=[x for x in clips if x["track_id"] in track_by_id and track_by_id[x["track_id"]]["visible"] and not track_by_id[x["track_id"]]["muted"]]
@@ -209,7 +211,7 @@ def render_timeline(project_id:str,request:Request,aspect:str="16:9",quality:str
    filters.append(f"[{idx}:a]atempo={max(.5,min(2.0,float(x['speed']))):.4f},volume={gain:.4f},adelay={delay}|{delay},aresample=48000[{label}]");labels.append((label,track["code"]))
   narration=next((n for n,(label,code) in enumerate(labels) if code=="A1"),None);bgm=next((n for n,(label,code) in enumerate(labels) if code=="A3"),None)
   if narration is not None and bgm is not None:
-   filters.append(f"[aud{bgm}]volume=0.126[bgmduck];[bgmduck][aud{narration}]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[ducked];[aud{narration}][ducked]amix=inputs=2:duration=longest:normalize=0[aout]")
+   filters.append(f"[aud{bgm}]volume={duck_gain:.4f}[bgmduck];[bgmduck][aud{narration}]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[ducked];[aud{narration}][ducked]amix=inputs=2:duration=longest:normalize=0[aout]")
    remaining=[f"[aud{n}]" for n,(label,code) in enumerate(labels) if n not in {narration,bgm}]
    if remaining:filters.append("[aout]"+"".join(remaining)+f"amix=inputs={len(remaining)+1}:duration=longest:normalize=0[aall]")
    else:filters.append("[aout]anull[aall]")
