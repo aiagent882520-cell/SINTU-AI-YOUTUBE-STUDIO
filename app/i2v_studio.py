@@ -191,22 +191,42 @@ def measurable_consistency(reference_path, generated_path):
 
 @router.get("/readiness")
 def i2v_readiness():
-    """Check configuration and server capabilities without submitting a video job."""
+    """Check workflow configuration and ComfyUI reachability without submitting a job."""
     from .comfyui_client import _base_url, _load_api_workflow, _request, ComfyUIUnavailable
-    result = {"ready": False, "provider_id": "comfyui_wan", "server_reachable": False,
-              "workflow_valid": False, "nodes_verified": False, "missing_nodes": [],
+    workflow, valid, workflow_reason = _load_api_workflow("SINTU_I2V_WORKFLOW", ("{{IMAGE}}", "{{PROMPT}}"))
+    result = {"ready": False, "provider_id": "comfyui_wan",
+              "workflow_configured": bool(os.getenv("SINTU_I2V_WORKFLOW", "").strip()),
+              "server_reachable": False, "workflow_valid": valid,
+              "nodes_verified": False, "missing_nodes": [],
               "paid_api_used": False, "reason": ""}
-    workflow, valid, reason = _load_api_workflow("SINTU_I2V_WORKFLOW", ("{{IMAGE}}", "{{PROMPT}}"))
-    result["workflow_valid"] = valid
-    if not valid:
-        result["reason"] = reason
-        return result
+
     try:
         base = _base_url()
+    except ComfyUIUnavailable:
+        result["reason"] = "; ".join(x for x in (
+            workflow_reason, "COMFYUI_BASE_URL is invalid; use a local or private HTTP(S) host."
+        ) if x)
+        return result
+
+    # Probe independently of workflow configuration. Previously, a missing
+    # workflow caused an early return that made server_reachable look false
+    # without actually checking the ComfyUI server.
+    try:
         stats = json.loads(_request(base + "/system_stats", timeout=3))
         if not isinstance(stats, dict):
             raise ValueError("Invalid server response")
         result["server_reachable"] = True
+    except (OSError, ValueError):
+        result["reason"] = "; ".join(x for x in (
+            workflow_reason, "ComfyUI server did not respond at the configured URL."
+        ) if x)
+        return result
+
+    if not valid:
+        result["reason"] = (workflow_reason or "ComfyUI API workflow is invalid.") + " ComfyUI server is reachable."
+        return result
+
+    try:
         info = json.loads(_request(base + "/object_info", timeout=10))
         if not isinstance(info, dict):
             raise ValueError("Invalid node list")
@@ -215,6 +235,6 @@ def i2v_readiness():
         result["ready"] = not result["missing_nodes"]
         result["reason"] = ("Node types available; model files and actual generation still need a test."
                             if result["ready"] else "Required workflow nodes are missing.")
-    except (ComfyUIUnavailable, OSError, ValueError):
-        result["reason"] = "ComfyUI server or node list unavailable."
+    except (OSError, ValueError):
+        result["reason"] = "ComfyUI is reachable, but its installed node list could not be verified."
     return result
