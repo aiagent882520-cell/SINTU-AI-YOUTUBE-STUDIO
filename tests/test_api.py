@@ -182,7 +182,7 @@ def test_installable_app_shell(tmp_path, monkeypatch):
     assert "adminBackupHealth" in page.text
     assert re.search(r'const CACHE_NAME = "sintu-studio-shell-v\d+";', worker.text), "Service Worker must declare a versioned cache name"
     assert "/static/offline.html" in worker.text
-    assert 'id="flowPromptPreview"' in page.text
+    assert 'id="flowPromptPreview"' in client.get("/phase2").text
     assert 'id="aiChat"' in page.text
     assert 'id="chatConversationSelect"' in page.text
     assert 'id="chatMessageInput"' in page.text
