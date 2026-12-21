@@ -235,55 +235,82 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     }
   }
 
+  async function renderAttachedTimeline() {
+    const aspect = $("videoFormat").value === "portrait" ? "9:16" : "16:9";
+    status.textContent = "Rendering timeline with FFmpeg; this is not AI I2V.";
+    const response = await fetch(base() + "/export?aspect=" + enc(aspect) + "&quality=720p", {
+      method: "POST", credentials: "same-origin"
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw Error(error.detail || "Timeline render failed");
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    preview("video", {url, download_url: url});
+    $("videoDownload").download = "sintu-timeline.mp4";
+    status.textContent = "Verified timeline MP4 ready. Prompt is not an AI motion instruction in FFmpeg mode.";
+  }
+
   async function routeAttachments() {
     if (!pid) throw Error("Select a project first");
+    if (planMode !== "free" || $("videoMode").value !== "free")
+      throw Error("Attachment rendering requires Free ₹0 mode. No paid request was sent.");
     const images = composerFiles.filter(f => f.type.startsWith("image/"));
     const videos = composerFiles.filter(f => f.type.startsWith("video/"));
     const audio = composerFiles.filter(f => f.type.startsWith("audio/") || /\.(mp3|wav|m4a)$/i.test(f.name));
-    if (images.length > 1 || audio.length > 1 || videos.length > 1)
-      throw Error("Use at most one image, video and voice per submission.");
-    const prompt = $("videoPrompt").value.trim();
-    if (videos.length || (!images.length && audio.length)) {
-      if (images.length) throw Error("Send image and video separately to Timeline.");
-      if (audio.length && !$("avatarConsent").checked)
-        throw Error("Confirm voice permission in Avatar before uploading narration.");
-      for (const file of [...videos, ...audio]) {
-        const isVideo = videos.includes(file);
-        const d = await api(base()+"/media", {method:"POST", headers:{"Content-Type":file.type || "audio/mp4"}, body:file});
-        await api(base()+"/attach", json("POST", {asset_id:d.asset_id,track_code:isVideo?"V1":"A1",start_s:0,duration_s:Number($("clipDuration").value)||4,scene_id:sid||null}));
-      }
-      document.querySelector('[data-tab="timeline"]').click();
-      await timeline();
-      status.textContent = "Media attached to timeline at 0s. Export to render.";
-    } else if (images.length && audio.length) {
+    if (images.length > 1 || audio.length > 1 || videos.length > 1 || (images.length && videos.length))
+      throw Error("Use one image or video and at most one voice recording.");
+    if (images.length && audio.length) {
       if (!$("avatarConsent").checked) {
         document.querySelector('[data-tab="avatar"]').click();
         throw Error("Confirm face and voice permission in Avatar, then submit again.");
       }
-      for (const [id,file] of [["avatarPhoto",images[0]],["avatarOwnVoice",audio[0]]]) {
-        const dt = new DataTransfer(); dt.items.add(file); $(id).files = dt.files;
+      for (const [id, file] of [["avatarPhoto", images[0]], ["avatarOwnVoice", audio[0]]]) {
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        $(id).files = transfer.files;
       }
-      $("avatarScript").value = prompt;
+      $("avatarScript").value = $("videoPrompt").value.trim();
       document.querySelector('[data-tab="avatar"]').click();
       $("avatarGenerate").click();
-      status.textContent = "Avatar job requested; see Avatar progress.";
-    } else if (images.length && locationPhotoTarget === "timeline") {
-      const d = await api(base()+"/image", {method:"POST",headers:{"Content-Type":images[0].type},body:images[0]});
-      await api(base()+"/attach", json("POST",{asset_id:d.asset_id,track_code:"V1",start_s:0,duration_s:Number($("clipDuration").value)||4,scene_id:sid||null}));
-      document.querySelector('[data-tab="timeline"]').click();
-      await timeline();
-      status.textContent = "Photo added to Timeline.";
-    } else if (images.length && locationPhotoTarget === "avatar") {
-      const dt = new DataTransfer(); dt.items.add(images[0]); $("avatarPhoto").files = dt.files;
-      $("avatarScript").value = prompt;
+      status.textContent = "Avatar requested; follow progress in Avatar.";
+    } else if (locationPhotoTarget === "avatar" && images.length) {
+      const transfer = new DataTransfer();
+      transfer.items.add(images[0]);
+      $("avatarPhoto").files = transfer.files;
+      $("avatarScript").value = $("videoPrompt").value.trim();
       document.querySelector('[data-tab="avatar"]').click();
-      status.textContent = "Photo and script ready in Avatar. Confirm consent and generate.";
-    } else if (images.length) {
-      const dt = new DataTransfer(); dt.items.add(images[0]); $("i2vImage").files = dt.files;
-      $("i2vMotion").value = prompt;
-      document.querySelector('[data-tab="i2v"]').click();
-      status.textContent = "Image and prompt sent to I2V. Create motion plan to continue.";
+      status.textContent = "Photo ready. Confirm consent in Avatar.";
+    } else {
+      if (audio.length && !$("avatarConsent").checked)
+        throw Error("Confirm voice permission in Avatar before uploading narration.");
+      const duration = Number($("clipDuration").value) || 4;
+      const items = [];
+      for (const file of images) {
+        const d = await api(base()+"/image", {method:"POST", headers:{"Content-Type":file.type}, body:file});
+        items.push({id:d.asset_id, track:"V1"});
+      }
+      for (const file of [...videos, ...audio]) {
+        const d = await api(base()+"/media", {method:"POST",
+          headers:{"Content-Type":file.type || "audio/mp4"}, body:file});
+        items.push({id:d.asset_id, track:videos.includes(file) ? "V1" : "A1"});
+      }
+      for (const item of items) {
+        await api(base()+"/attach", json("POST", {asset_id:item.id, track_code:item.track,
+          start_s:0, duration_s:duration, scene_id:sid||null}));
+      }
+      await timeline();
+      document.querySelector('[data-tab="timeline"]').click();
+      composerFiles.length = 0;
+      locationPhotoTarget = "";
+      drawChips();
+      await renderAttachedTimeline();
+      return;
     }
-    composerFiles.length = 0; drawChips();
+    composerFiles.length = 0;
+    locationPhotoTarget = "";
+    drawChips();
   }
+
 })();
