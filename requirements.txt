@@ -6,4 +6,5 @@ python-dotenv>=1.0,<2.0
 Pillow>=13.0.0,<14
 cryptography>=50.0.0,<51
 # Phase 2 free online Hindi TTS (no API key; internet required)
-edge-tts>=7.2,<8\npython-multipart>=0.0.9,<1.0\n
+edge-tts>=7.2,<8
+python-multipart>=0.0.9,<1.0
