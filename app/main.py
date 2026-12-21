@@ -6474,3 +6474,6 @@ def production_run_status(run_id: str, request: Request):
     if not run:
         raise HTTPException(status_code=404, detail="Production run not found.")
     return run
+
+from . import photo_studio
+app.include_router(photo_studio.router)
