@@ -37,7 +37,7 @@ def _state(c,pid,owner):
 def _load(c,pid,owner,snapshot):
  c.execute("DELETE FROM timeline_clips WHERE project_id=? AND owner_username=?",(pid,owner));c.execute("DELETE FROM timeline_tracks WHERE project_id=? AND owner_username=?",(pid,owner))
  for x in snapshot["tracks"]: c.execute("INSERT INTO timeline_tracks VALUES(?,?,?,?,?,?,?,?,?,?)",tuple(x[k] for k in ("track_id","project_id","owner_username","code","label","locked","visible","muted","volume","sort_order")))
- for x in snapshot["clips"]: c.execute("INSERT INTO timeline_clips VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",tuple(x[k] for k in ("clip_id","track_id","project_id","owner_username","scene_id","asset_path","start_s","duration_s","trim_in_s","trim_out_s","speed","transition","volume","color_json","flip","rotate","sort_order")))
+ for x in snapshot["clips"]: c.execute("INSERT INTO timeline_clips VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",tuple(x[k] for k in ("clip_id","track_id","project_id","owner_username","scene_id","asset_path","start_s","duration_s","trim_in_s","trim_out_s","speed","transition","volume","color_json","flip","rotate","sort_order")))
 def _ctx(pid,req):
  _project(pid,req);ensure_schema();return _owner(req)
 class ClipInput(BaseModel):
@@ -75,7 +75,7 @@ def create_clip(project_id:str,p:ClipInput,request:Request):
   if not tr:raise HTTPException(404,"Track missing.")
   if tr["locked"]:raise HTTPException(409,"Track is locked.")
   _snapshot(c,project_id,owner,"create_clip");cid=uuid.uuid4().hex
-  c.execute("INSERT INTO timeline_clips VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(cid,tr["track_id"],project_id,owner,p.scene_id,path,p.start_s,p.duration_s,p.trim_in_s,p.trim_out_s,p.speed,p.transition,p.volume,json.dumps(p.color_json),int(p.flip),p.rotate%360,p.sort_order))
+  c.execute("INSERT INTO timeline_clips VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(cid,tr["track_id"],project_id,owner,p.scene_id,path,p.start_s,p.duration_s,p.trim_in_s,p.trim_out_s,p.speed,p.transition,p.volume,json.dumps(p.color_json),int(p.flip),p.rotate%360,p.sort_order))
  return {"clip_id":cid,"saved":True}
 @router.patch("/projects/{project_id}/clips/{clip_id}")
 def update_clip(project_id:str,clip_id:str,patch:dict,request:Request):
@@ -107,7 +107,7 @@ def split_clip(project_id:str,clip_id:str,at_s:float,request:Request):
   if r["locked"]:raise HTTPException(409,"Track locked.")
   if at_s<=0 or at_s>=r["duration_s"]:raise HTTPException(422,"Split point must be inside clip duration.")
   _snapshot(c,project_id,owner,"split_clip");c.execute("UPDATE timeline_clips SET duration_s=? WHERE clip_id=?",(at_s,clip_id))
-  second=uuid.uuid4().hex;c.execute("INSERT INTO timeline_clips VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(second,r["track_id"],project_id,owner,r["scene_id"],r["asset_path"],r["start_s"]+at_s,r["duration_s"]-at_s,r["trim_in_s"]+at_s*r["speed"],r["trim_out_s"],r["speed"],r["transition"],r["volume"],r["color_json"],r["flip"],r["rotate"],r["sort_order"]+1))
+  second=uuid.uuid4().hex;c.execute("INSERT INTO timeline_clips VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(second,r["track_id"],project_id,owner,r["scene_id"],r["asset_path"],r["start_s"]+at_s,r["duration_s"]-at_s,r["trim_in_s"]+at_s*r["speed"],r["trim_out_s"],r["speed"],r["transition"],r["volume"],r["color_json"],r["flip"],r["rotate"],r["sort_order"]+1))
  return {"first_clip_id":clip_id,"second_clip_id":second}
 @router.post("/projects/{project_id}/clips/{clip_id}/duplicate")
 def duplicate_clip(project_id:str,clip_id:str,request:Request):
@@ -117,7 +117,7 @@ def duplicate_clip(project_id:str,clip_id:str,request:Request):
   if not r:raise HTTPException(404,"Clip not found.")
   if r["locked"]:raise HTTPException(409,"Track locked.")
   _snapshot(c,project_id,owner,"duplicate_clip");cid=uuid.uuid4().hex
-  c.execute("INSERT INTO timeline_clips VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(cid,r["track_id"],project_id,owner,r["scene_id"],r["asset_path"],r["start_s"]+r["duration_s"],r["duration_s"],r["trim_in_s"],r["trim_out_s"],r["speed"],r["transition"],r["volume"],r["color_json"],r["flip"],r["rotate"],r["sort_order"]+1))
+  c.execute("INSERT INTO timeline_clips VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(cid,r["track_id"],project_id,owner,r["scene_id"],r["asset_path"],r["start_s"]+r["duration_s"],r["duration_s"],r["trim_in_s"],r["trim_out_s"],r["speed"],r["transition"],r["volume"],r["color_json"],r["flip"],r["rotate"],r["sort_order"]+1))
  return {"clip_id":cid}
 @router.delete("/projects/{project_id}/clips/{clip_id}")
 def delete_clip(project_id:str,clip_id:str,request:Request):
@@ -167,18 +167,41 @@ def render_timeline(project_id:str,request:Request,aspect:str="16:9",quality:str
  root=Path(os.getenv("SINTU_DATA_DIR",str(Path(_db()).parent))).resolve();outdir=root/"timeline_renders";outdir.mkdir(exist_ok=True)
  output=outdir/(uuid.uuid4().hex+".mp4");w,h=(1920,1080) if aspect=="16:9" else (1080,1920) if aspect=="9:16" else (1080,1080)
  if quality=="720p":w,h=tuple(int(v*2/3) for v in (w,h))
+ ordered_videos=sorted(videos,key=lambda a:(a["start_s"],a["sort_order"]))
+ audio_tracks={t["track_id"]:t for t in tracks if t["code"].startswith("A") and t["visible"] and not t["muted"]}
+ audio_clips=[x for x in active if x["track_id"] in audio_tracks and Path(x["asset_path"]).is_file()]
  cmd=[os.getenv("SINTU_FFMPEG_BIN","ffmpeg"),"-y"]
- for x in sorted(videos,key=lambda a:(a["start_s"],a["sort_order"])):
+ for x in ordered_videos:
   cmd += ["-ss",str(x["trim_in_s"]),"-t",str(x["duration_s"]),"-i",x["asset_path"]]
- n=len(videos);filters=[]
- for i,x in enumerate(sorted(videos,key=lambda a:(a["start_s"],a["sort_order"]))):
+ video_count=len(ordered_videos)
+ for x in audio_clips:cmd += ["-ss",str(x["trim_in_s"]),"-t",str(x["duration_s"]),"-i",x["asset_path"]]
+ filters=[]
+ for i,x in enumerate(ordered_videos):
   filters.append(f"[{i}:v]setpts=PTS/{x['speed']},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30[v{i}]")
- filters.append("".join(f"[v{i}]" for i in range(n))+f"concat=n={n}:v=1:a=0[vout]")
- cmd += ["-filter_complex",";".join(filters),"-map","[vout]","-an","-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",str(output)]
+ filters.append("".join(f"[v{i}]" for i in range(video_count))+f"concat=n={video_count}:v=1:a=0[vbase]")
+ audio_expected=bool(audio_clips)
+ if audio_clips:
+  labels=[]
+  for j,x in enumerate(audio_clips):
+   track=audio_tracks[x["track_id"]];idx=video_count+j;label=f"aud{j}"
+   delay=max(0,round(x["start_s"]*1000))
+   gain=max(0.0,min(4.0,float(x["volume"])*float(track["volume"])))
+   filters.append(f"[{idx}:a]atempo={max(.5,min(2.0,float(x['speed']))):.4f},volume={gain:.4f},adelay={delay}|{delay},aresample=48000[{label}]")
+   labels.append(f"[{label}]")
+  narration=next((j for j,x in enumerate(audio_clips) if audio_tracks[x["track_id"]]["code"]=="A1"),None)
+  bgm=next((j for j,x in enumerate(audio_clips) if audio_tracks[x["track_id"]]["code"]=="A3"),None)
+  if narration is not None and bgm is not None:
+   filters.append(f"[aud{bgm}]volume=0.126[bgmduck];[bgmduck][aud{narration}]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300[ducked];[aud{narration}][ducked]amix=inputs=2:duration=longest:normalize=0[aout]")
+  else:filters.append("".join(labels)+f"amix=inputs={len(labels)}:duration=longest:normalize=0[aout]")
+  filters.append(f"[vbase]drawtext=text='SINTU AI':fontcolor=white@0.75:fontsize=24:x=w-tw-24:y=h-th-24[vmark]")
+ else:filters.append("[vbase]drawtext=text='SINTU AI':fontcolor=white@0.75:fontsize=24:x=w-tw-24:y=h-th-24[vmark]")
+ cmd += ["-filter_complex",";".join(filters),"-map","[vmark]"]
+ if audio_expected:cmd += ["-map","[aout]","-c:a","aac","-b:a","160k"]
+ cmd += ["-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",str(output)]
  run=subprocess.run(cmd,capture_output=True,text=True,timeout=1800,check=False)
  if run.returncode:raise HTTPException(502,detail="FFmpeg timeline render failed: "+(run.stderr or "")[-1200:])
- expected=sum(x["duration_s"]/x["speed"] for x in videos)
- result=verify_render(output,expected_duration=expected,resolution=(w,h),audio_expected=False)
+ expected=sum(x["duration_s"]/x["speed"] for x in ordered_videos)
+ result=verify_render(output,expected_duration=expected,resolution=(w,h),audio_expected=audio_expected)
  if not result["verified"]:
   with _connect() as c:c.execute("INSERT INTO timeline_history(project_id,owner_username,snapshot_json,created_at,action) VALUES(?,?,?,?,?)",(project_id,owner,json.dumps({"render_failure":result}),_now(),"render_failed"))
   raise HTTPException(502,detail={"render_verified":False,"failure_reason":result["failure_reason"]})
