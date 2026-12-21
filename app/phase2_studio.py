@@ -1456,6 +1456,8 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                         str(original_scene.get("image_prompt") or original_scene.get("visual_prompt") or original_scene.get("visual_description") or project.get("topic") or "Documentary scene"),
                         project.get("output", {}).get("visual_style", "2d"),
                     )
+                    if frames > 1200:
+                        raise HTTPException(status_code=422, detail=f"Scene {index}: self-hosted GPU workflow supports at most 1200 frames per scene.")
                     try:
                         generated_video = comfyui_client.generate_video_bytes(visual_prompt, width, height, frames, fps=fps, timeout_seconds=600)
                     except comfyui_client.ComfyUIUnavailable as exc:
@@ -1686,9 +1688,12 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             image_rows = conn.execute("SELECT metadata_json FROM phase2_assets WHERE owner_username=? AND project_id=? AND asset_type IN ('image','start_frame','end_frame') ORDER BY scene_number", (owner, project_id)).fetchall()
         image_sources = [json.loads(row["metadata_json"]).get("source", "unknown") for row in image_rows]
         metadata = {
-            "renderer": "FFmpeg", "render_label": "FFmpeg Motion (Ken Burns / crossfade; not AI video)",
-            "source_mode": "ffmpeg_motion", "video_source": "ffmpeg_motion",
-            "is_image_to_video": False, "ai_video_generated": False,
+            "renderer": "ComfyUI + FFmpeg" if payload.engine_mode == "self_hosted_gpu" else "FFmpeg",
+            "render_label": "Self-hosted ComfyUI AI video + FFmpeg" if payload.engine_mode == "self_hosted_gpu" else "FFmpeg Motion (Ken Burns / crossfade; not AI video)",
+            "source_mode": "self_hosted_comfyui_video" if payload.engine_mode == "self_hosted_gpu" else "ffmpeg_motion",
+            "video_source": "self_hosted_comfyui_video" if payload.engine_mode == "self_hosted_gpu" else "ffmpeg_motion",
+            "is_image_to_video": payload.engine_mode == "self_hosted_gpu",
+            "ai_video_generated": payload.engine_mode == "self_hosted_gpu",
             "image_sources": image_sources,
             "topic": project.get("topic", "Untitled documentary"),
             "visual_style": project.get("output", {}).get("visual_style", "2d"),
@@ -1706,7 +1711,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             ],
             "duration_seconds": actual_duration, "expected_audio_seconds": round(total_duration, 3),
             "audio_video_sync": "per-scene MP3 muxed with its scene image; scene duration measured from MP3",
-            "motion": "mandatory per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "motion_scene_count": len(scene_clips), "ambient_music_db": -18, "audio_stream_verified": True, "transitions": f"smooth FFmpeg xfade/acrossfade, target 0.8 seconds (actual {crossfade_seconds:.3f}s)", "ambience": "FFmpeg-generated multi-harmonic cinematic ambient music pad mixed at -18 dB; no external music file required", "subtitles": "SRT burned into video",
+            "motion": "ComfyUI-generated moving video per scene" if payload.engine_mode == "self_hosted_gpu" else "mandatory per-scene Ken Burns slow zoom-in, slow zoom-out, pan right-to-left and pan left-to-right", "motion_scene_count": len(scene_clips), "ambient_music_db": -18, "audio_stream_verified": True, "transitions": f"smooth FFmpeg xfade/acrossfade, target 0.8 seconds (actual {crossfade_seconds:.3f}s)", "ambience": "FFmpeg-generated multi-harmonic cinematic ambient music pad mixed at -18 dB; no external music file required", "subtitles": "SRT burned into video",
             "codec": "H.264 yuv420p + AAC 48 kHz stereo", "size_bytes": output_path.stat().st_size,
         }
         video_id = _save_asset(owner, project_id, 0, "video", output_path, metadata)
@@ -1721,7 +1726,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         "project_id": project_id, "asset_id": video_id,
         "url": f"/api/phase2/assets/{video_id}",
         "download_url": f"/api/phase2/assets/{video_id}?download=1",
-        "renderer": "FFmpeg", "render_label": "FFmpeg Motion (not AI I2V)",
+        "renderer": metadata["renderer"], "render_label": metadata["render_label"],
         "source_mode": metadata["source_mode"], "video_source": metadata["video_source"],
         "is_image_to_video": metadata["is_image_to_video"], "ai_video_generated": metadata["ai_video_generated"],
         "image_sources": metadata["image_sources"],
@@ -1737,7 +1742,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
         "watermark_text": metadata["watermark_text"], "watermark_position": metadata["watermark_position"],
         "watermark_opacity": metadata["watermark_opacity"], "engine_mode": metadata["engine_mode"],
         "audio_stream_verified": metadata["audio_stream_verified"],
-        "notice": "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, अनिवार्य Ken Burns zoom/pan, smooth scene crossfade, SRT subtitles और auto-generated -18 dB multi-harmonic cinematic ambient music शामिल है। FFprobe ने video और audio दोनों streams की पुष्टि की है।",
+        "notice": ("यह MP4 आपके self-hosted ComfyUI GPU workflow से scene-wise moving video और FFmpeg audio/subtitle/watermark assembly के साथ बनी है।" if payload.engine_mode == "self_hosted_gpu" else "यह MP4 FFmpeg से render हुई है। हर scene में वास्तविक MP3 audio, Ken Burns zoom/pan, smooth scene crossfade, SRT subtitles और auto-generated -18 dB cinematic ambient music शामिल है।") + " FFprobe ने video और audio दोनों streams की पुष्टि की है।",
     }
 
 
