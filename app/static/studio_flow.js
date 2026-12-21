@@ -283,7 +283,14 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       try {
         $("videoPrompt").value = agentTopic;
         if (composerFiles.length) {
-          if (!pid) { say("Agent", "फोटो के लिए पहले नीचे Project बनाएं या चुनें।"); return; }
+          if (!pid) {
+            say("Agent", "फोटो के लिए नया project बना रहा हूँ।");
+            const project = await api("/api/phase1/projects", json("POST", {
+              topic:agentTopic, video_format:"film", language:"hindi",
+              tone:"engaging", visual_style:$("videoStyle").value
+            }));
+            await projects(project.id);
+          }
           await routeAttachments();
           say("Agent", "संबंधित studio में भेज दिया। वहाँ status देखें।");
         } else {
