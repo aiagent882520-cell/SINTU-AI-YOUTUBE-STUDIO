@@ -3,7 +3,9 @@ uvicorn[standard]>=0.30,<1.0
 pydantic>=2.8,<3.0
 openai>=1.40,<3.0
 python-dotenv>=1.0,<2.0
-Pillow>=13.1.0,<14
+# Pin the upstream security fix for CVE-2026-137940 until Pillow publishes
+# the patched 13.1.0 release to PyPI. This commit fixes ImageMath INT32_MIN / -1.
+Pillow @ git+https://github.com/python-pillow/Pillow.git@f1d7ae17507a9131ee5f7599dd045a6ef4d40e08
 cryptography>=51.0.1,<52
 # Phase 2 free online Hindi TTS (no API key; internet required)
 edge-tts>=7.2,<8
