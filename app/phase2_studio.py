@@ -462,7 +462,8 @@ def _generate_piper_mp3(text: str, voice: str, rate: str, output: Path) -> tuple
     import shutil
     alias = "priyamvada" if voice == "hi-IN-SwaraNeural" else "pratham"
     model = Path.home() / ".sintu" / "voices" / "hindi" / f"hi_IN-{alias}-medium.onnx"
-    executable = shutil.which(os.getenv("PIPER_EXECUTABLE", "piper"))
+    private_piper = Path.home() / ".sintu" / "bin" / "piper"
+    executable = os.getenv("PIPER_EXECUTABLE") or (str(private_piper) if private_piper.is_file() else shutil.which("piper"))
     if not executable:
         raise HTTPException(status_code=503, detail="Native Termux Piper missing. Run scripts/setup_piper_hindi_termux.sh.")
     if not model.is_file() or not Path(str(model) + ".json").is_file():
@@ -470,8 +471,12 @@ def _generate_piper_mp3(text: str, voice: str, rate: str, output: Path) -> tuple
     raw = output.with_suffix(".piper.raw")
     env = dict(os.environ)
     prefix = os.getenv("PREFIX", "")
+    private_lib = Path.home() / ".sintu" / "piper-native" / "usr" / "lib"
+    library_paths = ([str(private_lib)] if private_lib.is_dir() else [])
     if prefix:
-        env["LD_LIBRARY_PATH"] = prefix + "/lib:" + env.get("LD_LIBRARY_PATH", "")
+        library_paths.append(prefix + "/lib")
+    if library_paths:
+        env["LD_LIBRARY_PATH"] = ":".join(library_paths + [env.get("LD_LIBRARY_PATH", "")])
         espeak_data = Path(prefix) / "share" / "espeak-ng-data"
         if espeak_data.is_dir():
             env["ESPEAK_DATA_PATH"] = str(espeak_data)
