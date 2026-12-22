@@ -471,8 +471,10 @@ def _generate_piper_mp3(text: str, voice: str, rate: str, output: Path) -> tuple
     raw = output.with_suffix(".piper.raw")
     env = dict(os.environ)
     prefix = os.getenv("PREFIX", "")
-    private_lib = Path.home() / ".sintu" / "piper-native" / "usr" / "lib"
-    library_paths = ([str(private_lib)] if private_lib.is_dir() else [])
+    private_root = Path.home() / ".sintu" / "piper-native"
+    private_lib = next(iter(private_root.glob("**/libonnxruntime.so")), None)
+    private_lib = private_lib.parent if private_lib else None
+    library_paths = ([str(private_lib)] if private_lib and private_lib.is_dir() else [])
     if prefix:
         library_paths.append(prefix + "/lib")
     if library_paths:
