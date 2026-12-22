@@ -32,10 +32,10 @@ if [ -f .env ]; then
   if grep -q '^SINTU_TTS_ENGINE=' .env; then
     sed -i 's/^SINTU_TTS_ENGINE=.*/SINTU_TTS_ENGINE=piper/' .env
   else
-    printf '\\nSINTU_TTS_ENGINE=piper\\n' >> .env
+    printf '\nSINTU_TTS_ENGINE=piper\n' >> .env
   fi
 else
-  printf 'SINTU_TTS_ENGINE=piper\\n' > .env
+  printf 'SINTU_TTS_ENGINE=piper\n' > .env
 fi
 echo "Piper native Termux Hindi PASS: $WAV"
 echo "Voices installed: Pratham + Priyamvada"
