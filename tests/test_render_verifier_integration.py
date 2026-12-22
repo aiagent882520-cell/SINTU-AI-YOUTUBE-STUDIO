@@ -26,10 +26,9 @@ def test_real_two_scene_ffmpeg_render_and_full_ffprobe_decode(tmp_path):
         "-f", "lavfi", "-i", "sine=frequency=220:sample_rate=48000:duration=2",
         "-f", "lavfi", "-i", "sine=frequency=330:sample_rate=48000:duration=2",
         "-filter_complex",
-        "[0:v]settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[v0];"
-        "[1:v]settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[v1];"
-        "[v0][v1]xfade=transition=fade:duration=0.25:offset=1.75,format=yuv420p[v];"
-        "[2:a][3:a]acrossfade=d=0.25:c1=tri:c2=tri[a]",
+        "[0:v]format=yuv420p[v0];"
+        "[1:v]format=yuv420p[v1];"
+        "[v0][2:a][v1][3:a]concat=n=2:v=1:a=1[v][a]",
         "-map", "[v]", "-map", "[a]",
         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
         "-pix_fmt", "yuv420p", "-r", "25",
@@ -44,10 +43,10 @@ def test_real_two_scene_ffmpeg_render_and_full_ffprobe_decode(tmp_path):
 
     result = verify_render(
         output,
-        expected_duration=3.75,
+        expected_duration=4.0,
         resolution=(320, 180),
         audio_expected=True,
-        tolerance_s=0.35,
+        tolerance_s=0.25,
     )
     assert result["verified"], result.get("failure_reason")
     assert result["video_codec"] == "h264"
