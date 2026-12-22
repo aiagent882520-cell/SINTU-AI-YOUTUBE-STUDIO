@@ -1250,10 +1250,29 @@ def _escape_subtitle_filter_path(path: Path) -> str:
         value = value.replace(char, "\\" + char)
     return value
 
+def _write_render_subtitles(work: Path, content: str) -> Path:
+    """Persist non-empty UTF-8 SRT captions before invoking FFmpeg/libass."""
+    work.mkdir(parents=True, exist_ok=True)
+    subtitle_path = work / "captions.srt"
+    encoded = str(content or "").strip()
+    if not encoded:
+        raise ValueError("Render subtitles are empty; refusing to start FFmpeg.")
+    with subtitle_path.open("w", encoding="utf-8", newline="\\n") as handle:
+        handle.write(encoded + "\\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    if not subtitle_path.is_file() or subtitle_path.stat().st_size == 0:
+        raise OSError("Render captions.srt was not persisted.")
+    return subtitle_path
 
-def _run_render_command(command: list[str], timeout: int = 900):
+
+def _run_render_command(command: list[str], timeout: int = 900, cwd: Path | None = None):
+    """Run FFmpeg with an optional working directory for stable relative asset paths."""
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=timeout,
+            check=False, cwd=str(cwd) if cwd is not None else None,
+        )
     except FileNotFoundError:
         raise HTTPException(status_code=503, detail="FFmpeg/FFprobe उपलब्ध नहीं है। Termux में pkg install ffmpeg करें।") from None
     except subprocess.TimeoutExpired:
@@ -1662,15 +1681,16 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             # Rebuild subtitle timing in the exact edited timeline order. Trimmed/extended
             # scenes use their visible narration span; source audio remains the authoritative voice track.
             edited_scenes = [scenes[edit["number"] - 1] for edit in edits]
-            srt_copy = work / "captions.srt"
-            srt_copy.write_text(
+            srt_copy = _write_render_subtitles(
+                work,
                 _build_timeline_srt(
                     edited_scenes, scene_durations,
                     [edit.get("transition", "crossfade") for edit in edits[:-1]],
                 ),
-                encoding="utf-8",
             )
-            subtitle_filter = "subtitles=filename='" + _escape_subtitle_filter_path(srt_copy) + "':force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
+            # Resolve a simple relative filename from cwd=work, avoiding absolute
+            # temp-path parsing differences in FFmpeg's subtitles/libass filter.
+            subtitle_filter = "subtitles=filename=captions.srt:force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
             actual_render_duration = max(0.1, actual_render_duration)
             custom_audio_id = workspace.get("custom_audio_asset_id") if workspace else None
             custom_audio = None
@@ -1688,7 +1708,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                 _run_render_command([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(joined),
                     "-stream_loop", "-1", "-i", str(custom_path), "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(output_path)], timeout=900)
+                    "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(output_path)], timeout=900, cwd=work)
             else:
                 ambience_value = os.getenv("SINTU_DOCUMENTARY_AMBIENCE_FILE", "").strip()
                 ambience_path = Path(ambience_value).expanduser() if ambience_value else None
@@ -1710,7 +1730,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
                         "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
                         str(output_path),
-                    ], timeout=900)
+                    ], timeout=900, cwd=work)
                 else:
                     _run_render_command([
                         ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(joined),
@@ -1727,7 +1747,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
                         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
                         str(output_path),
-                    ], timeout=900)
+                    ], timeout=900, cwd=work)
         watermark_text = payload.watermark_text.strip() or "SINTU AI"
         logo_path = None
         watermarked_path = VIDEO_DIR / f"sintu-watermarked-{uuid.uuid4().hex}.mp4"
