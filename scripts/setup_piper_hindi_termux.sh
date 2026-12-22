@@ -13,10 +13,26 @@ pkg install -y curl jq dpkg ffmpeg
 ffmpeg -version >/dev/null
 TMP="$HOME/.sintu/tmp"; mkdir -p "$TMP"
 DEB="$TMP/piper-tts-cli-no-espeak-1.2.deb"
+PIPER_HOME="$HOME/.sintu/piper-native"
 URL="https://github.com/gyroing/piper-tts-for-termux/releases/download/v1.2-android-termux/piper-tts-cli-no-espeak-1.2.deb"
 curl -fL --retry 3 "$URL" -o "$DEB"
-dpkg -i "$DEB" || apt-get install -f -y
-command -v piper >/dev/null || { echo "ERROR: native piper command missing after package install"; exit 1; }
+# Keep Piper's bundled ONNX Runtime isolated: the Termux onnxruntime package
+# owns the same libonnxruntime.so path. Extract privately instead of dpkg-installing.
+rm -rf "$PIPER_HOME"
+mkdir -p "$PIPER_HOME"
+dpkg-deb -x "$DEB" "$PIPER_HOME"
+PIPER_BIN="$PIPER_HOME/usr/bin/piper"
+PIPER_LIB="$PIPER_HOME/usr/lib"
+[ -x "$PIPER_BIN" ] || { echo "ERROR: Piper binary missing inside downloaded package"; exit 1; }
+mkdir -p "$HOME/.sintu/bin"
+cat > "$HOME/.sintu/bin/piper" <<EOF
+#!/data/data/com.termux/files/usr/bin/sh
+export LD_LIBRARY_PATH="$PIPER_LIB:$PREFIX/lib:\\${LD_LIBRARY_PATH:-}"
+exec "$PIPER_BIN" "\\$@"
+EOF
+chmod 700 "$HOME/.sintu/bin/piper"
+export PATH="$HOME/.sintu/bin:$PATH"
+export LD_LIBRARY_PATH="$PIPER_LIB:$PREFIX/lib:${LD_LIBRARY_PATH:-}"
 D="$HOME/.sintu/voices/hindi"; mkdir -p "$D"
 for voice in pratham priyamvada; do
   name="hi_IN-$voice-medium"
