@@ -1708,7 +1708,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             # Use FFmpeg filter-option escaping directly; wrapping an escaped path in
             # single quotes causes libavfilter to pass quote characters to libass.
             subtitle_filter_path = _escape_subtitle_filter_path(srt_copy)
-            subtitle_filter = f"subtitles=filename={subtitle_filter_path}:force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
+            subtitle_filter = f"subtitles={subtitle_filter_path}:force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
             actual_render_duration = max(0.1, actual_render_duration)
             custom_audio_id = workspace.get("custom_audio_asset_id") if workspace else None
             custom_audio = None
