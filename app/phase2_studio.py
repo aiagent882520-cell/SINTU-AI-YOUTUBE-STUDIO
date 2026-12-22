@@ -811,8 +811,8 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
     for item in generated:
         metadata = {
             "voice_alias": "Pratham" if key in {"pratham", "male"} else "Priyamvada",
-            "voice_id": voice_id, "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"),
-            "model": "Neural Hindi", "scene": item["scene"],
+            "voice_id": voice_id, "provider": _tts_provider_label(),
+            "model": _tts_model_label(), "scene": item["scene"],
             "size_bytes": item["size_bytes"], "rate": payload.rate,
             "duration_seconds": item["duration_seconds"],
             "duration_method": item["duration_method"],
@@ -832,7 +832,7 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
         "provider": "SINTU local subtitle formatter",
     })
     return {"project_id": project_id, "voice": key, "voice_id": voice_id,
-        "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"), "audio": audio_assets,
+        "provider": _tts_provider_label(), "audio": audio_assets,
         "subtitle": {"asset_id": srt_id, "url": f"/api/phase2/assets/{srt_id}",
             "download_url": f"/api/phase2/assets/{srt_id}?download=1",
             "timing": _subtitle_timing_label()},
@@ -881,8 +881,8 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
     for item in prepared:
         metadata = {
             "voice_alias": "Pratham" if key in {"pratham", "male"} else "Priyamvada",
-            "voice_id": VOICE_MAP[key], "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"),
-            "model": "Neural Hindi", "scene": item["scene"],
+            "voice_id": VOICE_MAP[key], "provider": _tts_provider_label(),
+            "model": _tts_model_label(), "scene": item["scene"],
             "size_bytes": item["size_bytes"], "rate": payload.rate,
             "duration_seconds": item["duration_seconds"],
             "duration_method": item["duration_method"],
@@ -918,7 +918,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
     return {
         "project_id": project_id, "mode": "zero_cost_auto",
         "voice": key, "voice_id": VOICE_MAP[key],
-        "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"),
+        "provider": _tts_provider_label(),
         "audio": audio_assets,
         "subtitle": {
             "asset_id": subtitle_id, "url": f"/api/phase2/assets/{subtitle_id}",
