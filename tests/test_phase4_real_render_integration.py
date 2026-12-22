@@ -49,13 +49,23 @@ def test_timeline_srt_uses_real_newlines_and_is_accepted_by_ffmpeg(tmp_path):
     subtitle = tmp_path / "captions.srt"
     subtitle.write_text(generated, encoding="utf-8", newline="\n")
     parsed = subprocess.run(
-        [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "srt",
-         "-i", str(subtitle), "-f", "null", "-"],
+        [
+            FFPROBE,
+            "-v", "error",
+            "-show_entries", "stream=codec_name",
+            "-of", "default=nw=1:nk=1",
+            "-f", "srt",
+            str(subtitle),
+        ],
         capture_output=True, text=True, timeout=15, check=False,
     )
     assert parsed.returncode == 0, (
-        f"FFmpeg rejected generated SRT: {parsed.stderr}; "
+        f"FFprobe rejected generated SRT: {parsed.stderr}; "
         f"srt_repr={subtitle.read_text(encoding='utf-8', errors='replace')!r}"
+    )
+    assert parsed.stdout.strip() == "subrip", (
+        f"Expected FFprobe codec 'subrip', got {parsed.stdout!r}; "
+        f"stderr={parsed.stderr!r}"
     )
 
 
