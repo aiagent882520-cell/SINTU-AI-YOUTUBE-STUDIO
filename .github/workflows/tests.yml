@@ -60,7 +60,7 @@ jobs:
             -o Acquire::Retries=5 \
             -o Acquire::http::Timeout=30 \
             -o Acquire::https::Timeout=30 \
-            install -y --no-install-recommends ffmpeg
+            install -y --no-install-recommends ffmpeg libjpeg-dev zlib1g-dev
       - name: Verify FFmpeg
         run: |
           ffmpeg -version
@@ -116,7 +116,7 @@ jobs:
             -e 's|http://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
             -e 's|https://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
           timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Languages=none update -qq
-          timeout 900 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg
+          timeout 900 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg libjpeg-dev zlib1g-dev
       - name: Run real browser Video Editor acceptance tests
         run: node --test tests/browser/*.test.cjs
 
@@ -143,7 +143,7 @@ jobs:
             -e 's|http://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
             -e 's|https://security.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} +
           timeout 600 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Languages=none update -qq
-          timeout 900 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg
+          timeout 900 sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg libjpeg-dev zlib1g-dev
       - name: Install free local voice and font tools
         run: |
           # The regional EC2 mirror and security.ubuntu.com returned repeated 503s.
