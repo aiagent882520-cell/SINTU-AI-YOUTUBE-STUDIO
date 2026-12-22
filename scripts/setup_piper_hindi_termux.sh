@@ -25,10 +25,11 @@ PIPER_BIN="$PIPER_HOME/usr/bin/piper"
 PIPER_LIB="$PIPER_HOME/usr/lib"
 [ -x "$PIPER_BIN" ] || { echo "ERROR: Piper binary missing inside downloaded package"; exit 1; }
 mkdir -p "$HOME/.sintu/bin"
-cat > "$HOME/.sintu/bin/piper" <<EOF
+cat > "$HOME/.sintu/bin/piper" <<'EOF'
 #!/data/data/com.termux/files/usr/bin/sh
-export LD_LIBRARY_PATH="$PIPER_LIB:$PREFIX/lib:\\${LD_LIBRARY_PATH:-}"
-exec "$PIPER_BIN" "\\$@"
+PIPER_HOME="$HOME/.sintu/piper-native"
+export LD_LIBRARY_PATH="$PIPER_HOME/usr/lib:${PREFIX:-/data/data/com.termux/files/usr}/lib:${LD_LIBRARY_PATH:-}"
+exec "$PIPER_HOME/usr/bin/piper" "$@"
 EOF
 chmod 700 "$HOME/.sintu/bin/piper"
 export PATH="$HOME/.sintu/bin:$PATH"
@@ -43,7 +44,7 @@ for voice in pratham priyamvada; do
   done
 done
 export PIPER_VOICE_PATH="$D"
-export LD_LIBRARY_PATH="$PREFIX/lib:${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="$PIPER_LIB:$PREFIX/lib:${LD_LIBRARY_PATH:-}"
 RAW="$D/piper-smoke.raw"; WAV="$D/piper-smoke.wav"
 printf '%s\n' 'नमस्ते, यह सिंटू स्टूडियो की स्थानीय हिंदी आवाज़ है।' | piper -m hi_IN-pratham-medium -f "$RAW"
 test -s "$RAW" || { echo "ERROR: Piper produced no raw audio"; exit 1; }
