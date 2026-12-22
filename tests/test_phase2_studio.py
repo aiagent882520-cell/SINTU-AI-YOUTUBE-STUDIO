@@ -55,6 +55,18 @@ def fake_edge_mp3(text, voice, rate, output):
     return output.stat().st_size, [{"text": text, "start_seconds": 0.0, "end_seconds": 7.0}]
 
 
+def test_phase4_timeline_srt_subtracts_transition_overlaps():
+    scenes = [
+        {"dialogue_or_narration": "पहला दृश्य"},
+        {"dialogue_or_narration": "दूसरा दृश्य"},
+        {"dialogue_or_narration": "तीसरा दृश्य"},
+    ]
+    srt = phase2_studio._build_timeline_srt(scenes, [4.0, 5.0, 6.0], ["crossfade", "fade_black"])
+    assert "00:00:00,000 --> 00:00:04,000" in srt
+    assert "00:00:03,400 --> 00:00:08,400" in srt
+    assert "00:00:07,900 --> 00:00:13,900" in srt
+
+
 def test_scene_srt_uses_cumulative_scene_durations():
     srt = phase2_studio.build_scene_srt(valid_output()["scenes"])
     assert "00:00:00,000 --> 00:00:07,000" in srt
