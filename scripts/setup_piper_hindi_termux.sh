@@ -1,27 +1,31 @@
 #!/usr/bin/env bash
-# Install and smoke-test local Hindi Piper on Termux. No paid APIs.
+# Install native Android/Bionic Piper CLI for Termux; do not pip-build Linux Piper.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PY=.venv/bin/python
-test -x "$PY" || { echo "ERROR: .venv missing"; exit 1; }
-D="$HOME/.sintu/voices/hindi"
-mkdir -p "$D"
+case "$(uname -m)" in aarch64|arm64) ;; *) echo "ERROR: native Piper package supports aarch64 only"; exit 1;; esac
+pkg update -y
+pkg install -y curl jq dpkg ffmpeg espeak-ng
+TMP="$HOME/.sintu/tmp"; mkdir -p "$TMP"
+DEB="$TMP/piper-tts-cli-no-espeak-1.2.deb"
+URL="https://github.com/gyroing/piper-tts-for-termux/releases/download/v1.2-android-termux/piper-tts-cli-no-espeak-1.2.deb"
+curl -fL --retry 3 "$URL" -o "$DEB"
+dpkg -i "$DEB" || apt-get install -f -y
+command -v piper >/dev/null || { echo "ERROR: native piper command missing after package install"; exit 1; }
+D="$HOME/.sintu/voices/hindi"; mkdir -p "$D"
 for voice in pratham priyamvada; do
-  name="hi_IN-${voice}-medium"
-  base="https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/$voice/medium"
+  name="hi_IN-$voice-medium"
+  base="https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/$voice/medium/$name"
   for ext in onnx onnx.json; do
     f="$D/$name.$ext"
-    if [ ! -s "$f" ]; then
-      curl -fL --retry 2 "$base/$name.$ext" -o "$f.part"
-      mv "$f.part" "$f"
-    fi
+    if [ ! -s "$f" ]; then curl -fL --retry 3 "$base.$ext" -o "$f.part"; mv "$f.part" "$f"; fi
   done
 done
-if ! "$PY" -c 'import piper' 2>/dev/null; then
-  "$PY" -m pip install piper-tts || { echo "ERROR: Piper install failed; Android/Python wheel may be unavailable."; exit 1; }
-fi
-MODEL="$D/hi_IN-pratham-medium.onnx"
-printf '%s\n' 'नमस्ते, यह सिंटू स्टूडियो की हिंदी आवाज़ है।' | "$PY" -m piper -m "$MODEL" -f "$D/piper-test.wav"
-test -s "$D/piper-test.wav" || { echo "ERROR: no WAV"; exit 1; }
-echo "Piper Hindi local WAV PASS: $D/piper-test.wav"
-echo "Note: this tests Piper only; studio integration is not verified."
+export PIPER_VOICE_PATH="$D"
+export LD_LIBRARY_PATH="$PREFIX/lib:${LD_LIBRARY_PATH:-}"
+RAW="$D/piper-smoke.raw"; WAV="$D/piper-smoke.wav"
+printf '%s\n' 'नमस्ते, यह सिंटू स्टूडियो की स्थानीय हिंदी आवाज़ है।' | piper -m hi_IN-pratham-medium -f "$RAW"
+test -s "$RAW" || { echo "ERROR: Piper produced no raw audio"; exit 1; }
+ffmpeg -v error -y -f f32le -ar 22050 -ac 1 -i "$RAW" "$WAV"
+test -s "$WAV" || { echo "ERROR: WAV conversion failed"; exit 1; }
+echo "Piper native Termux Hindi PASS: $WAV"
+echo "Voices installed: Pratham + Priyamvada"
