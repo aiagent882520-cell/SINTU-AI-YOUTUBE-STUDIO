@@ -274,7 +274,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
   let chatHistory = [], chatEnabled = false;
   let chatController = null;
   const stopChat = document.createElement("button");
-  stopChat.type = "button"; stopChat.textContent = "■ Stop"; stopChat.hidden = true;
+  stopChat.type = "button"; stopChat.textContent = "■ Stop"; stopChat.disabled = true;
   stopChat.onclick = () => { if (chatController) chatController.abort(); };
   $("agentReset").insertAdjacentElement("afterend", stopChat);
   const chatToggle = document.createElement("button");
@@ -342,7 +342,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
           say("Agent", "PDF reference: " + pdf.name + " · " + extracted.note);
         }
         chatController = new AbortController();
-        stopChat.hidden = false;
+        stopChat.disabled = false;
         const result = await api("/api/studio-flow/guide/chat", {...json("POST", {message: chatMessage, history: chatHistory}), signal: chatController.signal});
         if (pdfs.length) { composerFiles.splice(0, composerFiles.length); drawChips(); }
         say("Agent · " + result.provider, result.output);
@@ -352,7 +352,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       } catch (e) {
         if (e.name === "AbortError") say("Agent", "Chat stopped.");
         else throw e;
-      } finally { agentBusy = false; chatController = null; stopChat.hidden = true; }
+      } finally { agentBusy = false; chatController = null; stopChat.disabled = true; }
       return;
     }
     if (guideHelp(input)) {
