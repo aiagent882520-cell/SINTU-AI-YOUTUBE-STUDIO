@@ -21,9 +21,17 @@ curl -fL --retry 3 "$URL" -o "$DEB"
 rm -rf "$PIPER_HOME"
 mkdir -p "$PIPER_HOME"
 dpkg-deb -x "$DEB" "$PIPER_HOME"
-PIPER_BIN="$PIPER_HOME/usr/bin/piper"
-PIPER_LIB="$PIPER_HOME/usr/lib"
-[ -x "$PIPER_BIN" ] || { echo "ERROR: Piper binary missing inside downloaded package"; exit 1; }
+# Termux .deb payloads are commonly rooted at data/data/com.termux/files/usr,
+# not Debian's conventional usr/ prefix. Discover the actual packaged paths.
+PIPER_BIN="$(find "$PIPER_HOME" -type f -path '*/bin/piper' -print -quit)"
+PIPER_LIB="$(find "$PIPER_HOME" -type f -name 'libonnxruntime.so' -printf '%h\\n' 2>/dev/null | head -n 1)"
+[ -n "$PIPER_BIN" ] && [ -x "$PIPER_BIN" ] || {
+  echo "ERROR: Piper binary not found in extracted package; package contents:"
+  find "$PIPER_HOME" -maxdepth 8 -type f | head -n 60
+  exit 1
+}
+[ -n "$PIPER_LIB" ] || PIPER_LIB="$(dirname "$PIPER_BIN")/../lib"
+
 mkdir -p "$HOME/.sintu/bin"
 cat > "$HOME/.sintu/bin/piper" <<'EOF'
 #!/data/data/com.termux/files/usr/bin/sh
