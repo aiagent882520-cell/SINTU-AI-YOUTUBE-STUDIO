@@ -468,7 +468,7 @@ def _generate_piper_mp3(text: str, voice: str, rate: str, output: Path) -> tuple
     try:
         speed = max(0.5, min(2.0, 1 + int(rate.rstrip("%")) / 100))
         subprocess.run([sys.executable, "-m", "piper", "-m", str(model), "-f", str(wav),
-                        "--length-scale", str(1 / speed)], input=text + "\\n", text=True,
+                        "--length-scale", str(1 / speed)], input=text + "\n", text=True,
                        capture_output=True, timeout=180, check=True)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-codec:a",
                         "libmp3lame", "-q:a", "3", str(output)], capture_output=True, timeout=90, check=True)
