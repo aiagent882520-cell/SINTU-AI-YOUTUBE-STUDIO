@@ -1282,10 +1282,13 @@ def _run_render_command(command: list[str], timeout: int = 900, cwd: Path | None
     if result.returncode != 0:
         reason = (result.stderr or result.stdout or "unknown FFmpeg error").strip()[-1200:]
         srt_path = working_directory / "captions.srt"
+        srt_exists = os.path.exists(srt_path)
+        srt_size_bytes = srt_path.stat().st_size if srt_exists and srt_path.is_file() else None
         diagnostics = (
             f" | command={shlex.join([str(part) for part in command])}"
             f" | cwd={working_directory}"
-            f" | os.path.exists(srt_path)={os.path.exists(srt_path)}"
+            f" | os.path.exists(srt_path)={srt_exists}"
+            f" | srt_size_bytes={srt_size_bytes}"
             f" | srt_path={srt_path}"
         )
         raise HTTPException(status_code=502, detail=f"FFmpeg render असफल हुआ: {reason}{diagnostics}")
@@ -1701,7 +1704,10 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             # libass does not need to parse a temporary absolute path.
             if not srt_copy.is_file() or srt_copy.stat().st_size == 0:
                 raise HTTPException(status_code=500, detail=f"Subtitle file missing before FFmpeg: {srt_copy}")
-            subtitle_filter = "subtitles=filename=captions.srt:force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
+            # libass resolves subtitle files independently of subprocess cwd on some FFmpeg builds.
+            # Pass an explicitly escaped absolute path to the subtitles filter.
+            subtitle_filter_path = _escape_subtitle_filter_path(srt_copy)
+            subtitle_filter = f"subtitles=filename='{subtitle_filter_path}':force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
             actual_render_duration = max(0.1, actual_render_duration)
             custom_audio_id = workspace.get("custom_audio_asset_id") if workspace else None
             custom_audio = None
