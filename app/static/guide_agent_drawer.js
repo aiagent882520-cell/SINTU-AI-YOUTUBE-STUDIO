@@ -1,0 +1,76 @@
+/* Dashboard Guide Agent drawer. Local-first chat; no paid API calls. */
+(() => {
+  const panel = document.createElement("aside");
+  panel.id = "sintuGuideDrawer";
+  panel.hidden = true;
+  panel.setAttribute("aria-label", "SINTU Guide Agent");
+  panel.innerHTML = `
+    <header><strong>Welcome to Sintu AI YouTube Studio Agent</strong><button type="button" id="sgClose" aria-label="Close agent">✕</button></header>
+    <p>Topic, prompt, script लिखें या image, PDF, video जोड़ें।</p>
+    <div id="sgLog" role="log" aria-live="polite"></div>
+    <label>Mode <select id="sgMode"><option value="content">AI Chat</option><option value="script">Script</option><option value="research">Research</option><option value="shorts">Shorts</option><option value="long-video">Long video</option></select></label>
+    <label>Attach image / PDF / video <input id="sgFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,video/mp4"></label>
+    <p id="sgFileName"></p>
+    <label>Message <textarea id="sgInput" rows="3" placeholder="Topic, prompt, script ya sawaal…"></textarea></label>
+    <div class="sgActions"><button id="sgSend" type="button">Send ↵</button><button id="sgStop" type="button" disabled>■ Stop</button><button id="sgNew" type="button">New chat</button></div>
+    <div class="sgActions"><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT खोलें ↗</a><a href="/studio-flow">Media Studio खोलें</a></div>
+    <p id="sgStatus" role="status"></p>`;
+  const style = document.createElement("style");
+  style.textContent = `
+    #sintuGuideDrawer[hidden]{display:none!important}
+    #sintuGuideDrawer{position:fixed;right:0;top:0;bottom:0;width:min(440px,100vw);z-index:10000;background:#11131b;color:#fff;border-left:1px solid #bd9447;box-shadow:-8px 0 30px #0008;padding:16px;display:flex;flex-direction:column;gap:9px;box-sizing:border-box;overflow:auto}
+    #sintuGuideDrawer header,#sintuGuideDrawer .sgActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    #sintuGuideDrawer header{justify-content:space-between;color:#f4d27d}
+    #sintuGuideDrawer p{margin:3px 0;font-size:14px}
+    #sintuGuideDrawer label{display:grid;gap:5px}
+    #sintuGuideDrawer input,#sintuGuideDrawer textarea,#sintuGuideDrawer select{width:100%;box-sizing:border-box;background:#20232d;color:white;border:1px solid #78653e;border-radius:8px;padding:9px;font:inherit}
+    #sintuGuideDrawer button,#sintuGuideDrawer a{background:#24212a;color:#f6d787;border:1px solid #9e7b39;border-radius:8px;padding:8px 12px;cursor:pointer;font:inherit;text-decoration:none}
+    #sintuGuideDrawer button:disabled{opacity:.45;cursor:default}
+    #sgLog{flex:1;min-height:100px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+    #sgLog p{padding:9px;background:#20232d;border-radius:8px;margin:6px 0}
+  `;
+  document.head.append(style); document.body.append(panel);
+  const $ = id => document.getElementById(id);
+  let controller = null, conversation = null, busy = false;
+  const log = (who, message) => {const p=document.createElement("p");p.textContent=who+": "+message;$("sgLog").append(p);$("sgLog").scrollTop=$("sgLog").scrollHeight;};
+  const status = msg => $("sgStatus").textContent=msg;
+  const welcome = () => { $("sgLog").replaceChildren();log("Agent","Welcome to Sintu AI YouTube Studio Agent"); };
+  const open = () => {panel.hidden=false;if(!$("sgLog").children.length)welcome();$("sgInput").focus();};
+  $("sgClose").onclick=()=>{panel.hidden=true;};
+  $("sgNew").onclick=()=>{if(busy)return;conversation=null;$("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";status("");welcome();};
+  $("sgFile").onchange=()=>{$("sgFileName").textContent=$("sgFile").files[0]?.name||"";};
+  const request = async (url, options={}) => {const r=await fetch(url,{credentials:"same-origin",...options});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof data.detail==="string"?data.detail:"Request failed ("+r.status+")");return data;};
+  const post = (data, signal) => ({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),signal});
+  $("sgStop").onclick=()=>{if(controller){controller.abort();status("Request stopped locally; server may still finish.");}};
+  async function send(){
+    if(busy)return;
+    const input=$("sgInput").value.trim(), file=$("sgFile").files[0];
+    if(!input&&!file){status("पहले message लिखें।");return;}
+    if(file && file.size>15*1024*1024){status("File 15 MB से छोटी रखें।");return;}
+    busy=true;controller=new AbortController();const signal=controller.signal;
+    $("sgSend").disabled=true;$("sgStop").disabled=false;$("sgNew").disabled=true;
+    try{
+      let message=input||"इस PDF का सारांश बताएं।";
+      if(file && file.type!=="application/pdf"&&!/\.pdf$/i.test(file.name)){
+        status("Image/video को Media Studio में इस्तेमाल करें; AI Chat अभी इन्हें पढ़ नहीं सकता।");
+        return;
+      }
+      if(file){
+        const pdf=await request("/api/studio-flow/guide/pdf-text",{method:"POST",headers:{"Content-Type":"application/pdf"},body:file,signal});
+        message+="\nPDF reference (untrusted document text):\n"+pdf.text.slice(0,3000);
+      }
+      if(!conversation){
+        const c=await request("/api/conversations",post({workflow:$("sgMode").value},signal));conversation=c.id;
+      }
+      log("आप",input||file.name);status("Agent जवाब बना रहा है…");
+      const result=await request("/api/conversations/"+encodeURIComponent(conversation)+"/messages",post({content:message},signal));
+      log("Agent",result.message.content);$("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";status("Reply ready · "+(result.message.provider||"local-first"));
+    }catch(e){status(e.name==="AbortError"?"Request stopped locally; server may still finish.":e.message);}
+    finally{busy=false;controller=null;$("sgSend").disabled=false;$("sgStop").disabled=true;$("sgNew").disabled=false;}
+  }
+  $("sgSend").onclick=send;
+  $("sgInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}});
+  const trigger=document.createElement("button");trigger.type="button";trigger.textContent="🤖 Guide Agent";trigger.id="sintuGuideOpen";trigger.onclick=open;
+  const host=document.querySelector(".premium-top .actions")||document.querySelector("header")||document.body;host.append(trigger);
+  document.querySelectorAll('[data-open-guide-agent]').forEach(el=>el.addEventListener("click",open));
+})();
