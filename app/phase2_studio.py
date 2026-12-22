@@ -473,7 +473,7 @@ def _build_timeline_srt(scenes: list[dict], durations: list[float], transitions:
             cursor -= min(overlap, max(0.0, span - 0.1))
     if not entries:
         raise ValueError("किसी भी scene में dialogue_or_narration नहीं मिला।")
-    return "\\n\\n".join(entries) + "\\n"
+    return "\n\n".join(entries) + "\n"
 
 
 def _safe_store(path: Path, base: Path):
