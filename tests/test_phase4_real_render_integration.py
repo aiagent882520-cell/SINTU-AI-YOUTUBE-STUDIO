@@ -29,6 +29,36 @@ def test_subtitle_filter_path_uses_ffmpeg_filter_escaping_without_nested_quotes(
     assert expression.startswith("subtitles=/")
 
 
+
+
+@pytest.mark.skipif(not FFMPEG, reason="FFmpeg is required to validate SRT demuxing")
+def test_timeline_srt_uses_real_newlines_and_is_accepted_by_ffmpeg(tmp_path):
+    generated = phase2_studio._build_timeline_srt(
+        [
+            {"dialogue_or_narration": "पहला दृश्य।"},
+            {"dialogue_or_narration": "दूसरा दृश्य।"},
+        ],
+        [1.2, 1.2],
+        ["cut"],
+    )
+    assert "\\\\n" not in generated
+    assert generated == (
+        "1\n00:00:00,000 --> 00:00:01,200\nपहला दृश्य।\n\n"
+        "2\n00:00:01,200 --> 00:00:02,400\nदूसरा दृश्य।\n"
+    )
+    subtitle = tmp_path / "captions.srt"
+    subtitle.write_text(generated, encoding="utf-8", newline="\n")
+    parsed = subprocess.run(
+        [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "srt",
+         "-i", str(subtitle), "-f", "null", "-"],
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    assert parsed.returncode == 0, (
+        f"FFmpeg rejected generated SRT: {parsed.stderr}; "
+        f"srt_repr={subtitle.read_text(encoding='utf-8', errors='replace')!r}"
+    )
+
+
 @pytest.mark.skipif(not FFMPEG or not FFPROBE, reason="FFmpeg and FFprobe are required")
 def test_phase4_project_endpoint_renders_and_decodes_real_mp4(monkeypatch, tmp_path):
     # Fail early with a clear skip if this FFmpeg build lacks the required encoders.
