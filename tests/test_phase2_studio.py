@@ -1427,6 +1427,7 @@ def test_native_piper_generates_mp3_with_private_termux_runtime(monkeypatch, tmp
     piper_bin = tmp_path / ".sintu" / "bin" / "piper"
     piper_bin.parent.mkdir(parents=True)
     piper_bin.write_text("#!/bin/sh\\n", encoding="utf-8")
+    monkeypatch.setenv("PIPER_EXECUTABLE", str(piper_bin))
     runtime_lib = tmp_path / ".sintu" / "piper-native" / "data" / "usr" / "lib"
     runtime_lib.mkdir(parents=True)
     (runtime_lib / "libonnxruntime.so").write_bytes(b"runtime")
