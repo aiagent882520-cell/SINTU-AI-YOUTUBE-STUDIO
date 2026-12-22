@@ -1483,6 +1483,7 @@ def test_native_piper_rejects_missing_hindi_model(monkeypatch, tmp_path):
 
 def test_project_voice_route_runs_piper_for_each_scene_and_times_srt_from_mp3(monkeypatch, tmp_path):
     c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "phase2-audio")
     project_id = create_project(c)
     monkeypatch.setenv("SINTU_TTS_ENGINE", "piper")
     generated = []
