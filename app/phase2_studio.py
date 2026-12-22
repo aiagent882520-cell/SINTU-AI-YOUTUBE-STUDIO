@@ -462,7 +462,7 @@ def _build_timeline_srt(scenes: list[dict], durations: list[float], transitions:
             raise ValueError("Subtitle duration must be finite and positive.")
         if text:
             entries.append(
-                f"{len(entries) + 1}\\n{_srt_timestamp(cursor)} --> {_srt_timestamp(cursor + span)}\\n{text}"
+                f"{len(entries) + 1}\n{_srt_timestamp(cursor)} --> {_srt_timestamp(cursor + span)}\n{text}"
             )
         cursor += span
         if index <= len(transitions):
@@ -1284,11 +1284,36 @@ def _run_render_command(command: list[str], timeout: int = 900, cwd: Path | None
         srt_path = working_directory / "captions.srt"
         srt_exists = os.path.exists(srt_path)
         srt_size_bytes = srt_path.stat().st_size if srt_exists and srt_path.is_file() else None
+        try:
+            srt_repr = repr(srt_path.read_text(encoding="utf-8", errors="replace")) if srt_exists else None
+        except OSError as exc:
+            srt_repr = f"<read failed: {type(exc).__name__}: {exc}>"
+        force_style = next(
+            (part.split("force_style=", 1)[1] for part in command if "force_style=" in str(part)),
+            None,
+        )
+        srt_validation = None
+        if srt_exists:
+            try:
+                validation = subprocess.run(
+                    [str(command[0]), "-hide_banner", "-loglevel", "error",
+                     "-f", "srt", "-i", str(srt_path), "-f", "null", "-"],
+                    capture_output=True, text=True, timeout=15, check=False,
+                )
+                srt_validation = {
+                    "returncode": validation.returncode,
+                    "stderr": (validation.stderr or "").strip()[-800:],
+                }
+            except (OSError, subprocess.SubprocessError) as exc:
+                srt_validation = {"error": f"{type(exc).__name__}: {exc}"}
         diagnostics = (
             f" | command={shlex.join([str(part) for part in command])}"
             f" | cwd={working_directory}"
             f" | os.path.exists(srt_path)={srt_exists}"
             f" | srt_size_bytes={srt_size_bytes}"
+            f" | srt_repr={srt_repr}"
+            f" | force_style={force_style}"
+            f" | srt_demux_validation={srt_validation}"
             f" | srt_path={srt_path}"
         )
         raise HTTPException(status_code=502, detail=f"FFmpeg render असफल हुआ: {reason}{diagnostics}")
