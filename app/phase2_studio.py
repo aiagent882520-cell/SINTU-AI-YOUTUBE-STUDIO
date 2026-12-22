@@ -16,6 +16,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import shlex
 import tempfile
 import uuid
 import urllib.error
@@ -1267,11 +1268,12 @@ def _write_render_subtitles(work: Path, content: str) -> Path:
 
 
 def _run_render_command(command: list[str], timeout: int = 900, cwd: Path | None = None):
-    """Run FFmpeg with an optional working directory for stable relative asset paths."""
+    """Run FFmpeg and include reproducible file/path diagnostics on failure."""
+    working_directory = Path(cwd).resolve() if cwd is not None else Path.cwd().resolve()
     try:
         result = subprocess.run(
             command, capture_output=True, text=True, timeout=timeout,
-            check=False, cwd=str(cwd) if cwd is not None else None,
+            check=False, cwd=str(working_directory),
         )
     except FileNotFoundError:
         raise HTTPException(status_code=503, detail="FFmpeg/FFprobe उपलब्ध नहीं है। Termux में pkg install ffmpeg करें।") from None
@@ -1279,7 +1281,14 @@ def _run_render_command(command: list[str], timeout: int = 900, cwd: Path | None
         raise HTTPException(status_code=504, detail="FFmpeg render 15 मिनट में पूरा नहीं हुआ। Scenes कम करके फिर प्रयास करें।") from None
     if result.returncode != 0:
         reason = (result.stderr or result.stdout or "unknown FFmpeg error").strip()[-1200:]
-        raise HTTPException(status_code=502, detail=f"FFmpeg render असफल हुआ: {reason}")
+        srt_path = working_directory / "captions.srt"
+        diagnostics = (
+            f" | command={shlex.join([str(part) for part in command])}"
+            f" | cwd={working_directory}"
+            f" | os.path.exists(srt_path)={os.path.exists(srt_path)}"
+            f" | srt_path={srt_path}"
+        )
+        raise HTTPException(status_code=502, detail=f"FFmpeg render असफल हुआ: {reason}{diagnostics}")
     job_id = getattr(_RENDER_LOCAL, "job_id", None)
     if job_id:
         with _RENDER_JOBS_LOCK:
@@ -1688,9 +1697,11 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                     [edit.get("transition", "crossfade") for edit in edits[:-1]],
                 ),
             )
-            # Resolve a simple relative filename from cwd=work, avoiding absolute
-            # temp-path parsing differences in FFmpeg's subtitles/libass filter.
-            subtitle_filter = f"subtitles=filename='{srt_copy.as_posix()}':force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
+            # FFmpeg runs with cwd=work below; use the verified local filename so
+            # libass does not need to parse a temporary absolute path.
+            if not srt_copy.is_file() or srt_copy.stat().st_size == 0:
+                raise HTTPException(status_code=500, detail=f"Subtitle file missing before FFmpeg: {srt_copy}")
+            subtitle_filter = "subtitles=filename=captions.srt:force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
             actual_render_duration = max(0.1, actual_render_duration)
             custom_audio_id = workspace.get("custom_audio_asset_id") if workspace else None
             custom_audio = None
