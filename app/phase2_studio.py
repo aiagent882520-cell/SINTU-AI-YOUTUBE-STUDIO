@@ -458,29 +458,41 @@ def _scene_text(scene: dict, require_devanagari: bool = False) -> str:
 
 
 def _generate_piper_mp3(text: str, voice: str, rate: str, output: Path) -> tuple[int, list[dict]]:
-    """Optional local neural TTS. No network or paid fallback; subtitles use scene duration."""
-    import sys
+    """Use native Termux Piper CLI (Bionic); its output is float32 raw PCM at 22050 Hz."""
+    import shutil
     alias = "priyamvada" if voice == "hi-IN-SwaraNeural" else "pratham"
     model = Path.home() / ".sintu" / "voices" / "hindi" / f"hi_IN-{alias}-medium.onnx"
+    executable = shutil.which(os.getenv("PIPER_EXECUTABLE", "piper"))
+    if not executable:
+        raise HTTPException(status_code=503, detail="Native Termux Piper missing. Run scripts/setup_piper_hindi_termux.sh.")
     if not model.is_file() or not Path(str(model) + ".json").is_file():
         raise HTTPException(status_code=503, detail="Piper Hindi model missing. Run scripts/setup_piper_hindi_termux.sh.")
-    wav = output.with_suffix(".piper.wav")
+    raw = output.with_suffix(".piper.raw")
+    env = dict(os.environ)
+    prefix = os.getenv("PREFIX", "")
+    if prefix:
+        env["LD_LIBRARY_PATH"] = prefix + "/lib:" + env.get("LD_LIBRARY_PATH", "")
+        espeak_data = Path(prefix) / "share" / "espeak-ng-data"
+        if espeak_data.is_dir():
+            env["ESPEAK_DATA_PATH"] = str(espeak_data)
+    env["PIPER_VOICE_PATH"] = str(model.parent)
     try:
-        speed = max(0.5, min(2.0, 1 + int(rate.rstrip("%")) / 100))
-        subprocess.run([sys.executable, "-m", "piper", "-m", str(model), "-f", str(wav),
-                        "--length-scale", str(1 / speed)], input=text + "\n", text=True,
-                       capture_output=True, timeout=180, check=True)
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-codec:a",
-                        "libmp3lame", "-q:a", "3", str(output)], capture_output=True, timeout=90, check=True)
+        subprocess.run([executable, "-m", model.stem, "-f", str(raw)],
+                       input=text + "\\n", text=True, capture_output=True,
+                       timeout=180, check=True, env=env)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", "22050",
+                        "-ac", "1", "-i", str(raw), "-codec:a", "libmp3lame",
+                        "-q:a", "3", str(output)], capture_output=True, timeout=90, check=True)
         size = output.stat().st_size
         if size < 128:
             raise ValueError("empty Piper audio")
         return size, []
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         output.unlink(missing_ok=True)
-        raise HTTPException(status_code=503, detail="Local Piper Hindi failed: " + type(exc).__name__) from None
+        detail = str(exc).strip().replace("\\n", " ")[:180]
+        raise HTTPException(status_code=503, detail="Local Piper Hindi failed: " + type(exc).__name__ + (": " + detail if detail else "")) from None
     finally:
-        wav.unlink(missing_ok=True)
+        raw.unlink(missing_ok=True)
 
 
 def _generate_edge_mp3_with_boundaries(text: str, voice: str, rate: str, output: Path) -> tuple[int, list[dict]]:
