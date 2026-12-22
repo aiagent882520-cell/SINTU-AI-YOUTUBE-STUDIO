@@ -478,7 +478,7 @@ def _generate_piper_mp3(text: str, voice: str, rate: str, output: Path) -> tuple
     env["PIPER_VOICE_PATH"] = str(model.parent)
     try:
         subprocess.run([executable, "-m", model.stem, "-f", str(raw)],
-                       input=text + "\\n", text=True, capture_output=True,
+                       input=text + "\n", text=True, capture_output=True,
                        timeout=180, check=True, env=env)
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", "22050",
                         "-ac", "1", "-i", str(raw), "-codec:a", "libmp3lame",
