@@ -41,7 +41,7 @@ def test_timeline_srt_uses_real_newlines_and_is_accepted_by_ffmpeg(tmp_path):
         [1.2, 1.2],
         ["cut"],
     )
-    assert "\n" not in generated
+    assert "\\n" not in generated
     assert generated == (
         "1\n00:00:00,000 --> 00:00:01,200\nपहला दृश्य।\n\n"
         "2\n00:00:01,200 --> 00:00:02,400\nदूसरा दृश्य।\n"
