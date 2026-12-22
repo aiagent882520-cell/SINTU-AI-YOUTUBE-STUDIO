@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 import pytest
@@ -552,6 +553,7 @@ def test_auto_produce_fails_closed_for_all_seven_loaded_scenes(monkeypatch, tmp_
 
 
 def test_edge_tts_retries_transient_stream_failure_and_keeps_word_boundaries(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_TTS_ENGINE", "edge")
     import sys
     import types
 
@@ -580,6 +582,7 @@ def test_edge_tts_retries_transient_stream_failure_and_keeps_word_boundaries(mon
 
 
 def test_edge_tts_failure_returns_json_safe_reason_after_three_attempts(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_TTS_ENGINE", "edge")
     import sys
     import types
 
