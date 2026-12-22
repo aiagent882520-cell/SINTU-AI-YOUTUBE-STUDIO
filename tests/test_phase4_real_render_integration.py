@@ -20,6 +20,15 @@ FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
 
 
+def test_subtitle_filter_path_uses_ffmpeg_filter_escaping_without_nested_quotes(tmp_path):
+    subtitle = tmp_path / "captions with spaces.srt"
+    escaped = phase2_studio._escape_subtitle_filter_path(subtitle)
+    expression = f"subtitles={escaped}:force_style='FontName=Noto Sans Devanagari,FontSize=24'"
+    assert escaped == str(subtitle.resolve())
+    assert "filename='" not in expression
+    assert expression.startswith("subtitles=/")
+
+
 @pytest.mark.skipif(not FFMPEG or not FFPROBE, reason="FFmpeg and FFprobe are required")
 def test_phase4_project_endpoint_renders_and_decodes_real_mp4(monkeypatch, tmp_path):
     # Fail early with a clear skip if this FFmpeg build lacks the required encoders.
