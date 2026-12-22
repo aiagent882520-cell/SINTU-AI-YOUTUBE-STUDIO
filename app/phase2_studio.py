@@ -214,6 +214,10 @@ def _tts_provider_label() -> str:
     return "Piper local (offline)" if os.getenv("SINTU_TTS_ENGINE", "edge").strip().lower() == "piper" else "Microsoft Edge TTS online"
 
 
+def _tts_model_label() -> str:
+    return "Piper Hindi medium (Pratham/Priyamvada)" if os.getenv("SINTU_TTS_ENGINE", "edge").strip().lower() == "piper" else "Microsoft Neural Hindi"
+
+
 def _subtitle_timing_label() -> str:
     if os.getenv("SINTU_TTS_ENGINE", "edge").strip().lower() == "piper":
         return "Scene-level captions timed to each MP3's actual FFprobe duration; Piper does not emit word boundaries."
@@ -238,7 +242,7 @@ def _audio_duration_seconds(path: Path, boundary_duration: float | None = None) 
         return round(boundary_duration, 3), "edge_tts_word_boundary_span"
     raise HTTPException(
         status_code=503,
-        detail="MP3 की वास्तविक duration नहीं पढ़ी जा सकी। FFprobe या Edge TTS WordBoundary timestamps उपलब्ध कराएँ; planned duration से गलत SRT नहीं बनाया गया।",
+        detail="MP3 की वास्तविक duration नहीं पढ़ी जा सकी। FFprobe या TTS word timestamps उपलब्ध कराएँ; planned duration से गलत SRT नहीं बनाया गया।",
     )
 
 
@@ -629,7 +633,7 @@ def _standalone_image_asset(raw: bytes, request: Request, metadata: dict):
 
 @router.post("/standalone/voice")
 def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
-    """Create standalone Hindi voice MP3 and WordBoundary-synchronized SRT."""
+    """Create standalone Hindi voice MP3 and MP3-duration-synchronized SRT."""
     ensure_schema()
     key = payload.voice.strip().casefold()
     if key not in VOICE_MAP:
@@ -656,7 +660,7 @@ def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
     voice_alias = "Pratham" if key in {"pratham", "male"} else "Priyamvada"
     audio_metadata = {
         "voice_alias": voice_alias, "voice_id": VOICE_MAP[key],
-        "provider": _tts_provider_label(), "model": "Neural Hindi",
+        "provider": _tts_provider_label(), "model": _tts_model_label(),
         "size_bytes": size, "rate": payload.rate, "standalone": True,
         "duration_seconds": duration, "duration_method": duration_method,
         "word_boundary_count": len(boundaries),
@@ -670,7 +674,7 @@ def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
     })
     return {
         "voice": key, "voice_alias": voice_alias, "voice_id": VOICE_MAP[key],
-        "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"),
+        "provider": _tts_provider_label(),
         "audio": [{"scene": 1, "asset_id": audio_id,
             "url": f"/api/phase2/assets/{audio_id}",
             "download_url": f"/api/phase2/assets/{audio_id}?download=1", **audio_metadata}],
@@ -894,7 +898,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
     srt_path = AUDIO_DIR / f"{uuid.uuid4().hex}.srt"
     srt_path.write_text(_build_audio_synced_srt(prepared), encoding="utf-8")
     subtitle_id = _save_asset(owner, project_id, 0, "subtitle", srt_path, {
-        "format": "SRT", "timing": "Edge TTS WordBoundary offsets grouped into readable cues; MP3 duration is the scene timeline",
+        "format": "SRT", "timing": _subtitle_timing_label(),
         "provider": "SINTU local subtitle formatter",
     })
 
@@ -919,7 +923,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
         "subtitle": {
             "asset_id": subtitle_id, "url": f"/api/phase2/assets/{subtitle_id}",
             "download_url": f"/api/phase2/assets/{subtitle_id}?download=1",
-            "timing": "WordBoundary-synchronized cues; scene offsets follow actual MP3 duration.",
+            "timing": _subtitle_timing_label(),
         },
         "images": images,
         "notice": "Hindi MP3/SRT तैयार हुए और हर scene की image Cloudflare Workers AI FLUX.1 schnell से बनी। Wikimedia/Procedural fallback disabled है।",
