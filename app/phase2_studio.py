@@ -457,7 +457,35 @@ def _scene_text(scene: dict, require_devanagari: bool = False) -> str:
     return text
 
 
+def _generate_piper_mp3(text: str, voice: str, rate: str, output: Path) -> tuple[int, list[dict]]:
+    """Optional local neural TTS. No network or paid fallback; subtitles use scene duration."""
+    import sys
+    alias = "priyamvada" if voice == "hi-IN-SwaraNeural" else "pratham"
+    model = Path.home() / ".sintu" / "voices" / "hindi" / f"hi_IN-{alias}-medium.onnx"
+    if not model.is_file() or not Path(str(model) + ".json").is_file():
+        raise HTTPException(status_code=503, detail="Piper Hindi model missing. Run scripts/setup_piper_hindi_termux.sh.")
+    wav = output.with_suffix(".piper.wav")
+    try:
+        speed = max(0.5, min(2.0, 1 + int(rate.rstrip("%")) / 100))
+        subprocess.run([sys.executable, "-m", "piper", "-m", str(model), "-f", str(wav),
+                        "--length-scale", str(1 / speed)], input=text + "\\n", text=True,
+                       capture_output=True, timeout=180, check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-codec:a",
+                        "libmp3lame", "-q:a", "3", str(output)], capture_output=True, timeout=90, check=True)
+        size = output.stat().st_size
+        if size < 128:
+            raise ValueError("empty Piper audio")
+        return size, []
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        output.unlink(missing_ok=True)
+        raise HTTPException(status_code=503, detail="Local Piper Hindi failed: " + type(exc).__name__) from None
+    finally:
+        wav.unlink(missing_ok=True)
+
+
 def _generate_edge_mp3_with_boundaries(text: str, voice: str, rate: str, output: Path) -> tuple[int, list[dict]]:
+    if os.getenv("SINTU_TTS_ENGINE", "edge").strip().lower() == "piper":
+        return _generate_piper_mp3(text, voice, rate, output)
     """Stream Edge TTS MP3 and WordBoundary events together for accurate subtitle timing."""
     try:
         import edge_tts
@@ -599,7 +627,7 @@ def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
     voice_alias = "Pratham" if key in {"pratham", "male"} else "Priyamvada"
     audio_metadata = {
         "voice_alias": voice_alias, "voice_id": VOICE_MAP[key],
-        "provider": "Microsoft Edge TTS online", "model": "Neural Hindi",
+        "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"), "model": "Neural Hindi",
         "size_bytes": size, "rate": payload.rate, "standalone": True,
         "duration_seconds": duration, "duration_method": duration_method,
         "word_boundary_count": len(boundaries),
@@ -613,7 +641,7 @@ def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
     })
     return {
         "voice": key, "voice_alias": voice_alias, "voice_id": VOICE_MAP[key],
-        "provider": "Microsoft Edge TTS online",
+        "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"),
         "audio": [{"scene": 1, "asset_id": audio_id,
             "url": f"/api/phase2/assets/{audio_id}",
             "download_url": f"/api/phase2/assets/{audio_id}?download=1", **audio_metadata}],
@@ -750,7 +778,7 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
     for item in generated:
         metadata = {
             "voice_alias": "Pratham" if key in {"pratham", "male"} else "Priyamvada",
-            "voice_id": voice_id, "provider": "Microsoft Edge TTS online",
+            "voice_id": voice_id, "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"),
             "model": "Neural Hindi", "scene": item["scene"],
             "size_bytes": item["size_bytes"], "rate": payload.rate,
             "duration_seconds": item["duration_seconds"],
@@ -771,7 +799,7 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
         "provider": "SINTU local subtitle formatter",
     })
     return {"project_id": project_id, "voice": key, "voice_id": voice_id,
-        "provider": "Microsoft Edge TTS online", "audio": audio_assets,
+        "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"), "audio": audio_assets,
         "subtitle": {"asset_id": srt_id, "url": f"/api/phase2/assets/{srt_id}",
             "download_url": f"/api/phase2/assets/{srt_id}?download=1",
             "timing": "WordBoundary-synchronized cues; scene offsets follow actual MP3 duration."},
@@ -820,7 +848,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
     for item in prepared:
         metadata = {
             "voice_alias": "Pratham" if key in {"pratham", "male"} else "Priyamvada",
-            "voice_id": VOICE_MAP[key], "provider": "Microsoft Edge TTS online",
+            "voice_id": VOICE_MAP[key], "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"),
             "model": "Neural Hindi", "scene": item["scene"],
             "size_bytes": item["size_bytes"], "rate": payload.rate,
             "duration_seconds": item["duration_seconds"],
@@ -857,7 +885,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
     return {
         "project_id": project_id, "mode": "zero_cost_auto",
         "voice": key, "voice_id": VOICE_MAP[key],
-        "provider": "Microsoft Edge TTS online",
+        "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"),
         "audio": audio_assets,
         "subtitle": {
             "asset_id": subtitle_id, "url": f"/api/phase2/assets/{subtitle_id}",
