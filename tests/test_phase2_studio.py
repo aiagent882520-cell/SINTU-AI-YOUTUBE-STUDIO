@@ -1480,3 +1480,43 @@ def test_native_piper_rejects_missing_hindi_model(monkeypatch, tmp_path):
         )
     assert exc.value.status_code == 503
     assert "Piper Hindi model missing" in exc.value.detail
+
+def test_project_voice_route_runs_piper_for_each_scene_and_times_srt_from_mp3(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setenv("SINTU_TTS_ENGINE", "piper")
+    generated = []
+    durations = iter(["3.250", "4.750"])
+
+    def fake_piper(text, voice, rate, output):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"ID3" + b"\\x00" * 160)
+        generated.append({"text": text, "voice": voice, "path": output})
+        return output.stat().st_size, []
+
+    def fake_ffprobe(command, **kwargs):
+        assert command[0] == "ffprobe"
+        return phase2_studio.SimpleNamespace(returncode=0, stdout=next(durations), stderr="")
+
+    monkeypatch.setattr(phase2_studio, "_generate_piper_mp3", fake_piper)
+    monkeypatch.setattr(phase2_studio.subprocess, "run", fake_ffprobe)
+
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/voice",
+        json={"voice": "pratham", "rate": "+0%"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["provider"] == "Piper local (offline)"
+    assert len(generated) == 2
+    assert len(data["audio"]) == 2
+    assert [item["duration_seconds"] for item in data["audio"]] == [3.25, 4.75]
+    assert all(item["duration_method"] == "ffprobe_mp3_duration" for item in data["audio"])
+    assert all(item["word_boundary_count"] == 0 for item in data["audio"])
+
+    subtitle = c.get(data["subtitle"]["url"])
+    assert subtitle.status_code == 200
+    assert "00:00:00,000 --> 00:00:03,250" in subtitle.text
+    assert "00:00:03,250 --> 00:00:08,000" in subtitle.text
+    assert "यह कहानी एक पुराने किले से शुरू होती है।" in subtitle.text
+    assert "नदी के किनारे एक प्राचीन नगर बसा था।" in subtitle.text
