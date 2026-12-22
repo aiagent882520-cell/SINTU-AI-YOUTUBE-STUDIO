@@ -27,5 +27,15 @@ printf '%s\n' 'नमस्ते, यह सिंटू स्टूडिय�
 test -s "$RAW" || { echo "ERROR: Piper produced no raw audio"; exit 1; }
 ffmpeg -v error -y -f f32le -ar 22050 -ac 1 -i "$RAW" "$WAV"
 test -s "$WAV" || { echo "ERROR: WAV conversion failed"; exit 1; }
+# Enable local Piper only after a real native Hindi smoke test passed.
+if [ -f .env ]; then
+  if grep -q '^SINTU_TTS_ENGINE=' .env; then
+    sed -i 's/^SINTU_TTS_ENGINE=.*/SINTU_TTS_ENGINE=piper/' .env
+  else
+    printf '\\nSINTU_TTS_ENGINE=piper\\n' >> .env
+  fi
+else
+  printf 'SINTU_TTS_ENGINE=piper\\n' > .env
+fi
 echo "Piper native Termux Hindi PASS: $WAV"
 echo "Voices installed: Pratham + Priyamvada"
