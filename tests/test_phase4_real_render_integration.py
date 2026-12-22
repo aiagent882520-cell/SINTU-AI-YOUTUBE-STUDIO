@@ -116,10 +116,16 @@ def test_phase4_project_endpoint_renders_and_decodes_real_mp4(monkeypatch, tmp_p
     assert result["audio_stream_verified"] is True
     assert result["width"] == 1280 and result["height"] == 720
     assert result["size_bytes"] > 1000
-    verification = result.get("ffprobe_verification") or {}
-    assert verification.get("verified") is True, verification
-    assert verification.get("decode_ok") is True, verification
-    assert verification.get("video_codec") == "h264", verification
-    assert verification.get("audio_codec") == "aac", verification
+    with phase2_studio._connect() as conn:
+        row = conn.execute(
+            "SELECT metadata_json FROM phase2_assets WHERE id=? AND owner_username=?",
+            (result["asset_id"], "render-owner"),
+        ).fetchone()
+    assert row is not None
+    verification = json.loads(row["metadata_json"])["ffprobe_verification"]
+    assert verification["verified"] is True, verification
+    assert verification["decode_ok"] is True, verification
+    assert verification["video_codec"] == "h264", verification
+    assert verification["audio_codec"] == "aac", verification
     assert client.get(result["url"]).status_code == 200
     assert client.get(result["url"], headers={"x-test-user": "not-owner"}).status_code == 404
