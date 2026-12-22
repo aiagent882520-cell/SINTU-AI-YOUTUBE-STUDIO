@@ -210,6 +210,16 @@ class AutoFilmRequest(BaseModel):
     aspect: str = Field(default="landscape", pattern=r"^(landscape|portrait)$")
 
 
+def _tts_provider_label() -> str:
+    return "Piper local (offline)" if os.getenv("SINTU_TTS_ENGINE", "edge").strip().lower() == "piper" else "Microsoft Edge TTS online"
+
+
+def _subtitle_timing_label() -> str:
+    if os.getenv("SINTU_TTS_ENGINE", "edge").strip().lower() == "piper":
+        return "Scene-level captions timed to each MP3's actual FFprobe duration; Piper does not emit word boundaries."
+    return "Edge TTS WordBoundary timestamps with actual MP3 duration"
+
+
 def _audio_duration_seconds(path: Path, boundary_duration: float | None = None) -> tuple[float, str]:
     """Use encoded MP3 duration, or Edge WordBoundary span; never planned scene time."""
     try:
@@ -233,7 +243,7 @@ def _audio_duration_seconds(path: Path, boundary_duration: float | None = None) 
 
 
 def _build_audio_synced_srt(prepared: list[dict], max_words: int = 7) -> str:
-    """Build readable SRT cues from Edge WordBoundary offsets on the actual MP3 timeline."""
+    """Build SRT cues from word boundaries, or scene text over actual MP3 duration."""
     entries = []
     timeline = 0.0
     for item in prepared:
@@ -646,7 +656,7 @@ def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
     voice_alias = "Pratham" if key in {"pratham", "male"} else "Priyamvada"
     audio_metadata = {
         "voice_alias": voice_alias, "voice_id": VOICE_MAP[key],
-        "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"), "model": "Neural Hindi",
+        "provider": _tts_provider_label(), "model": "Neural Hindi",
         "size_bytes": size, "rate": payload.rate, "standalone": True,
         "duration_seconds": duration, "duration_method": duration_method,
         "word_boundary_count": len(boundaries),
@@ -655,7 +665,7 @@ def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
     srt_path = AUDIO_DIR / f"{uuid.uuid4().hex}.srt"
     srt_path.write_text(srt_text, encoding="utf-8")
     subtitle_id = _save_asset(_owner(request), STANDALONE_PROJECT_ID, 0, "subtitle", srt_path, {
-        "format": "SRT", "timing": "Edge TTS WordBoundary timestamps with actual MP3 duration",
+        "format": "SRT", "timing": _subtitle_timing_label(),
         "provider": "SINTU local subtitle formatter", "standalone": True,
     })
     return {
@@ -666,8 +676,8 @@ def create_standalone_voice(payload: StandaloneVoiceRequest, request: Request):
             "download_url": f"/api/phase2/assets/{audio_id}?download=1", **audio_metadata}],
         "subtitle": {"asset_id": subtitle_id, "url": f"/api/phase2/assets/{subtitle_id}",
             "download_url": f"/api/phase2/assets/{subtitle_id}?download=1",
-            "timing": "WordBoundary-synchronized captions; actual MP3 duration"},
-        "notice": "Edge TTS ऑनलाइन है। SRT वास्तविक MP3 duration और WordBoundary timestamps से synchronized है।",
+            "timing": _subtitle_timing_label()},
+        "notice": ("Piper local offline voice तैयार है। SRT captions वास्तविक MP3 duration से timed हैं।" if os.getenv("SINTU_TTS_ENGINE", "edge").strip().lower() == "piper" else "Edge TTS ऑनलाइन है। SRT वास्तविक MP3 duration और WordBoundary timestamps से synchronized है।"),
     }
 
 
@@ -814,15 +824,15 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
     srt_path = AUDIO_DIR / f"{uuid.uuid4().hex}.srt"
     srt_path.write_text(_build_audio_synced_srt(generated), encoding="utf-8")
     srt_id = _save_asset(owner, project_id, 0, "subtitle", srt_path, {
-        "format": "SRT", "timing": "Edge TTS WordBoundary offsets grouped into readable cues; MP3 duration is the scene timeline",
+        "format": "SRT", "timing": _subtitle_timing_label(),
         "provider": "SINTU local subtitle formatter",
     })
     return {"project_id": project_id, "voice": key, "voice_id": voice_id,
         "provider": ("Piper local" if os.getenv("SINTU_TTS_ENGINE", "edge").lower() == "piper" else "Microsoft Edge TTS online"), "audio": audio_assets,
         "subtitle": {"asset_id": srt_id, "url": f"/api/phase2/assets/{srt_id}",
             "download_url": f"/api/phase2/assets/{srt_id}?download=1",
-            "timing": "WordBoundary-synchronized cues; scene offsets follow actual MP3 duration."},
-        "notice": "Hindi MP3 और SRT तैयार हैं। SRT Edge TTS WordBoundary timestamps और वास्तविक MP3 duration से synchronized है।"}
+            "timing": _subtitle_timing_label()},
+        "notice": ("Hindi MP3 और SRT तैयार हैं। Piper local voice offline चला; SRT वास्तविक MP3 duration से timed है।" if os.getenv("SINTU_TTS_ENGINE", "edge").strip().lower() == "piper" else "Hindi MP3 और SRT तैयार हैं। SRT Edge TTS WordBoundary timestamps और वास्तविक MP3 duration से synchronized है।")}
 
 
 @router.post("/projects/{project_id}/auto-produce")
