@@ -98,8 +98,8 @@ def test_phase4_project_endpoint_renders_and_decodes_real_mp4(monkeypatch, tmp_p
 
     subtitle = audio_dir / "real-captions.srt"
     subtitle.write_text(
-        "1\\n00:00:00,000 --> 00:00:01,200\\nपहला दृश्य\\n\\n"
-        "2\\n00:00:01,200 --> 00:00:02,400\\nदूसरा दृश्य\\n",
+        "1\n00:00:00,000 --> 00:00:01,200\nपहला दृश्य\n\n"
+        "2\n00:00:01,200 --> 00:00:02,400\nदूसरा दृश्य\n",
         encoding="utf-8",
     )
     phase2_studio._save_asset(
