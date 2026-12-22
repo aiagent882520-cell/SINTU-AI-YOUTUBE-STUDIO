@@ -591,6 +591,31 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       return;
     }
     if (planMode !== "free") throw Error("Paid attachment routing unavailable; no paid request sent.");
+    const activeView = document.querySelector(".view.active")?.id || "";
+    if (images.length === 1 && !videos.length && !audio.length && activeView === "i2v") {
+      const transfer = new DataTransfer();
+      transfer.items.add(images[0]);
+      $("i2vImage").files = transfer.files;
+      $("i2vMotion").value = $("videoPrompt").value.trim();
+      await prepareI2v();
+      status.textContent = "Photo and prompt sent to I2V. Motion plan is ready; AI video still requires a verified ComfyUI workflow.";
+      composerFiles.length = 0;
+      locationPhotoTarget = "";
+      drawChips();
+      return;
+    }
+    if (images.length === 1 && !videos.length && !audio.length && activeView === "create") {
+      const saved = await api(base() + "/image", {
+        method: "POST", headers: {"Content-Type": images[0].type}, body: images[0]
+      });
+      $("startFrame").value = saved.url;
+      imageId = saved.asset_id;
+      status.textContent = "Image saved as the scene start-frame reference. Save the scene to persist its reference.";
+      composerFiles.length = 0;
+      locationPhotoTarget = "";
+      drawChips();
+      return;
+    }
     if (images.length && audio.length) {
       if (!$("avatarConsent").checked) {
         document.querySelector('[data-tab="avatar"]').click();
