@@ -80,6 +80,71 @@ async def image(pid:str,request:Request):
     aid=p._save_asset(p._owner(request),pid,0,"image",path,{"provider":"User upload"})
     return {"asset_id":aid,"url":"/api/phase2/assets/"+aid}
 
+class CharacterReferenceInput(BaseModel):
+    character_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    reference_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@router.post("/projects/{pid}/character-reference")
+def attach_character_reference(pid: str, payload: CharacterReferenceInput, request: Request):
+    """Import an authorized saved character reference by its persistent ID."""
+    from pathlib import Path
+    from . import studio_casting as casting
+
+    p._project(pid, request)
+    casting.ensure_schema()
+    with casting._connect() as conn:
+        character = conn.execute(
+            "SELECT project_id FROM characters WHERE character_id=?",
+            (payload.character_id,),
+        ).fetchone()
+        reference = conn.execute(
+            "SELECT asset_path,view_type FROM character_references WHERE character_id=? AND ref_id=?",
+            (payload.character_id, payload.reference_id),
+        ).fetchone()
+    if not character or character["project_id"] != pid or not reference:
+        raise HTTPException(404, "Saved character reference not found in this project")
+    data_root = Path(casting._db_path()).parent.resolve()
+    source = Path(reference["asset_path"]).resolve()
+    allowed_root = (data_root / "studio_assets").resolve()
+    if not source.is_relative_to(allowed_root) or source.is_symlink() or not source.is_file():
+        raise HTTPException(404, "Saved reference file is unavailable")
+    raw = source.read_bytes()
+    from .avatar_studio import validate_photo
+    mime = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+    }.get(source.suffix.lower())
+    if not mime:
+        raise HTTPException(415, "Saved reference is not a supported image")
+    validate_photo(raw, mime)
+    p.image_generator.IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+    destination = p.image_generator.IMAGE_DIR / (uuid.uuid4().hex + source.suffix.lower())
+    with destination.open("xb") as output:
+        output.write(raw)
+    try:
+        asset_id = p._save_asset(
+            p._owner(request), pid, 0, "image", destination,
+            {
+                "provider": "Saved character reference",
+                "character_id": payload.character_id,
+                "source_reference_id": payload.reference_id,
+                "reference_view": reference["view_type"],
+            },
+        )
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+    return {
+        "asset_id": asset_id,
+        "url": "/api/phase2/assets/" + asset_id,
+        "source_reference_id": payload.reference_id,
+        "character_id": payload.character_id,
+    }
+
+
 @router.post("/projects/{pid}/attach")
 def attach(pid:str,payload:Attach,request:Request):
     p._project(pid,request); p.ensure_schema()
