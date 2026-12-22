@@ -1690,7 +1690,7 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             )
             # Resolve a simple relative filename from cwd=work, avoiding absolute
             # temp-path parsing differences in FFmpeg's subtitles/libass filter.
-            subtitle_filter = "subtitles=filename=captions.srt:force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
+            subtitle_filter = f"subtitles=filename='{srt_copy.as_posix()}':force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
             actual_render_duration = max(0.1, actual_render_duration)
             custom_audio_id = workspace.get("custom_audio_asset_id") if workspace else None
             custom_audio = None
