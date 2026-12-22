@@ -193,6 +193,10 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       const ref = refs[Number(pick)-1];
       if (!ref) throw Error("Invalid reference.");
       await chooseFile(base + "/" + encodeURIComponent(ref.ref_id) + "/file", character.name + "-reference.jpg");
+      composerFiles[composerFiles.length - 1].sintuReference = {
+        character_id: character.character_id,
+        reference_id: ref.ref_id
+      };
       $("videoPrompt").value += " @" + character.name;
       updateComposer();
     } catch (error) { status.textContent = error.message; }
@@ -570,6 +574,15 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     }
   }
 
+  async function saveImageAttachment(file) {
+    if (file.sintuReference) {
+      return api(base() + "/character-reference", json("POST", file.sintuReference));
+    }
+    return api(base() + "/image", {
+      method: "POST", headers: {"Content-Type": file.type}, body: file
+    });
+  }
+
   async function renderAttachedTimeline() {
     const aspect = $("videoFormat").value === "portrait" ? "9:16" : "16:9";
     status.textContent = "Rendering timeline with FFmpeg; this is not AI I2V.";
@@ -611,6 +624,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
     if (planMode !== "free") throw Error("Paid attachment routing unavailable; no paid request sent.");
     const activeView = document.querySelector(".view.active")?.id || "";
     if (images.length === 1 && !videos.length && !audio.length && activeView === "i2v") {
+      if (images[0].sintuReference) await saveImageAttachment(images[0]);
       const transfer = new DataTransfer();
       transfer.items.add(images[0]);
       $("i2vImage").files = transfer.files;
@@ -623,9 +637,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       return;
     }
     if (images.length === 1 && !videos.length && !audio.length && activeView === "create") {
-      const saved = await api(base() + "/image", {
-        method: "POST", headers: {"Content-Type": images[0].type}, body: images[0]
-      });
+      const saved = await saveImageAttachment(images[0]);
       $("startFrame").value = saved.url;
       imageId = saved.asset_id;
       status.textContent = "Image saved as the scene start-frame reference. Save the scene to persist its reference.";
@@ -672,7 +684,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       }
       const items = [];
       for (const file of images) {
-        const d = await api(base()+"/image", {method:"POST", headers:{"Content-Type":file.type}, body:file});
+        const d = await saveImageAttachment(file);
         items.push({id:d.asset_id, track:"V1"});
       }
       for (const file of [...videos, ...audio]) {
