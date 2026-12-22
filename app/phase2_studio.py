@@ -442,6 +442,38 @@ def build_scene_srt(scenes: list[dict]) -> str:
     return "\n\n".join(entries) + "\n"
 
 
+def _build_timeline_srt(scenes: list[dict], durations: list[float], transitions: list[str]) -> str:
+    """Build subtitle cues on the same overlap-aware timeline as the FFmpeg transition graph."""
+    if not scenes or len(scenes) != len(durations):
+        raise ValueError("Subtitle scenes and rendered durations must match.")
+    if len(transitions) != max(0, len(scenes) - 1):
+        raise ValueError("Subtitle transitions must match the timeline boundaries.")
+    entries = []
+    cursor = 0.0
+    for index, (scene, duration) in enumerate(zip(scenes, durations), 1):
+        text = str(scene.get("dialogue_or_narration") or scene.get("narration") or "").strip()
+        try:
+            span = float(duration)
+        except (TypeError, ValueError):
+            raise ValueError("Subtitle duration must be numeric.") from None
+        if not math.isfinite(span) or span <= 0:
+            raise ValueError("Subtitle duration must be finite and positive.")
+        if text:
+            entries.append(
+                f"{len(entries) + 1}\\n{_srt_timestamp(cursor)} --> {_srt_timestamp(cursor + span)}\\n{text}"
+            )
+        cursor += span
+        if index <= len(transitions):
+            mode = transitions[index - 1]
+            overlap = {"cut": 0.0, "crossfade": 0.6, "fade_black": 0.5}.get(mode)
+            if overlap is None:
+                raise ValueError("Unsupported subtitle transition.")
+            cursor -= min(overlap, max(0.0, span - 0.1))
+    if not entries:
+        raise ValueError("किसी भी scene में dialogue_or_narration नहीं मिला।")
+    return "\\n\\n".join(entries) + "\\n"
+
+
 def _safe_store(path: Path, base: Path):
     resolved = path.resolve()
     if path.is_symlink() or not resolved.is_relative_to(base.resolve()) or not resolved.is_file():
@@ -1628,13 +1660,15 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
                     "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(joined)], timeout=600)
             # Rebuild subtitle timing in the exact edited timeline order. Trimmed/extended
             # scenes use their visible narration span; source audio remains the authoritative voice track.
-            edited_scenes = []
-            for edit in edits:
-                original = scenes[edit["number"] - 1]
-                visible_duration = max(0.5, (edit["trim_out"] or float(audio_assets[edit["number"]]["metadata"].get("duration_seconds") or 6)) - edit["trim_in"])
-                edited_scenes.append({"dialogue_or_narration": original.get("dialogue_or_narration") or original.get("narration") or "", "duration_seconds": visible_duration})
+            edited_scenes = [scenes[edit["number"] - 1] for edit in edits]
             srt_copy = work / "captions.srt"
-            srt_copy.write_text(build_scene_srt(edited_scenes), encoding="utf-8")
+            srt_copy.write_text(
+                _build_timeline_srt(
+                    edited_scenes, scene_durations,
+                    [edit.get("transition", "crossfade") for edit in edits[:-1]],
+                ),
+                encoding="utf-8",
+            )
             subtitle_filter = "subtitles=filename='" + _escape_subtitle_filter_path(srt_copy) + "':force_style='FontName=Noto Sans Devanagari,FontSize=24,Outline=2,Shadow=1,Alignment=2'"
             actual_render_duration = max(0.1, actual_render_duration)
             custom_audio_id = workspace.get("custom_audio_asset_id") if workspace else None
