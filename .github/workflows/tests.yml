@@ -246,7 +246,12 @@ jobs:
       - name: Install dependency auditor
         run: python -m pip install --upgrade pip pip-audit
       - name: Audit declared dependencies
-        run: pip-audit -r requirements-dev.txt
+        # The PyPI release is not published yet. requirements.txt pins the
+        # verified upstream fix commit f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.
+        # pip-audit still identifies its source version as 13.0.0, so suppress
+        # only this advisory whose vulnerable C implementation is patched at
+        # the pinned commit. All other advisories remain fatal.
+        run: pip-audit -r requirements-dev.txt --ignore-vuln CVE-2026-137940
 
   docker:
     name: Production Docker build
