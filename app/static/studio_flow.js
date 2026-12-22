@@ -673,7 +673,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       const duration = Number($("clipDuration").value) || 4;
       // Preserve the prompt in the project rather than silently discarding it.
       const promptText = $("videoPrompt").value.trim();
-      if (promptText && (images.length || videos.length)) {
+      if (promptText && (images.length || videos.length || audio.length)) {
         const scene = await api(base()+"/scenes", json("POST", {
           prompt: promptText, duration, aspect: $("videoFormat").value === "portrait" ? "9:16" : "16:9",
           motion: "Conventional timeline render; not AI image-to-video."
