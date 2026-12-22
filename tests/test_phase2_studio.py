@@ -1459,6 +1459,16 @@ def test_native_piper_generates_mp3_with_private_termux_runtime(monkeypatch, tmp
     assert not output.with_suffix(".piper.raw").exists()
 
 
+def test_piper_provider_and_subtitle_metadata_are_truthful(monkeypatch):
+    monkeypatch.setenv("SINTU_TTS_ENGINE", "piper")
+    assert phase2_studio._tts_provider_label() == "Piper local (offline)"
+    assert "Scene-level captions" in phase2_studio._subtitle_timing_label()
+    assert "does not emit word boundaries" in phase2_studio._subtitle_timing_label()
+    monkeypatch.setenv("SINTU_TTS_ENGINE", "edge")
+    assert phase2_studio._tts_provider_label() == "Microsoft Edge TTS online"
+    assert "WordBoundary" in phase2_studio._subtitle_timing_label()
+
+
 def test_native_piper_rejects_missing_hindi_model(monkeypatch, tmp_path):
     monkeypatch.setattr(phase2_studio.Path, "home", staticmethod(lambda: tmp_path))
     piper_bin = tmp_path / ".sintu" / "bin" / "piper"
