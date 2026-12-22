@@ -1,4 +1,5 @@
 -r requirements.txt
 pytest>=9.0.3,<10
 httpx>=0.27,<1.0
+# Starlette TestClient uses httpx2; keep httpx for application HTTP clients.
 httpx2>=2.0.0
