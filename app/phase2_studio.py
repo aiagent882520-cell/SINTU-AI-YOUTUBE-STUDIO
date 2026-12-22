@@ -1257,8 +1257,8 @@ def _write_render_subtitles(work: Path, content: str) -> Path:
     encoded = str(content or "").strip()
     if not encoded:
         raise ValueError("Render subtitles are empty; refusing to start FFmpeg.")
-    with subtitle_path.open("w", encoding="utf-8", newline="\\n") as handle:
-        handle.write(encoded + "\\n")
+    with subtitle_path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(encoded + "\n")
         handle.flush()
         os.fsync(handle.fileno())
     if not subtitle_path.is_file() or subtitle_path.stat().st_size == 0:
