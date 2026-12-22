@@ -1412,3 +1412,57 @@ def test_phase2_has_single_external_clip_panel_and_unique_ids():
     assert html.count('id="externalClipImport"') == 1
     ids = re.findall(r'\bid="([^"]+)"', html)
     assert len(ids) == len(set(ids))
+
+
+def test_native_piper_generates_mp3_with_private_termux_runtime(monkeypatch, tmp_path):
+    monkeypatch.setattr(phase2_studio.Path, "home", staticmethod(lambda: tmp_path))
+    voice_dir = tmp_path / ".sintu" / "voices" / "hindi"
+    voice_dir.mkdir(parents=True)
+    model = voice_dir / "hi_IN-pratham-medium.onnx"
+    model.write_bytes(b"test-model")
+    Path(str(model) + ".json").write_text("{}", encoding="utf-8")
+    piper_bin = tmp_path / ".sintu" / "bin" / "piper"
+    piper_bin.parent.mkdir(parents=True)
+    piper_bin.write_text("#!/bin/sh\\n", encoding="utf-8")
+    runtime_lib = tmp_path / ".sintu" / "piper-native" / "data" / "usr" / "lib"
+    runtime_lib.mkdir(parents=True)
+    (runtime_lib / "libonnxruntime.so").write_bytes(b"runtime")
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        if command[0] == str(piper_bin):
+            raw = Path(command[command.index("-f") + 1])
+            raw.write_bytes(b"\\x00" * 64)
+        else:
+            Path(command[-1]).write_bytes(b"ID3" + b"\\x00" * 128)
+        return phase2_studio.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(phase2_studio.subprocess, "run", fake_run)
+    output = tmp_path / "generated.mp3"
+    size, boundaries = phase2_studio._generate_piper_mp3(
+        "नमस्ते भारत", "hi-IN-MadhurNeural", "+0%", output
+    )
+
+    assert size == output.stat().st_size
+    assert size > 128
+    assert boundaries == []
+    assert len(calls) == 2
+    assert calls[0][0][0] == str(piper_bin)
+    assert calls[0][1]["env"]["PIPER_VOICE_PATH"] == str(voice_dir)
+    assert str(runtime_lib) in calls[0][1]["env"]["LD_LIBRARY_PATH"]
+    assert calls[1][0][0] == "ffmpeg"
+    assert not output.with_suffix(".piper.raw").exists()
+
+
+def test_native_piper_rejects_missing_hindi_model(monkeypatch, tmp_path):
+    monkeypatch.setattr(phase2_studio.Path, "home", staticmethod(lambda: tmp_path))
+    piper_bin = tmp_path / ".sintu" / "bin" / "piper"
+    piper_bin.parent.mkdir(parents=True)
+    piper_bin.write_text("#!/bin/sh\\n", encoding="utf-8")
+    with pytest.raises(phase2_studio.HTTPException) as exc:
+        phase2_studio._generate_piper_mp3(
+            "नमस्ते भारत", "hi-IN-MadhurNeural", "+0%", tmp_path / "missing.mp3"
+        )
+    assert exc.value.status_code == 503
+    assert "Piper Hindi model missing" in exc.value.detail
