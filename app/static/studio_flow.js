@@ -102,6 +102,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
 
   // Composer controls reuse the existing video generation handler.
   const composerFiles = [];
+  let chipObjectUrls = [];
   let recognition = null;
   const menu = $("attachMenu");
   const status = $("composerStatus");
@@ -117,11 +118,28 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
   }
   function drawChips() {
     const chips = $("chips");
+    chipObjectUrls.forEach(url => URL.revokeObjectURL(url));
+    chipObjectUrls = [];
     chips.replaceChildren();
     composerFiles.forEach((item, index) => {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = item.name + " ×";
+      button.className = "attachment-chip";
+      if (item.type.startsWith("image/")) {
+        const thumbnail = document.createElement("img");
+        const objectUrl = URL.createObjectURL(item);
+        chipObjectUrls.push(objectUrl);
+        thumbnail.src = objectUrl;
+        thumbnail.alt = "Preview of " + item.name;
+        thumbnail.width = 40;
+        thumbnail.height = 40;
+        thumbnail.style.objectFit = "cover";
+        thumbnail.style.borderRadius = "6px";
+        button.append(thumbnail);
+      }
+      const label = document.createElement("span");
+      label.textContent = item.name + " ×";
+      button.append(label);
       button.onclick = () => {
         composerFiles.splice(index, 1);
         drawChips();
