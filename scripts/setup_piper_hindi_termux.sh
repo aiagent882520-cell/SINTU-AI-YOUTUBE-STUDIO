@@ -4,8 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 case "$(uname -m)" in aarch64|arm64) ;; *) echo "ERROR: native Piper package supports aarch64 only"; exit 1;; esac
 pkg update -y
+# Termux is rolling-release: a partial upgrade can leave ffmpeg linked to
+# incompatible shared libraries (for example libx265). Upgrade as a whole.
+echo "=== Updating all Termux packages to keep native libraries ABI-compatible ==="
+pkg upgrade -y
 # This is the no-espeak native build; Termux does not provide espeak-ng in main.
 pkg install -y curl jq dpkg ffmpeg
+ffmpeg -version >/dev/null
 TMP="$HOME/.sintu/tmp"; mkdir -p "$TMP"
 DEB="$TMP/piper-tts-cli-no-espeak-1.2.deb"
 URL="https://github.com/gyroing/piper-tts-for-termux/releases/download/v1.2-android-termux/piper-tts-cli-no-espeak-1.2.deb"
