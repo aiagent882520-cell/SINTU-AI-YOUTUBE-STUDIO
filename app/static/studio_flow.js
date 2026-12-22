@@ -466,9 +466,24 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
   closeDrawer.onclick = () => setWorkflowMode(false);
   panel.prepend(closeDrawer);
   const sendChat = document.createElement("button");
-  sendChat.type = "button"; sendChat.textContent = "Send / Enter";
+  sendChat.type = "button"; sendChat.textContent = "➤ Send / Enter";
   sendChat.onclick = () => $("promptAction").click();
   panel.append(sendChat);
+  // Explicit composer actions for the agent drawer.
+  const chatGPTLink = document.createElement("a");
+  chatGPTLink.href = "https://chatgpt.com/";
+  chatGPTLink.target = "_blank"; chatGPTLink.rel = "noopener noreferrer";
+  chatGPTLink.textContent = "Open ChatGPT ↗";
+  const chatHint = document.createElement("p");
+  chatHint.textContent = "Prompt / script / topic लिखें। + से image, PDF या video जोड़ें। Enter से भेजें; Stop केवल चल रही AI chat request रोकता है। ChatGPT अलग वेबसाइट में खुलेगा।";
+  const agentTools = document.createElement("div");
+  agentTools.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center";
+  const agentAttach = document.createElement("button");
+  agentAttach.type = "button"; agentAttach.textContent = "+ Upload";
+  agentAttach.onclick = () => $("attachOpen").click();
+  agentTools.append(agentAttach, chatToggle, stopChat, chatGPTLink);
+  panel.insertBefore(chatHint, $("agentChat"));
+  panel.insertBefore(agentTools, $("agentChat"));
   const originalSetWorkflowMode = setWorkflowMode;
   setWorkflowMode = function(guided) {
     originalSetWorkflowMode(guided);
@@ -497,7 +512,7 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
   };
   setWorkflowMode(false);
   $("videoPrompt").addEventListener("keydown", event => {
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && !event.isComposing && !event.shiftKey) {
       event.preventDefault();
       $("promptAction").click();
     }
