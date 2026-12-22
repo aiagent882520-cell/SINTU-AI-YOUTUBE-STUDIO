@@ -23,8 +23,10 @@ mkdir -p "$PIPER_HOME"
 dpkg-deb -x "$DEB" "$PIPER_HOME"
 # Termux .deb payloads are commonly rooted at data/data/com.termux/files/usr,
 # not Debian's conventional usr/ prefix. Discover the actual packaged paths.
-PIPER_BIN="$(find "$PIPER_HOME" -type f -path '*/bin/piper' -print -quit)"
-PIPER_LIB="$(find "$PIPER_HOME" -type f -name 'libonnxruntime.so' -printf '%h\\n' 2>/dev/null | head -n 1)"
+PIPER_BIN="$(find "$PIPER_HOME" -path '*/bin/piper' -print -quit)"
+PIPER_LIB_FILE="$(find "$PIPER_HOME" -name 'libonnxruntime.so' -print -quit)"
+PIPER_LIB=""
+[ -n "$PIPER_LIB_FILE" ] && PIPER_LIB="$(dirname "$PIPER_LIB_FILE")"
 [ -n "$PIPER_BIN" ] && [ -x "$PIPER_BIN" ] || {
   echo "ERROR: Piper binary not found in extracted package; package contents:"
   find "$PIPER_HOME" -maxdepth 8 -type f | head -n 60
@@ -36,8 +38,13 @@ mkdir -p "$HOME/.sintu/bin"
 cat > "$HOME/.sintu/bin/piper" <<'EOF'
 #!/data/data/com.termux/files/usr/bin/sh
 PIPER_HOME="$HOME/.sintu/piper-native"
-export LD_LIBRARY_PATH="$PIPER_HOME/usr/lib:${PREFIX:-/data/data/com.termux/files/usr}/lib:${LD_LIBRARY_PATH:-}"
-exec "$PIPER_HOME/usr/bin/piper" "$@"
+PIPER_BIN="$(find "$PIPER_HOME" -path '*/bin/piper' -print -quit)"
+PIPER_LIB_FILE="$(find "$PIPER_HOME" -name 'libonnxruntime.so' -print -quit)"
+[ -n "$PIPER_BIN" ] && [ -x "$PIPER_BIN" ] || { echo "ERROR: extracted Piper executable not found" >&2; exit 127; }
+PIPER_LIB=""
+[ -n "$PIPER_LIB_FILE" ] && PIPER_LIB="$(dirname "$PIPER_LIB_FILE")"
+export LD_LIBRARY_PATH="$PIPER_LIB:${PREFIX:-/data/data/com.termux/files/usr}/lib:${LD_LIBRARY_PATH:-}"
+exec "$PIPER_BIN" "$@"
 EOF
 chmod 700 "$HOME/.sintu/bin/piper"
 export PATH="$HOME/.sintu/bin:$PATH"
