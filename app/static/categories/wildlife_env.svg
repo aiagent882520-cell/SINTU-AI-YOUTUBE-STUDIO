@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-labelledby="title desc">
+<title id="title">Wildlife and environment</title><desc id="desc">A deer in a green forest with mountain silhouettes.</desc>
+<defs><linearGradient id="forest" x2="0" y2="1"><stop stop-color="#9bcf9b"/><stop offset="1" stop-color="#0b493c"/></linearGradient></defs>
+<rect width="640" height="420" fill="url(#forest)"/><circle cx="500" cy="85" r="58" fill="#f9e7a0" opacity=".8"/>
+<path d="M0 255 130 110l112 125L350 70l140 190 78-110 72 105v165H0z" fill="#27634b"/><path d="M0 320 150 190l115 115 130-125 125 135 120-92v197H0z" fill="#123f35"/>
+<g fill="#0b302b"><path d="m55 320 55-190 55 190zm115 40 70-230 70 230zm300-5 58-205 58 205z"/></g>
+<g fill="#c68b55" stroke="#422f24" stroke-width="5" stroke-linejoin="round"><ellipse cx="350" cy="285" rx="72" ry="42"/><path d="m398 270 45-55 43 5 25 38-23 30-55-4z"/><path d="m319 310-10 80m35-76-4 76m52-77 13 77m-40-80 4 80"/></g>
+<path d="M475 224 466 172m0 25-24-24m24 14 24-27m-12 67 8-48m0 18 23-22" fill="none" stroke="#c68b55" stroke-width="8" stroke-linecap="round"/>
+<g fill="#f1d39a"><circle cx="465" cy="244" r="5"/><path d="M290 280q-24-25-35-6 7 30 35 28z"/></g>
+</svg>
