@@ -6,7 +6,7 @@
   panel.setAttribute("aria-label", "SINTU Guide Agent");
   panel.innerHTML = `
     <header><strong>Welcome to Sintu AI YouTube Studio Agent</strong><button type="button" id="sgClose" aria-label="Close agent">✕</button></header>
-    <p>Topic, prompt, script लिखें या image, PDF, video जोड़ें।</p>
+    <p>Topic, prompt, script या PDF जोड़ें। 30 research क्षेत्रों में सहायता · Earning-first planning · SINTU Studio guidance.</p>
     <div id="sgLog" role="log" aria-live="polite"></div>
     <label>Mode <select id="sgMode"><option value="content">AI Chat</option><option value="script">Script</option><option value="research">Research</option><option value="shorts">Shorts</option><option value="long-video">Long video</option></select></label>
     <label>Attach image / PDF / video <input id="sgFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,video/mp4"></label>
