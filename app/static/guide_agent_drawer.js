@@ -115,7 +115,29 @@
           const image=document.createElement("img");image.alt="Six sampled frames from uploaded video";image.src="data:"+inspected.preview.mime_type+";base64,"+inspected.preview.image_base64;
           image.style.cssText="display:block;width:100%;height:auto;border-radius:6px";
           const times=document.createElement("p");times.textContent="Sample timestamps: "+(inspected.preview.frame_timestamps_seconds||[]).map(t=>t+"s").join(", ");
-          preview.append(heading,image,times);$("sgLog").append(preview);$("sgLog").scrollTop=$("sgLog").scrollHeight;
+          preview.append(heading,image,times);
+          if(/\\.mp4$/i.test(file.name)&&file.size<=100*1024*1024){
+            const editButton=document.createElement("button");
+            editButton.type="button";editButton.textContent="Apply safe SINTU edit · create MP4";
+            editButton.onclick=async()=>{
+              editButton.disabled=true;editButton.textContent="Rendering branded MP4…";status("FFmpeg safe edit चल रहा है; original file unchanged रहेगी…");
+              try{
+                const edited=await request("/api/studio-flow/guide/video-edit?filename="+encodeURIComponent(file.name),{
+                  method:"POST",headers:{"Content-Type":file.type||"video/mp4"},body:file
+                });
+                const result=edited.edit;
+                const link=document.createElement("a");link.href=result.url;link.download=result.filename||"sintu-edited-video.mp4";
+                link.textContent="Open / download edited SINTU MP4";
+                const detail=document.createElement("p");detail.textContent="Verified render: "+result.resolution+" · "+result.duration_seconds+" sec · "+result.video_codec+" · SINTU watermark · original preserved";
+                preview.append(link,detail);status("Edited MP4 render complete. Publishing was not performed.");
+                log("SINTU Edit",detail.textContent);
+              }catch(error){status("Safe edit failed: "+error.message);editButton.disabled=false;editButton.textContent="Retry safe SINTU edit";}
+            };
+            preview.append(editButton);
+          }else if(file.size>100*1024*1024){
+            const limit=document.createElement("p");limit.textContent="Safe edit export limit: MP4 up to 100 MiB.";preview.append(limit);
+          }
+          $("sgLog").append(preview);$("sgLog").scrollTop=$("sgLog").scrollHeight;
         }else if(inspected.preview){
           status("Metadata read; frame preview unavailable: "+(inspected.preview.reason||"unknown error"));
         }
