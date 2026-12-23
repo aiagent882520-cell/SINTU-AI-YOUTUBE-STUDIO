@@ -8,6 +8,7 @@ from __future__ import annotations
 
 GUIDE_RESEARCH_DOMAINS: tuple[dict[str, str], ...] = (
     {"id": "earning", "name": "Earning systems and business income", "scope": "creator monetization, YouTube eligibility, sponsorships, affiliate offers, services, digital products, freelancing, pricing, costs, profit and risk"},
+    {"id": "earning-opportunities", "name": "Practical earning opportunities", "scope": "job and gig discovery, local business opportunities, creator services, productized services, skills-to-income roadmaps and validation of demand"},
     {"id": "trends", "name": "Trending video research", "scope": "current trends, search demand, audience intent, competition, trend velocity, originality and content gaps"},
     {"id": "history", "name": "History", "scope": "ancient, medieval and modern history, chronology, primary sources, archaeology and historiography"},
     {"id": "geography", "name": "Geography", "scope": "physical, human, political, economic and environmental geography, maps and climate"},
