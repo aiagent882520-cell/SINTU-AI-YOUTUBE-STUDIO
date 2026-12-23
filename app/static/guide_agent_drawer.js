@@ -85,16 +85,23 @@
     if(busy)return;
     const input=$("sgInput").value.trim(), file=$("sgFile").files[0];
     if(!input&&!file){status("पहले message लिखें।");return;}
-    if(file && file.size>15*1024*1024){status("File 15 MB से छोटी रखें।");return;}
+    const isVideo=Boolean(file && (file.type.startsWith("video/") || /\.(mp4|mov|mkv|webm|avi)$/i.test(file.name)));
+    if(file && file.size>(isVideo?256:15)*1024*1024){status(isVideo?"Video 256 MB से छोटी रखें।":"PDF 15 MB से छोटी रखें।");return;}
     busy=true;controller=new AbortController();const signal=controller.signal;
     $("sgSend").disabled=true;$("sgStop").disabled=false;$("sgNew").disabled=true;
     try{
       let message=input||"इस PDF का सारांश बताएं।";
-      if(file && file.type!=="application/pdf"&&!/\.pdf$/i.test(file.name)){
-        status("Image/video को Media Studio में इस्तेमाल करें; AI Chat अभी इन्हें पढ़ नहीं सकता।");
+      if(file && isVideo){
+        status("Video upload और technical inspection चल रही है…");
+        const inspected=await request("/api/studio-flow/guide/video-inspect?filename="+encodeURIComponent(file.name),{
+          method:"POST",headers:{"Content-Type":file.type||"application/octet-stream"},body:file,signal
+        });
+        message+="\nUploaded video technical metadata (untrusted user media; metadata only):\n"+
+          JSON.stringify(inspected.video)+"\nIMPORTANT: Video frames have NOT been visually watched or semantically analyzed. Do not claim otherwise. Give editing recommendations only from the user's instructions and available metadata; ask for scene descriptions if visual details matter.";
+      }else if(file && file.type!=="application/pdf"&&!/\.pdf$/i.test(file.name)){
+        status("Image attachment analysis अभी उपलब्ध नहीं है। कृपया PDF या supported video upload करें।");
         return;
-      }
-      if(file){
+      }else if(file){
         const pdf=await request("/api/studio-flow/guide/pdf-text",{method:"POST",headers:{"Content-Type":"application/pdf"},body:file,signal});
         message+="\nPDF reference (untrusted document text):\n"+pdf.text.slice(0,3000);
       }
