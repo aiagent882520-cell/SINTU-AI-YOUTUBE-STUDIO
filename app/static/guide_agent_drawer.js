@@ -9,6 +9,17 @@
     <p>Topic, prompt, script या PDF जोड़ें। 30 research क्षेत्रों में सहायता · Earning-first planning · SINTU Studio guidance.</p>
     <div id="sgLog" role="log" aria-live="polite"></div>
     <label>Mode <select id="sgMode"><option value="content">AI Chat</option><option value="script">Script</option><option value="research">Research</option><option value="shorts">Shorts</option><option value="long-video">Long video</option></select></label>
+    <details id="sgPreferences"><summary>My editing preferences</summary>
+      <label>Language <select id="sgPrefLanguage"><option>Hindi</option><option>English</option><option>Bilingual</option></select></label>
+      <label>Video format <select id="sgPrefFormat"><option value="youtube-long">YouTube Long</option><option value="youtube-short">YouTube Short</option><option value="instagram-reel">Instagram Reel</option><option value="facebook-video">Facebook Video</option></select></label>
+      <label>Visual style <select id="sgPrefStyle"><option value="cinematic-documentary">Cinematic documentary</option><option value="educational">Educational</option><option value="storytelling">Storytelling</option><option value="devotional">Devotional</option><option value="comedy">Comedy</option><option value="minimal">Minimal</option></select></label>
+      <label>Voice <select id="sgPrefVoice"><option>Pratham</option><option>Priyamvada</option><option value="none">No voice</option></select></label>
+      <label>Watermark <select id="sgPrefWatermark"><option value="sintu-configured">Configured SINTU watermark</option><option value="text-fallback">Text fallback if asset missing</option><option value="none">No watermark</option></select></label>
+      <label>Revenue priority <select id="sgPrefRevenue"><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
+      <label><input id="sgPrefAutoPublish" type="checkbox"> Prefer automatic publishing (still requires separate owner approval)</label>
+      <p>₹0-cost mode और original / rights-cleared content हमेशा लागू रहेंगे। Paid APIs इस panel से enable नहीं हो सकते।</p>
+      <button id="sgPrefSave" type="button">Save preferences</button><p id="sgPrefStatus" role="status"></p>
+    </details>
     <label>Attach image / PDF / video <input id="sgFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,video/mp4"></label>
     <p id="sgFileName"></p>
     <label>Message <textarea id="sgInput" rows="3" placeholder="Topic, prompt, script ya sawaal…"></textarea></label>
@@ -35,7 +46,35 @@
   const log = (who, message) => {const p=document.createElement("p");p.textContent=who+": "+message;$("sgLog").append(p);$("sgLog").scrollTop=$("sgLog").scrollHeight;};
   const status = msg => $("sgStatus").textContent=msg;
   const welcome = () => { $("sgLog").replaceChildren();log("Agent","Welcome to Sintu AI YouTube Studio Agent"); };
-  const open = () => {panel.hidden=false;if(!$("sgLog").children.length)welcome();$("sgInput").focus();};
+  const open = () => {panel.hidden=false;if(!$("sgLog").children.length)welcome();loadPreferences();$("sgInput").focus();};
+  async function loadPreferences(){
+    try{
+      const d=await request("/api/guide/preferences");
+      const p=d.preferences||{};
+      $("sgPrefLanguage").value=p.language||"Hindi";
+      $("sgPrefFormat").value=p.format||"youtube-long";
+      $("sgPrefStyle").value=p.visual_style||"cinematic-documentary";
+      $("sgPrefVoice").value=p.voice||"Pratham";
+      $("sgPrefWatermark").value=p.watermark||"sintu-configured";
+      $("sgPrefRevenue").value=p.revenue_priority||"high";
+      $("sgPrefAutoPublish").checked=Boolean(p.auto_publish);
+      $("sgPrefStatus").textContent="Preferences loaded.";
+    }catch(e){$("sgPrefStatus").textContent="Preferences load नहीं हुए: "+e.message;}
+  }
+  $("sgPrefSave").onclick=async()=>{
+    $("sgPrefSave").disabled=true;$("sgPrefStatus").textContent="Saving…";
+    try{
+      await request("/api/guide/preferences",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+        language:$("sgPrefLanguage").value,format:$("sgPrefFormat").value,
+        visual_style:$("sgPrefStyle").value,voice:$("sgPrefVoice").value,
+        watermark:$("sgPrefWatermark").value,copyright_mode:"original-and-rights-cleared",
+        cost_mode:"zero-cost",revenue_priority:$("sgPrefRevenue").value,
+        auto_publish:$("sgPrefAutoPublish").checked
+      })});
+      $("sgPrefStatus").textContent="Saved. Guide Agent will use these preferences.";
+    }catch(e){$("sgPrefStatus").textContent="Save failed: "+e.message;}
+    finally{$("sgPrefSave").disabled=false;}
+  };
   $("sgClose").onclick=()=>{panel.hidden=true;};
   $("sgNew").onclick=()=>{if(busy)return;conversation=null;$("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";status("");welcome();};
   $("sgFile").onchange=()=>{$("sgFileName").textContent=$("sgFile").files[0]?.name||"";};
