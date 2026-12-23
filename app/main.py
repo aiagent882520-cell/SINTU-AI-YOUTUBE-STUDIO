@@ -49,6 +49,7 @@ from .agent_orchestrator import workflow_team, orchestration_summary
 from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
 from .guide_knowledge import guide_knowledge_prompt
 from .guide_preferences import router as guide_preferences_router, preferences_prompt
+from .guide_media_inspection import inspect_video_file, GuideVideoInspectionError, MAX_GUIDE_VIDEO_BYTES
 from .provider_registry import list_providers, provider_summary, router as provider_registry_router
 from .production_factory_orchestrator import build_pipeline_plan
 from . import principal_ai_council, principal_knowledge_graph
@@ -6526,6 +6527,42 @@ async def studio_guide_pdf_text(request: Request):
     return {"text": text, "pages": len(reader.pages), "start_page": start, "end_page": end,
             "next_page": end + 1 if end < len(reader.pages) else None,
             "note": f"Pages {start}-{end}, up to 6000 characters; no OCR."}
+
+
+@app.post("/api/studio-flow/guide/video-inspect")
+async def studio_guide_video_inspect(request: Request, filename: str = Query(..., min_length=1, max_length=180)):
+    """Owner-only upload inspection; returns technical metadata, never claims vision analysis."""
+    _studio_owner(request)
+    extension = Path(filename.replace("\\\\", "/")).suffix.lower()
+    if extension not in {".mp4", ".mov", ".mkv", ".webm", ".avi"}:
+        raise HTTPException(status_code=415, detail="Supported video formats: MP4, MOV, MKV, WEBM, AVI.")
+    fd, temporary_name = tempfile.mkstemp(prefix="guide-video-", suffix=extension, dir=DATA_DIR)
+    temporary_path = Path(temporary_name)
+    size = 0
+    try:
+        with os.fdopen(fd, "wb") as output:
+            async for chunk in request.stream():
+                if not chunk:
+                    continue
+                size += len(chunk)
+                if size > MAX_GUIDE_VIDEO_BYTES:
+                    raise HTTPException(status_code=413, detail="Guide video upload exceeds 256 MiB.")
+                output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
+        if size <= 0:
+            raise HTTPException(status_code=400, detail="Uploaded video is empty.")
+        try:
+            metadata = inspect_video_file(temporary_path)
+        except GuideVideoInspectionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        metadata["filename"] = Path(filename.replace("\\\\", "/")).name
+        return {
+            "video": metadata,
+            "notice": "This is technical metadata only. Guide Agent has not watched or semantically understood the video frames."
+        }
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
 
 @app.post("/api/studio-flow/guide/growth")
