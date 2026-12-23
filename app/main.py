@@ -49,7 +49,7 @@ from .agent_orchestrator import workflow_team, orchestration_summary
 from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
 from .guide_knowledge import guide_knowledge_prompt
 from .guide_preferences import router as guide_preferences_router, preferences_prompt
-from .guide_media_inspection import inspect_video_file, GuideVideoInspectionError, MAX_GUIDE_VIDEO_BYTES
+from .guide_media_inspection import inspect_video_file, extract_contact_sheet, GuideVideoInspectionError, MAX_GUIDE_VIDEO_BYTES
 from .provider_registry import list_providers, provider_summary, router as provider_registry_router
 from .production_factory_orchestrator import build_pipeline_plan
 from . import principal_ai_council, principal_knowledge_graph
@@ -6557,9 +6557,16 @@ async def studio_guide_video_inspect(request: Request, filename: str = Query(...
         except GuideVideoInspectionError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         metadata["filename"] = Path(filename.replace("\\\\", "/")).name
+        try:
+            preview = extract_contact_sheet(temporary_path)
+        except GuideVideoInspectionError as exc:
+            preview = {"available": False, "reason": str(exc), "ai_visual_understanding": False}
+        else:
+            preview["available"] = True
         return {
             "video": metadata,
-            "notice": "This is technical metadata only. Guide Agent has not watched or semantically understood the video frames."
+            "preview": preview,
+            "notice": "A six-frame contact sheet is shown to the owner as a visual preview. The AI Guide Agent has NOT semantically understood or watched the video frames."
         }
     finally:
         temporary_path.unlink(missing_ok=True)
