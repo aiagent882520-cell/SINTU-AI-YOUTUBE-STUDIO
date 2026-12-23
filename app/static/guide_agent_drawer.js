@@ -96,8 +96,18 @@
         const inspected=await request("/api/studio-flow/guide/video-inspect?filename="+encodeURIComponent(file.name),{
           method:"POST",headers:{"Content-Type":file.type||"application/octet-stream"},body:file,signal
         });
-        message+="\nUploaded video technical metadata (untrusted user media; metadata only):\n"+
-          JSON.stringify(inspected.video)+"\nIMPORTANT: Video frames have NOT been visually watched or semantically analyzed by the AI. Do not claim otherwise. Give editing recommendations only from the user's instructions and available metadata; ask for scene descriptions if visual details matter.";
+        message+="\nUploaded video technical metadata (untrusted user media):\n"+
+          JSON.stringify(inspected.video);
+        if(inspected.ai_review&&inspected.ai_review.available){
+          message+="\nGemini Free sampled-frame review (six frames only; do not generalize to unseen frames):\n"+inspected.ai_review.review;
+          const review=document.createElement("div");
+          review.style.cssText="padding:10px;background:#20232d;border:1px solid #bd9447;border-radius:8px;white-space:pre-wrap";
+          const heading=document.createElement("p");heading.textContent="Gemini Free · sampled-frame video review";
+          const body=document.createElement("p");body.textContent=inspected.ai_review.review;
+          review.append(heading,body);$("sgLog").append(review);$("sgLog").scrollTop=$("sgLog").scrollHeight;
+        }else{
+          message+="\nNo AI visual review was available. Do not claim visual understanding. Metadata and the owner-facing contact sheet are not a substitute for AI review.\nVision status: "+(inspected.ai_review?.reason||"not configured");
+        }
         if(inspected.preview&&inspected.preview.available){
           const preview=document.createElement("div");
           preview.style.cssText="padding:8px;background:#20232d;border:1px solid #78653e;border-radius:8px";
