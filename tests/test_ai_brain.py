@@ -469,3 +469,42 @@ def test_groq_model_defaults_to_gpt_oss_120b(monkeypatch):
     })
     assert ai_brain.provider_status()["groq"]["model"] == "openai/gpt-oss-120b"
     assert ai_brain._provider_candidates() == ["groq"]
+
+
+
+def test_gemini_vision_review_sends_sampled_contact_sheet_as_inline_image(monkeypatch):
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self):
+            return b'{"candidates":[{"content":{"parts":[{"text":"दृश्य समीक्षा तैयार है"}]}}]}'
+
+    captured = {}
+    def fake_urlopen(request, timeout=0):
+        captured["url"] = request.full_url
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        captured["key"] = request.get_header("X-goog-api-key")
+        return FakeResponse()
+
+    monkeypatch.setenv("GEMINI_API_KEY", "free-test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.setattr(ai_brain, "_provider_candidates", lambda selected: ["gemini"])
+    monkeypatch.setattr(ai_brain.urllib.request, "urlopen", fake_urlopen)
+
+    result = ai_brain.generate_vision_review("aGVsbG8=", "Review the uploaded video.")
+    parts = captured["body"]["contents"][0]["parts"]
+
+    assert result["provider"] == "gemini-free-vision"
+    assert result["review"] == "दृश्य समीक्षा तैयार है"
+    assert parts[1]["inline_data"]["mime_type"] == "image/jpeg"
+    assert parts[1]["inline_data"]["data"] == "aGVsbG8="
+    assert captured["key"] == "free-test-key"
+    assert "generativelanguage.googleapis.com" in captured["url"]
+
+
+def test_gemini_vision_review_rejects_oversized_image_before_request(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "free-test-key")
+    monkeypatch.setattr(ai_brain, "_provider_candidates", lambda selected: ["gemini"])
+    with pytest.raises(ai_brain.ProviderRequestError, match="too large"):
+        ai_brain.generate_vision_review("x" * 3_000_001, "Review this.")
