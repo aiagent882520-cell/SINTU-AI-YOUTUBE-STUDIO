@@ -269,6 +269,19 @@ def resolve_runtime_providers():
         "voice": {"provider": "edge-tts" if edge_tts_ready else "piper" if piper_ready else "eSpeak NG" if espeak_ready else "unavailable",
                   "edge_tts_ready": edge_tts_ready, "piper_ready": piper_ready, "espeak_ng_ready": espeak_ready},
         "renderer": {"provider": "ffmpeg", "ready": ffmpeg_ready, "codec_target": "H.264/AAC"},
+        "video": {
+            "sampled_frame_review": {
+                "provider": "gemini-free-vision",
+                "ready": bool(os.getenv("GEMINI_API_KEY", "").strip())
+                         and os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() in GEMINI_FREE_MODELS,
+                "scope": "six sampled frames only",
+            },
+            "safe_branded_edit": {
+                "ready": ffmpeg_ready and bool(shutil.which("ffprobe")),
+                "input": "MP4 up to 100 MiB",
+                "output": "H.264/AAC with SINTU watermark",
+            },
+        },
         "paid_providers": {"veo": "locked", "openai_paid": "locked", "kling": "locked", "runway": "locked"},
     }
 
