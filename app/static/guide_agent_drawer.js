@@ -20,7 +20,7 @@
       <p>₹0-cost mode और original / rights-cleared content हमेशा लागू रहेंगे। Paid APIs इस panel से enable नहीं हो सकते।</p>
       <button id="sgPrefSave" type="button">Save preferences</button><p id="sgPrefStatus" role="status"></p>
     </details>
-    <label>Attach image / PDF / video <input id="sgFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,video/mp4"></label>
+    <label>Attach PDF / video <input id="sgFile" type="file" accept="application/pdf,video/mp4,video/quicktime,video/x-matroska,video/webm,video/x-msvideo,.mp4,.mov,.mkv,.webm,.avi"></label>
     <p id="sgFileName"></p>
     <label>Message <textarea id="sgInput" rows="3" placeholder="Topic, prompt, script ya sawaal…"></textarea></label>
     <div class="sgActions"><button id="sgSend" type="button">Send ↵</button><button id="sgStop" type="button" disabled>■ Stop</button><button id="sgNew" type="button">New chat</button></div>
