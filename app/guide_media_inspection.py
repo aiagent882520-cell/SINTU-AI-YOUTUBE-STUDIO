@@ -174,7 +174,7 @@ def extract_contact_sheet(path: Path, *, ffmpeg: str | None = None) -> dict[str,
         result = subprocess.run(command, capture_output=True, timeout=45, check=False)
     except (OSError, subprocess.TimeoutExpired):
         raise GuideVideoInspectionError("FFmpeg could not create a frame preview.") from None
-    if result.returncode != 0 or not result.stdout.startswith(b"\\xff\\xd8") or len(result.stdout) > 2 * 1024 * 1024:
+    if result.returncode != 0 or not result.stdout.startswith(b"\xff\xd8") or len(result.stdout) > 2 * 1024 * 1024:
         raise GuideVideoInspectionError("Could not extract a valid contact sheet from this video.")
     timestamps = [round(min(duration, duration * (index + 0.5) / 6), 2) for index in range(6)]
     return {
