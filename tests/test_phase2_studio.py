@@ -677,7 +677,10 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
     assert len(zoom_filters) == 2
     assert any("min(zoom+0.0010,1.16)" in cmd for cmd in zoom_filters)
     assert any("max(1.0,1.16-on*0.0010)" in cmd for cmd in zoom_filters)
-    assert any("subtitles=filename=" in " ".join(cmd) for cmd in commands)
+    assert any(
+        any("subtitles=" in str(part) and "captions.srt" in str(part) for part in cmd)
+        for cmd in commands
+    ), "final FFmpeg mux must burn the persisted SRT captions"
     assert c.get(data["url"]).status_code == 200
     assert c.get(data["url"], headers={"x-test-user": "other"}).status_code == 404
 
