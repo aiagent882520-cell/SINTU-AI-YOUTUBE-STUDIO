@@ -131,3 +131,46 @@ def test_contact_sheet_rejects_invalid_ffmpeg_output(tmp_path, monkeypatch):
     monkeypatch.setattr(inspection.subprocess, "run", fake_run)
     with pytest.raises(inspection.GuideVideoInspectionError, match="valid contact sheet"):
         inspection.extract_contact_sheet(video, ffmpeg="ffmpeg")
+
+
+
+def test_silence_edit_keeps_edges_and_removes_only_long_silence_interior(tmp_path, monkeypatch):
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video bytes")
+    monkeypatch.setattr(inspection, "inspect_video_file", lambda path: {
+        "duration_seconds": 20.0, "audio": [{"codec": "aac"}]
+    })
+    monkeypatch.setattr(inspection.subprocess, "run", lambda *args, **kwargs:
+        SimpleNamespace(returncode=0, stderr="silence_start: 5.000\\nsilence_end: 12.000 | silence_duration: 7.000"))
+
+    result = inspection.detect_silence_edit_segments(video, ffmpeg="ffmpeg")
+
+    assert result["segments"] == [
+        {"trim_start": 0.0, "trim_end": 5.25},
+        {"trim_start": 11.75, "trim_end": 20.0},
+    ]
+    assert result["removed_silence_seconds"] == 6.5
+
+
+def test_silence_edit_preserves_original_timing_without_audio(tmp_path, monkeypatch):
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video bytes")
+    monkeypatch.setattr(inspection, "inspect_video_file", lambda path: {
+        "duration_seconds": 8.0, "audio": []
+    })
+    result = inspection.detect_silence_edit_segments(video, ffmpeg="ffmpeg")
+    assert result["segments"] == [{"trim_start": 0.0, "trim_end": 8.0}]
+    assert result["removed_silence_seconds"] == 0.0
+
+
+def test_silence_edit_preserves_timing_when_no_long_silence_is_detected(tmp_path, monkeypatch):
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video bytes")
+    monkeypatch.setattr(inspection, "inspect_video_file", lambda path: {
+        "duration_seconds": 8.0, "audio": [{"codec": "aac"}]
+    })
+    monkeypatch.setattr(inspection.subprocess, "run", lambda *args, **kwargs:
+        SimpleNamespace(returncode=0, stderr=""))
+    result = inspection.detect_silence_edit_segments(video, ffmpeg="ffmpeg")
+    assert result["segments"] == [{"trim_start": 0.0, "trim_end": 8.0}]
+    assert result["removed_silence_seconds"] == 0.0
