@@ -116,8 +116,8 @@ def detect_silence_edit_segments(
         raise GuideVideoInspectionError("FFmpeg silence analysis failed or timed out.") from None
     if result.returncode != 0:
         raise GuideVideoInspectionError("FFmpeg could not analyze source audio for long silence.")
-    starts = [float(value) for value in re.findall(r"silence_start:\\s*([0-9.]+)", result.stderr)]
-    ends = [float(value) for value in re.findall(r"silence_end:\\s*([0-9.]+)", result.stderr)]
+    starts = [float(value) for value in re.findall(r"silence_start:\s*([0-9.]+)", result.stderr)]
+    ends = [float(value) for value in re.findall(r"silence_end:\s*([0-9.]+)", result.stderr)]
     if len(ends) < len(starts):
         ends.append(duration)
     cuts = []
