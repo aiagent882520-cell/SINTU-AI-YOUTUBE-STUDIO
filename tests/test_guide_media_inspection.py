@@ -82,3 +82,52 @@ def test_inspection_reports_missing_ffprobe(tmp_path, monkeypatch):
     monkeypatch.setattr(inspection.shutil, "which", lambda _: None)
     with pytest.raises(inspection.GuideVideoInspectionError, match="FFprobe is not installed"):
         inspection.inspect_video_file(video)
+
+
+
+def test_contact_sheet_contains_six_timestamped_frames(tmp_path, monkeypatch):
+    import base64
+
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video bytes")
+    metadata = {
+        "format": {"duration": "12.0", "format_name": "mp4"},
+        "streams": [{"codec_type": "video", "codec_name": "h264",
+                     "width": 1280, "height": 720, "r_frame_rate": "30/1"}],
+    }
+    calls = {"count": 0}
+
+    def fake_run(command, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(metadata), stderr="")
+        return SimpleNamespace(returncode=0, stdout=b"\\xff\\xd8sample-jpeg\\xff\\xd9", stderr=b"")
+
+    monkeypatch.setattr(inspection.subprocess, "run", fake_run)
+    result = inspection.extract_contact_sheet(video, ffmpeg="ffmpeg")
+
+    assert result["frame_count"] == 6
+    assert len(result["frame_timestamps_seconds"]) == 6
+    assert result["ai_visual_understanding"] is False
+    assert base64.b64decode(result["image_base64"]).startswith(b"\\xff\\xd8")
+
+
+def test_contact_sheet_rejects_invalid_ffmpeg_output(tmp_path, monkeypatch):
+    video = tmp_path / "clip.mp4"
+    video.write_bytes(b"video bytes")
+    metadata = {
+        "format": {"duration": "8.0", "format_name": "mp4"},
+        "streams": [{"codec_type": "video", "codec_name": "h264",
+                     "width": 640, "height": 360, "r_frame_rate": "24/1"}],
+    }
+    calls = {"count": 0}
+
+    def fake_run(command, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(metadata), stderr="")
+        return SimpleNamespace(returncode=1, stdout=b"", stderr=b"failed")
+
+    monkeypatch.setattr(inspection.subprocess, "run", fake_run)
+    with pytest.raises(inspection.GuideVideoInspectionError, match="valid contact sheet"):
+        inspection.extract_contact_sheet(video, ffmpeg="ffmpeg")
