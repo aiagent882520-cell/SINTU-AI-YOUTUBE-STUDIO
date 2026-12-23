@@ -6587,7 +6587,8 @@ async def studio_guide_video_inspect(request: Request, filename: str = Query(...
 @app.post("/api/studio-flow/guide/video-edit")
 async def studio_guide_video_edit(request: Request, filename: str = Query(..., min_length=1, max_length=180)):
     """Create a separately rendered, SINTU-branded copy using owner preferences."""
-    owner_id = _studio_owner(request)
+    _studio_owner(request)
+    owner_id = _conversation_owner_id(request)
     extension = Path(filename.replace("\\\\", "/")).suffix.lower()
     if extension != ".mp4":
         raise HTTPException(status_code=415, detail="Automatic safe edit currently accepts MP4 input only.")
