@@ -43,9 +43,9 @@ def test_premium_category_visuals_are_bundled_svg_artwork():
     css = (STATIC / "premium_dashboard.css").read_text(encoding="utf-8")
     for category in ("news", "transport", "wildlife", "government"):
         filename = {"news": "world_news", "transport": "travel_transport", "wildlife": "wildlife_env", "government": "law_govt"}[category]
-        asset = STATIC / "categories" / f"{filename}.jpg"
+        asset = STATIC / "categories" / f"{filename}.svg"
         assert asset.is_file()
-        assert f"/static/categories/{filename}.jpg" in (STATIC / "index.html").read_text(encoding="utf-8")
+        assert f"/static/categories/{filename}.svg" in (STATIC / "index.html").read_text(encoding="utf-8")
 
 
 
