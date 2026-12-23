@@ -46,7 +46,7 @@ from . import studio_engine, durable_render_queue, render_process
 from .policy import paid_upgrades_allowed, production_actions_allowed, external_publishing_allowed
 from .blender_renderer import BLENDER_DIR, blender_status, render_scene, BlenderUnavailable, BlenderRenderFailed
 from .agent_orchestrator import workflow_team, orchestration_summary
-from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
+from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, generate_vision_review, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
 from .guide_knowledge import guide_knowledge_prompt
 from .guide_preferences import router as guide_preferences_router, preferences_prompt
 from .guide_media_inspection import inspect_video_file, extract_contact_sheet, GuideVideoInspectionError, MAX_GUIDE_VIDEO_BYTES
@@ -6563,10 +6563,22 @@ async def studio_guide_video_inspect(request: Request, filename: str = Query(...
             preview = {"available": False, "reason": str(exc), "ai_visual_understanding": False}
         else:
             preview["available"] = True
+        ai_review = {"available": False, "reason": "Frame preview unavailable."}
+        if preview.get("available"):
+            try:
+                ai_review = {"available": True, **generate_vision_review(
+                    preview["image_base64"],
+                    "Review this uploaded video for editing. Describe the visible scenes in timestamp order, "
+                    "identify continuity/pacing issues, suggest safe cuts and improvements, and give a practical "
+                    "edit plan. Do not invent content between sampled frames."
+                )}
+            except (ProviderNotConfigured, ProviderRequestError) as exc:
+                ai_review = {"available": False, "reason": str(exc)}
         return {
             "video": metadata,
             "preview": preview,
-            "notice": "A six-frame contact sheet is shown to the owner as a visual preview. The AI Guide Agent has NOT semantically understood or watched the video frames."
+            "ai_review": ai_review,
+            "notice": "Six sampled frames are provided to Gemini Free vision when configured and allowlisted. The review covers only those sampled frames, not every frame in the video."
         }
     finally:
         temporary_path.unlink(missing_ok=True)
