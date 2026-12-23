@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -82,6 +83,71 @@ def inspect_video_file(path: Path, *, ffprobe: str | None = None) -> dict[str, A
         "visual_content_reviewed": False,
     }
 
+
+
+def detect_silence_edit_segments(
+    path: Path, *, ffmpeg: str | None = None,
+    noise_db: float = -45.0, minimum_silence: float = 2.5,
+    keep_padding: float = 0.25,
+) -> dict[str, Any]:
+    """Return conservative source ranges with only long dead-air interiors removed."""
+    source = Path(path)
+    metadata = inspect_video_file(source)
+    duration = metadata["duration_seconds"]
+    full_range = [{"trim_start": 0.0, "trim_end": round(duration, 3)}]
+    if not metadata["audio"]:
+        return {"segments": full_range, "removed_silence_seconds": 0.0,
+                "reason": "No audio stream; original timing preserved."}
+    if not -60.0 <= noise_db <= -20.0 or not 1.0 <= minimum_silence <= 10.0:
+        raise GuideVideoInspectionError("Silence detection settings are outside safe limits.")
+    if not 0.1 <= keep_padding <= 1.0:
+        raise GuideVideoInspectionError("Silence padding is outside safe limits.")
+    executable = ffmpeg or shutil.which("ffmpeg")
+    if not executable:
+        raise GuideVideoInspectionError("FFmpeg is not installed; silence edit is unavailable.")
+    command = [
+        executable, "-hide_banner", "-i", str(source),
+        "-af", f"silencedetect=noise={noise_db:.1f}dB:d={minimum_silence:.2f}",
+        "-f", "null", "-",
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=90, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        raise GuideVideoInspectionError("FFmpeg silence analysis failed or timed out.") from None
+    if result.returncode != 0:
+        raise GuideVideoInspectionError("FFmpeg could not analyze source audio for long silence.")
+    starts = [float(value) for value in re.findall(r"silence_start:\\s*([0-9.]+)", result.stderr)]
+    ends = [float(value) for value in re.findall(r"silence_end:\\s*([0-9.]+)", result.stderr)]
+    if len(ends) < len(starts):
+        ends.append(duration)
+    cuts = []
+    for start, end in zip(starts, ends):
+        left = max(0.0, start + keep_padding)
+        right = min(duration, end - keep_padding)
+        if right - left >= minimum_silence:
+            cuts.append((left, right))
+    if not cuts:
+        return {"segments": full_range, "removed_silence_seconds": 0.0,
+                "reason": "No long dead-air interval qualified; original timing preserved."}
+    segments = []
+    cursor = 0.0
+    removed = 0.0
+    for start, end in cuts:
+        if start > cursor + 0.25:
+            segments.append({"trim_start": round(cursor, 3), "trim_end": round(start, 3)})
+        removed += end - start
+        cursor = max(cursor, end)
+    if duration > cursor + 0.25:
+        segments.append({"trim_start": round(cursor, 3), "trim_end": round(duration, 3)})
+    segments = [item for item in segments if item["trim_end"] - item["trim_start"] >= 0.5]
+    if not segments or len(segments) > 25:
+        return {"segments": full_range, "removed_silence_seconds": 0.0,
+                "reason": "Conservative cut limit reached; original timing preserved."}
+    return {
+        "segments": segments,
+        "removed_silence_seconds": round(removed, 3),
+        "reason": "Removed only long detected silence interiors; short pauses and edge padding were retained.",
+    }
 
 
 def extract_contact_sheet(path: Path, *, ffmpeg: str | None = None) -> dict[str, Any]:
