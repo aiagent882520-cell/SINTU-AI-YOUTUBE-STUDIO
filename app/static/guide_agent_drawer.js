@@ -128,7 +128,7 @@
                 const result=edited.edit;
                 const link=document.createElement("a");link.href=result.url;link.download=result.filename||"sintu-edited-video.mp4";
                 link.textContent="Open / download edited SINTU MP4";
-                const detail=document.createElement("p");detail.textContent="Verified render: "+result.resolution+" · "+result.duration_seconds+" sec · "+result.video_codec+" · SINTU watermark · original preserved";
+                const detail=document.createElement("p");detail.textContent="Verified render: "+result.resolution+" · "+result.duration_seconds+" sec · "+result.video_codec+" · long dead-air removed: "+Number(result.silence_edit?.removed_seconds||0)+" sec · SINTU watermark · original preserved";
                 preview.append(link,detail);status("Edited MP4 render complete. Publishing was not performed.");
                 log("SINTU Edit",detail.textContent);
               }catch(error){status("Safe edit failed: "+error.message);editButton.disabled=false;editButton.textContent="Retry safe SINTU edit";}
