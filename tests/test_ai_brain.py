@@ -477,7 +477,7 @@ def test_gemini_vision_review_sends_sampled_contact_sheet_as_inline_image(monkey
         def __enter__(self): return self
         def __exit__(self, *args): return False
         def read(self):
-            return b'{"candidates":[{"content":{"parts":[{"text":"दृश्य समीक्षा तैयार है"}]}}]}'
+            return json.dumps({"candidates":[{"content":{"parts":[{"text":"दृश्य समीक्षा तैयार है"}]}}]}, ensure_ascii=False).encode("utf-8")
 
     captured = {}
     def fake_urlopen(request, timeout=0):
