@@ -97,7 +97,18 @@
           method:"POST",headers:{"Content-Type":file.type||"application/octet-stream"},body:file,signal
         });
         message+="\nUploaded video technical metadata (untrusted user media; metadata only):\n"+
-          JSON.stringify(inspected.video)+"\nIMPORTANT: Video frames have NOT been visually watched or semantically analyzed. Do not claim otherwise. Give editing recommendations only from the user's instructions and available metadata; ask for scene descriptions if visual details matter.";
+          JSON.stringify(inspected.video)+"\nIMPORTANT: Video frames have NOT been visually watched or semantically analyzed by the AI. Do not claim otherwise. Give editing recommendations only from the user's instructions and available metadata; ask for scene descriptions if visual details matter.";
+        if(inspected.preview&&inspected.preview.available){
+          const preview=document.createElement("div");
+          preview.style.cssText="padding:8px;background:#20232d;border:1px solid #78653e;border-radius:8px";
+          const heading=document.createElement("p");heading.textContent="Video preview · 6 sampled frames (owner view only)";
+          const image=document.createElement("img");image.alt="Six sampled frames from uploaded video";image.src="data:"+inspected.preview.mime_type+";base64,"+inspected.preview.image_base64;
+          image.style.cssText="display:block;width:100%;height:auto;border-radius:6px";
+          const times=document.createElement("p");times.textContent="Sample timestamps: "+(inspected.preview.frame_timestamps_seconds||[]).map(t=>t+"s").join(", ");
+          preview.append(heading,image,times);$("sgLog").append(preview);$("sgLog").scrollTop=$("sgLog").scrollHeight;
+        }else if(inspected.preview){
+          status("Metadata read; frame preview unavailable: "+(inspected.preview.reason||"unknown error"));
+        }
       }else if(file && file.type!=="application/pdf"&&!/\.pdf$/i.test(file.name)){
         status("Image attachment analysis अभी उपलब्ध नहीं है। कृपया PDF या supported video upload करें।");
         return;
