@@ -508,3 +508,19 @@ def test_gemini_vision_review_rejects_oversized_image_before_request(monkeypatch
     monkeypatch.setattr(ai_brain, "_provider_candidates", lambda selected: ["gemini"])
     with pytest.raises(ai_brain.ProviderRequestError, match="too large"):
         ai_brain.generate_vision_review("x" * 3_000_001, "Review this.")
+
+
+
+def test_runtime_status_reports_free_video_review_and_safe_edit_capabilities(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "free-test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setattr(ai_brain.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(ai_brain, "_active_local_backend", lambda: {
+        "backend": "none", "service_running": False, "model_available": False,
+        "model": "qwen2.5:3b", "base_url": "http://127.0.0.1:11434"
+    })
+    status = ai_brain.resolve_runtime_providers()
+    assert status["video"]["sampled_frame_review"]["ready"] is True
+    assert status["video"]["sampled_frame_review"]["scope"] == "six sampled frames only"
+    assert status["video"]["safe_branded_edit"]["ready"] is True
+    assert status["video"]["safe_branded_edit"]["input"] == "MP4 up to 100 MiB"
