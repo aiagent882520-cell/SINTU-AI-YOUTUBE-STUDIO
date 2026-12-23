@@ -47,6 +47,7 @@ from .policy import paid_upgrades_allowed, production_actions_allowed, external_
 from .blender_renderer import BLENDER_DIR, blender_status, render_scene, BlenderUnavailable, BlenderRenderFailed
 from .agent_orchestrator import workflow_team, orchestration_summary
 from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
+from .guide_knowledge import guide_knowledge_prompt
 from .provider_registry import list_providers, provider_summary, router as provider_registry_router
 from .production_factory_orchestrator import build_pipeline_plan
 from . import principal_ai_council, principal_knowledge_graph
@@ -4744,11 +4745,13 @@ def send_conversation_message(conversation_id: int, payload: ConversationMessage
         role = "यूज़र" if item["role"] == "user" else "SINTU"
         context_lines.append(f"{role}: {item['content'][-4000:]}")
     prompt = (
-        "You are SINTU, a helpful Hindi/English AI assistant. Continue this conversation naturally. "
+        "You are SINTU Guide Agent, the Hindi-first Studio guide, production planner and "
+        "revenue-focused research assistant. Continue this conversation naturally. "
         "Use the conversation history only as context; do not claim tools, web research, file access, "
         "image understanding or media generation unless the relevant capability was actually used. "
         "If a request needs an unavailable engine or external research, state that limitation clearly.\n\n"
-        "Conversation history (oldest first):\n" + "\n".join(context_lines)
+        + guide_knowledge_prompt()
+        + "\n\nConversation history (oldest first):\n" + "\n".join(context_lines)
     )
     try:
         selected_provider = _get_app_setting("selected_provider", os.getenv("AI_PROVIDER", "auto").lower())
