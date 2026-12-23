@@ -48,7 +48,7 @@ from .blender_renderer import BLENDER_DIR, blender_status, render_scene, Blender
 from .agent_orchestrator import workflow_team, orchestration_summary
 from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, generate_vision_review, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
 from .guide_knowledge import guide_knowledge_prompt
-from .guide_preferences import router as guide_preferences_router, preferences_prompt
+from .guide_preferences import router as guide_preferences_router, preferences_prompt, get_guide_preferences
 from .guide_media_inspection import inspect_video_file, extract_contact_sheet, GuideVideoInspectionError, MAX_GUIDE_VIDEO_BYTES
 from .provider_registry import list_providers, provider_summary, router as provider_registry_router
 from .production_factory_orchestrator import build_pipeline_plan
@@ -6580,6 +6580,56 @@ async def studio_guide_video_inspect(request: Request, filename: str = Query(...
             "ai_review": ai_review,
             "notice": "Six sampled frames are provided to Gemini Free vision when configured and allowlisted. The review covers only those sampled frames, not every frame in the video."
         }
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+@app.post("/api/studio-flow/guide/video-edit")
+async def studio_guide_video_edit(request: Request, filename: str = Query(..., min_length=1, max_length=180)):
+    """Create a separately rendered, SINTU-branded copy using owner preferences."""
+    owner_id = _studio_owner(request)
+    extension = Path(filename.replace("\\\\", "/")).suffix.lower()
+    if extension != ".mp4":
+        raise HTTPException(status_code=415, detail="Automatic safe edit currently accepts MP4 input only.")
+    fd, temporary_name = tempfile.mkstemp(prefix="guide-edit-source-", suffix=".mp4", dir=DATA_DIR)
+    temporary_path = Path(temporary_name)
+    size = 0
+    try:
+        with os.fdopen(fd, "wb") as output:
+            async for chunk in request.stream():
+                if not chunk:
+                    continue
+                size += len(chunk)
+                if size > 100 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail="Automatic edit input limit is 100 MiB.")
+                output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
+        if size <= 0:
+            raise HTTPException(status_code=400, detail="Uploaded video is empty.")
+        prefs = get_guide_preferences(owner_id)
+        resolution = "1280x720" if prefs["format"] == "youtube-long" else "720x1280"
+        if prefs["format"] in {"instagram-reel", "youtube-short", "facebook-video"}:
+            resolution = "720x1280"
+        try:
+            result = render_mixed_timeline(
+                items=[{"kind": "video", "path": temporary_path, "trim_start": 0, "trim_end": None, "audio_volume": 0.8}],
+                title="SINTU Owner Video Edit",
+                scenes=["Owner-uploaded original video; preserve content and audio while applying SINTU format and branding."],
+                resolution=resolution, fps=30, quality="high", transition="cut",
+            )
+        except (RendererUnavailable, RenderFailed, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=f"Safe video edit failed: {str(exc)[:500]}") from None
+        result["edit_mode"] = "non-destructive-reencode"
+        result["original_preserved"] = True
+        result["owner_preferences_applied"] = {
+            "format": prefs["format"], "resolution": resolution,
+            "watermark": "SINTU AI YOUTUBE STUDIO",
+            "copyright": "original user footage retained; no third-party content copied",
+        }
+        result["automatic_publish"] = False
+        result["note"] = "A new MP4 copy was rendered with aspect-ratio crop, normalized audio, H.264/AAC and SINTU watermark. The original upload was not modified. This is a safe baseline edit, not a creative scene-by-scene recut."
+        return {"edit": result}
     finally:
         temporary_path.unlink(missing_ok=True)
 
