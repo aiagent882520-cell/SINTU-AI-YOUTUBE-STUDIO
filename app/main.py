@@ -48,6 +48,7 @@ from .blender_renderer import BLENDER_DIR, blender_status, render_scene, Blender
 from .agent_orchestrator import workflow_team, orchestration_summary
 from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
 from .guide_knowledge import guide_knowledge_prompt
+from .guide_preferences import router as guide_preferences_router, preferences_prompt
 from .provider_registry import list_providers, provider_summary, router as provider_registry_router
 from .production_factory_orchestrator import build_pipeline_plan
 from . import principal_ai_council, principal_knowledge_graph
@@ -141,6 +142,7 @@ app.include_router(studio_plan.router)
 app.include_router(audio_subtitle_studio_router)
 app.include_router(phase3_roles_router)
 app.include_router(automation_engines_router)
+app.include_router(guide_preferences_router)
 
 
 # Application firewall: IP allowlist, API request throttling and browser CSRF checks.
@@ -4751,6 +4753,7 @@ def send_conversation_message(conversation_id: int, payload: ConversationMessage
         "image understanding or media generation unless the relevant capability was actually used. "
         "If a request needs an unavailable engine or external research, state that limitation clearly.\n\n"
         + guide_knowledge_prompt()
+        + preferences_prompt(owner_id)
         + "\n\nConversation history (oldest first):\n" + "\n".join(context_lines)
     )
     try:
