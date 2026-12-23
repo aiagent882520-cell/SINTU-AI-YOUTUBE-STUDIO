@@ -101,15 +101,16 @@ def test_contact_sheet_contains_six_timestamped_frames(tmp_path, monkeypatch):
         calls["count"] += 1
         if calls["count"] == 1:
             return SimpleNamespace(returncode=0, stdout=json.dumps(metadata), stderr="")
-        return SimpleNamespace(returncode=0, stdout=b"\\xff\\xd8sample-jpeg\\xff\\xd9", stderr=b"")
+        return SimpleNamespace(returncode=0, stdout=b"\xff\xd8sample-jpeg\xff\xd9", stderr=b"")
 
     monkeypatch.setattr(inspection.subprocess, "run", fake_run)
+    monkeypatch.setattr(inspection.shutil, "which", lambda name: name)
     result = inspection.extract_contact_sheet(video, ffmpeg="ffmpeg")
 
     assert result["frame_count"] == 6
     assert len(result["frame_timestamps_seconds"]) == 6
     assert result["ai_visual_understanding"] is False
-    assert base64.b64decode(result["image_base64"]).startswith(b"\\xff\\xd8")
+    assert base64.b64decode(result["image_base64"]).startswith(b"\xff\xd8")
 
 
 def test_contact_sheet_rejects_invalid_ffmpeg_output(tmp_path, monkeypatch):
@@ -129,6 +130,7 @@ def test_contact_sheet_rejects_invalid_ffmpeg_output(tmp_path, monkeypatch):
         return SimpleNamespace(returncode=1, stdout=b"", stderr=b"failed")
 
     monkeypatch.setattr(inspection.subprocess, "run", fake_run)
+    monkeypatch.setattr(inspection.shutil, "which", lambda name: name)
     with pytest.raises(inspection.GuideVideoInspectionError, match="valid contact sheet"):
         inspection.extract_contact_sheet(video, ffmpeg="ffmpeg")
 
