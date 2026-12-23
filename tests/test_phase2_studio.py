@@ -653,7 +653,7 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
     )
     commands = []
 
-    def fake_render(command, timeout=900):
+    def fake_render(command, timeout=900, **kwargs):
         commands.append(command)
         Path(command[-1]).write_bytes(b"m" * 2048)
 
@@ -832,7 +832,7 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
     subtitle.write_text("1\\n00:00:00,000 --> 00:00:04,000\\nडॉक्यूमेंट्री परीक्षण\\n", encoding="utf-8")
     phase2_studio._save_asset("phase2-owner", project_id, 0, "subtitle", subtitle, {"format": "SRT"})
     commands = []
-    def fake_run(command, timeout=900):
+    def fake_run(command, timeout=900, **kwargs):
         commands.append(command)
         Path(command[-1]).write_bytes(b"m" * 2048)
     from pathlib import Path
