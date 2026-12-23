@@ -49,7 +49,7 @@ from .agent_orchestrator import workflow_team, orchestration_summary
 from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, generate_vision_review, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
 from .guide_knowledge import guide_knowledge_prompt
 from .guide_preferences import router as guide_preferences_router, preferences_prompt, get_guide_preferences
-from .guide_media_inspection import inspect_video_file, extract_contact_sheet, GuideVideoInspectionError, MAX_GUIDE_VIDEO_BYTES
+from .guide_media_inspection import inspect_video_file, extract_contact_sheet, detect_silence_edit_segments, GuideVideoInspectionError, MAX_GUIDE_VIDEO_BYTES
 from .provider_registry import list_providers, provider_summary, router as provider_registry_router
 from .production_factory_orchestrator import build_pipeline_plan
 from . import principal_ai_council, principal_knowledge_graph
@@ -6613,23 +6613,38 @@ async def studio_guide_video_edit(request: Request, filename: str = Query(..., m
         if prefs["format"] in {"instagram-reel", "youtube-short", "facebook-video"}:
             resolution = "720x1280"
         try:
+            silence_plan = detect_silence_edit_segments(temporary_path)
+            timeline_items = [
+                {"kind": "video", "path": temporary_path,
+                 "trim_start": segment["trim_start"], "trim_end": segment["trim_end"],
+                 "audio_volume": 0.8}
+                for segment in silence_plan["segments"]
+            ]
             result = render_mixed_timeline(
-                items=[{"kind": "video", "path": temporary_path, "trim_start": 0, "trim_end": None, "audio_volume": 0.8}],
+                items=timeline_items,
                 title="SINTU Owner Video Edit",
-                scenes=["Owner-uploaded original video; preserve content and audio while applying SINTU format and branding."],
+                scenes=[
+                    "Owner-uploaded original video segment; preserve content and audio while applying SINTU format and branding."
+                    for _ in timeline_items
+                ],
                 resolution=resolution, fps=30, quality="high", transition="cut",
             )
-        except (RendererUnavailable, RenderFailed, ValueError) as exc:
+        except (RendererUnavailable, RenderFailed, GuideVideoInspectionError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=f"Safe video edit failed: {str(exc)[:500]}") from None
-        result["edit_mode"] = "non-destructive-reencode"
+        result["edit_mode"] = "non-destructive-reencode-with-conservative-dead-air-trim"
         result["original_preserved"] = True
+        result["silence_edit"] = {
+            "removed_seconds": silence_plan["removed_silence_seconds"],
+            "segments_kept": len(silence_plan["segments"]),
+            "reason": silence_plan["reason"],
+        }
         result["owner_preferences_applied"] = {
             "format": prefs["format"], "resolution": resolution,
             "watermark": "SINTU AI YOUTUBE STUDIO",
             "copyright": "original user footage retained; no third-party content copied",
         }
         result["automatic_publish"] = False
-        result["note"] = "A new MP4 copy was rendered with aspect-ratio crop, normalized audio, H.264/AAC and SINTU watermark. The original upload was not modified. This is a safe baseline edit, not a creative scene-by-scene recut."
+        result["note"] = "A new MP4 copy was rendered with conservative long-dead-air trimming, aspect-ratio crop, normalized audio, H.264/AAC and SINTU watermark. The original upload was not modified. Short pauses were retained; this is not object removal or a creative scene-by-scene recut."
         return {"edit": result}
     finally:
         temporary_path.unlink(missing_ok=True)
