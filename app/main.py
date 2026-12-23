@@ -4754,7 +4754,7 @@ def send_conversation_message(conversation_id: int, payload: ConversationMessage
         "image understanding or media generation unless the relevant capability was actually used. "
         "If a request needs an unavailable engine or external research, state that limitation clearly.\n\n"
         + guide_knowledge_prompt()
-        + preferences_prompt(owner_id)
+        + (preferences_prompt(owner_id) if owner_id > 0 else "")
         + "\n\nConversation history (oldest first):\n" + "\n".join(context_lines)
     )
     try:
@@ -6588,10 +6588,10 @@ async def studio_guide_video_inspect(request: Request, filename: str = Query(...
 async def studio_guide_video_edit(request: Request, filename: str = Query(..., min_length=1, max_length=180)):
     """Create a separately rendered, SINTU-branded copy using owner preferences."""
     _studio_owner(request)
-    owner_id = _conversation_owner_id(request)
     extension = Path(filename.replace("\\\\", "/")).suffix.lower()
     if extension != ".mp4":
         raise HTTPException(status_code=415, detail="Automatic safe edit currently accepts MP4 input only.")
+    owner_id = _conversation_owner_id(request)
     fd, temporary_name = tempfile.mkstemp(prefix="guide-edit-source-", suffix=".mp4", dir=DATA_DIR)
     temporary_path = Path(temporary_name)
     size = 0
