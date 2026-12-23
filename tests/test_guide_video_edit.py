@@ -24,6 +24,11 @@ async def test_guide_video_edit_creates_branded_copy_using_owner_format(tmp_path
     monkeypatch.setattr(main, "get_guide_preferences", lambda owner_id: {
         "format": "youtube-short", "watermark": "sintu-configured"
     })
+    monkeypatch.setattr(main, "detect_silence_edit_segments", lambda path: {
+        "segments": [{"trim_start": 0.0, "trim_end": 12.0}],
+        "removed_silence_seconds": 3.0,
+        "reason": "test silence trim",
+    })
     captured = {}
 
     def fake_render(**kwargs):
@@ -44,6 +49,7 @@ async def test_guide_video_edit_creates_branded_copy_using_owner_format(tmp_path
     assert response["edit"]["owner_preferences_applied"]["resolution"] == "720x1280"
     assert captured["items"][0]["kind"] == "video"
     assert captured["items"][0]["audio_volume"] == 0.8
+    assert response["edit"]["silence_edit"]["removed_seconds"] == 3.0
     assert not list(tmp_path.glob("guide-edit-source-*"))
 
 
