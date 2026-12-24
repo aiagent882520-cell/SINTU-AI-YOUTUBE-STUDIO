@@ -75,3 +75,8 @@ def test_auto_film_cancel_is_connected_to_guide_stop_button_and_server_endpoint(
     assert 'job["cancel_requested"] = True' in backend
     assert '"status": "cancelled" if cancelled else "failed"' in backend
     assert "_check_auto_film_cancelled(job_id)" in backend
+
+    assert "Serialize the final success transition against Owner cancellation" in backend
+    assert 'if job.get("cancel_requested"):' in backend
+    assert 'job.update(\n                    status="completed"' in backend
+    assert 'job.update(\n                    status="cancelled"' in backend
