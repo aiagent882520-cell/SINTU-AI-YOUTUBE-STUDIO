@@ -203,7 +203,7 @@
       planReady=/PLAN_READY\s*:\s*YES/i.test(String(result.output||""));
       const visibleReply=String(result.output||"").replace(/\s*PLAN_READY\s*:\s*(?:YES|NO)\s*$/i,"").trim();
       $("sgLog").querySelectorAll(".sgStartVideo").forEach(button=>button.remove());
-      const replyNode=log("Guide Director",visibleReply+(planReady?"\\n\\nProduction Plan तैयार है। इसे ध्यान से देखें। नीचे दिए गए button को दबाकर ₹0 में video शुरू करें, या बनाओ / start / ok लिखें।":""));
+      const replyNode=log("Guide Director",visibleReply+(planReady?"\n\nProduction Plan तैयार है। इसे ध्यान से देखें। नीचे दिए गए button को दबाकर ₹0 में video शुरू करें, या बनाओ / start / ok लिखें।":""));
       if(planReady){
         const startButton=document.createElement("button");
         startButton.type="button";startButton.className="sgStartVideo";
