@@ -92,20 +92,24 @@
       if(autoBusy){status("Production run पहले से चल रहा है।");return;}
       const approvedPlan=guideHistory.slice().reverse().find(item=>item.role==="assistant"&&/PLAN_READY\s*:\s*YES/i.test(item.text));
       const formatMatch=approvedPlan&&approvedPlan.text.match(/^FORMAT_ID\s*:\s*([a-z0-9-]+)\s*$/im);
+      const styleMatch=approvedPlan&&approvedPlan.text.match(/^VISUAL_STYLE\s*:\s*(2d|3d)\s*$/im);
+      const durationMatch=approvedPlan&&approvedPlan.text.match(/^DURATION_MINUTES\s*:\s*(\d+)\s*$/im);
       const approvedFormat=formatMatch?formatMatch[1]:"";
       const firstRequest=guideHistory.find(item=>item.role==="user");
       const topic=String(firstRequest&&firstRequest.text||"").trim().slice(0,4000);
-      const videoFormat=approvedFormat==="youtube-short"||approvedFormat==="instagram-reel"?"short":approvedFormat==="youtube-long"?"long":approvedFormat==="3d-long-film"?"film":"documentary";
-      const visualStyle=/^3d-|3d/.test(approvedFormat)?"3d":"2d";
-      const aspect=videoFormat==="short"||approvedFormat==="instagram-reel"?"portrait":"landscape";
-      if(!approvedFormat||topic.length<3){status("Production Plan में valid FORMAT_ID या topic नहीं मिला। Plan दोबारा बनवाएँ; कोई run शुरू नहीं हुआ।");return;}
+      const supportedFormats=["youtube-long","youtube-shorts","instagram-reels","documentary","nature-documentary","investigative-documentary","science-documentary","biography","mystery-documentary","travel-documentary","crime-documentary","cinematic-movie","short-film","historical-film"];
+      const videoFormat=approvedFormat==="youtube-shorts"||approvedFormat==="instagram-reels"?"short":approvedFormat==="youtube-long"?"long":["cinematic-movie","short-film","historical-film"].includes(approvedFormat)?"film":"documentary";
+      const visualStyle=styleMatch?styleMatch[1]:"2d";
+      const durationMinutes=Math.max(1,Math.min(180,Number(durationMatch&&durationMatch[1]||5)));
+      const aspect=videoFormat==="short"?"portrait":"landscape";
+      if(!supportedFormats.includes(approvedFormat)||topic.length<3){status("यह format अभी verified Auto Film pipeline में supported नहीं है, या topic missing है। Plan में supported format चुनें; कोई run शुरू नहीं हुआ।");return;}
       autoBusy=true;$("sgAuto").disabled=true;$("sgCancel").disabled=false;$("sgCancel").textContent="Stop tracking";
       $("sgProgress").max=100;$("sgProgress").value=0;autoStatus("आपकी मंजूरी मिली · Research → Hindi script → scene visuals → voice/SRT → FFmpeg MP4 pipeline queue हो रही है…");
       log("आप","OK START");$("sgInput").value="";
       try{
         const voice=$("sgPrefVoice").value.toLowerCase()==="priyamvada"?"priyamvada":"pratham";
         const language=$("sgPrefLanguage").value.toLowerCase()==="english"?"english":"hindi";
-        const started=await request("/api/phase2/auto-film",post({topic,video_format:videoFormat,language,tone:"cinematic documentary",provider:"auto",visual_style:visualStyle,voice,rate:"+0%",aspect}));
+        const started=await request("/api/phase2/auto-film",post({topic,video_format:videoFormat,target_duration_minutes:durationMinutes,language,tone:"cinematic documentary",provider:"auto",visual_style:visualStyle,voice,rate:"+0%",aspect}));
         autoRun=started.job_id;autoKind="auto-film";log("Guide Director","Real Auto Film job queue हुआ। Job ID: "+autoRun+" · "+videoFormat+" · "+visualStyle.toUpperCase()+" · "+aspect+". यह existing Phase 1/2 pipeline चलाएगा। AI image quota/licensed asset, voice या FFmpeg readiness में समस्या हुई तो job fail होगा; fake MP4 नहीं बनेगा। Publishing अलग Owner approval के बिना बंद है।");
         planReady=false;pollAutoFilm(autoRun);status("Approved Auto Film pipeline running · "+autoRun);
       }catch(error){autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;autoStatus("Start failed: "+error.message);status("Production शुरू नहीं हुई।");}
