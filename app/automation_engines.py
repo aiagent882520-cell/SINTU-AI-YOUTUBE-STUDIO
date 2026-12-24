@@ -163,6 +163,11 @@ def automation_engine_status(engine_id: str, run_id: str, request: Request):
         completed = min(total, sum(step.get("status") == "completed" for step in builder_steps))
         blocked = sum(step.get("status") in {"blocked", "failed", "paused"} for step in steps)
         awaiting_approval = sum(step.get("status") in {"awaiting_owner", "awaiting_approval"} for step in steps)
+        awaiting_approval += sum(
+            stage.get("stage_id") == "owner_review" and raw_status == "completed"
+            and stage.get("status") not in {"completed", "skipped"}
+            for stage in stages
+        )
         skipped = sum(step.get("status") == "skipped" for step in steps)
         items = steps
         basis = "persisted specialist builder records; checker records do not inflate the 61-role completion count"
