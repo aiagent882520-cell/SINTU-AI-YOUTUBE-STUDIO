@@ -90,18 +90,24 @@
     const explicitStart=/^(ok\s*start|okay\s*start|start\s*now|हाँ\s*शुरू\s*करो|हां\s*शुरू\s*करो|ओके\s*स्टार्ट)$/i.test(input);
     if(explicitStart&&planReady&&!file){
       if(autoBusy){status("Production run पहले से चल रहा है।");return;}
-      const brief=guideHistory.map(item=>(item.role==="user"?"USER: ":"DIRECTOR: ")+item.text).join("\n").slice(-4900);
       const approvedPlan=guideHistory.slice().reverse().find(item=>item.role==="assistant"&&/PLAN_READY\\s*:\\s*YES/i.test(item.text));
       const formatMatch=approvedPlan&&approvedPlan.text.match(/^FORMAT_ID\\s*:\\s*([a-z0-9-]+)\\s*$/im);
       const approvedFormat=formatMatch?formatMatch[1]:"";
-      if(!approvedFormat){status("Production Plan में valid FORMAT_ID नहीं मिला। Plan दोबारा बनवाएँ; कोई run शुरू नहीं हुआ।");return;}
-      autoBusy=true;$("sgAuto").disabled=true;$("sgCancel").disabled=false;$("sgEngine").value="21";
-      $("sgProgress").max=21;$("sgProgress").value=0;autoStatus("आपकी मंजूरी मिली · चुने हुए format का 21-stage specialist/checker workflow queue हो रहा है…");
+      const firstRequest=guideHistory.find(item=>item.role==="user");
+      const topic=String(firstRequest&&firstRequest.text||"").trim().slice(0,4000);
+      const videoFormat=approvedFormat==="youtube-short"||approvedFormat==="instagram-reel"?"short":approvedFormat==="youtube-long"?"long":approvedFormat==="3d-long-film"?"film":"documentary";
+      const visualStyle=/^3d-|3d/.test(approvedFormat)?"3d":"2d";
+      const aspect=videoFormat==="short"||approvedFormat==="instagram-reel"?"portrait":"landscape";
+      if(!approvedFormat||topic.length<3){status("Production Plan में valid FORMAT_ID या topic नहीं मिला। Plan दोबारा बनवाएँ; कोई run शुरू नहीं हुआ।");return;}
+      autoBusy=true;$("sgAuto").disabled=true;$("sgCancel").disabled=false;$("sgCancel").textContent="Stop tracking";
+      $("sgProgress").max=100;$("sgProgress").value=0;autoStatus("आपकी मंजूरी मिली · Research → Hindi script → scene visuals → voice/SRT → FFmpeg MP4 pipeline queue हो रही है…");
       log("आप","OK START");$("sgInput").value="";
       try{
-        const started=await request("/api/automation/engines/21/start",post({topic:"APPROVED PRODUCTION BRIEF\\n"+brief,format_id:approvedFormat}));
-        autoRun=started.run_id;log("Guide Director","Format "+approvedFormat+" का specialist/checker workflow queue हुआ। Run ID: "+autoRun+"। यह approved production package बनाता है, लेकिन वर्तमान runtime अभी final MP4 render नहीं करता। Documentary format में source-linked research evidence उपलब्ध न होने पर start सुरक्षित रूप से reject होगा। Publishing अलग Owner approval के बिना बंद है।");
-        planReady=false;pollAuto(autoRun,"21");status("Approved specialist/checker workflow running · "+autoRun);
+        const voice=$("sgPrefVoice").value.toLowerCase()==="priyamvada"?"priyamvada":"pratham";
+        const language=$("sgPrefLanguage").value.toLowerCase()==="english"?"english":"hindi";
+        const started=await request("/api/phase2/auto-film",post({topic,video_format:videoFormat,language,tone:"cinematic documentary",provider:"auto",visual_style:visualStyle,voice,rate:"+0%",aspect}));
+        autoRun=started.job_id;autoKind="auto-film";log("Guide Director","Real Auto Film job queue हुआ। Job ID: "+autoRun+" · "+videoFormat+" · "+visualStyle.toUpperCase()+" · "+aspect+". यह existing Phase 1/2 pipeline चलाएगा। AI image quota/licensed asset, voice या FFmpeg readiness में समस्या हुई तो job fail होगा; fake MP4 नहीं बनेगा। Publishing अलग Owner approval के बिना बंद है।");
+        planReady=false;pollAutoFilm(autoRun);status("Approved Auto Film pipeline running · "+autoRun);
       }catch(error){autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;autoStatus("Start failed: "+error.message);status("Production शुरू नहीं हुई।");}
       return;
     }
@@ -185,11 +191,12 @@
     finally{busy=false;controller=null;$("sgSend").disabled=false;$("sgStop").disabled=true;$("sgNew").disabled=false;}
   }
 
-  let autoRun=null,autoBusy=false;
+  let autoRun=null,autoBusy=false,autoKind="specialist";
   const autoStatus=msg=>$("sgAutoStatus").textContent=msg;
+  async function pollAutoFilm(id){if(autoRun!==id)return;try{const d=await request("/api/phase2/auto-film/"+encodeURIComponent(id));$("sgProgress").max=100;$("sgProgress").value=Number(d.progress||0);autoStatus("Auto Film · "+Number(d.progress||0)+"% · "+(d.message||d.status)+(d.error?" · "+d.error:""));if(d.status==="completed"){autoRun=null;autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;$("sgCancel").textContent="Stop run";const video=d.result&&d.result.video||{};if(video.url){const link=document.createElement("a");link.href=video.url;link.textContent="Open verified SINTU MP4";link.target="_blank";link.rel="noopener";link.style.cssText="display:inline-block;margin:8px 0";$("sgLog").append(link);log("Guide Director","MP4 render completed. Project: "+(d.result.project_url||"Phase 2")+" · Research sources: "+(d.result.research_source_count??"not reported")+". Publishing नहीं हुई।");}else{log("Guide Director","Job completed status मिला, लेकिन final MP4 URL उपलब्ध नहीं है; इसे delivered video नहीं माना जाएगा।");}return;}if(["failed","blocked"].includes(d.status)){autoRun=null;autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;$("sgCancel").textContent="Stop run";log("Guide Director","Auto Film रुक गया: "+(d.error||d.message||d.status));return;}setTimeout(()=>pollAutoFilm(id),2500);}catch(e){autoStatus("Auto Film status unavailable: "+e.message+" · Job ID: "+id);autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;}}
   async function pollAuto(id,engine){if(autoRun!==id)return;try{const d=await request("/api/automation/engines/"+engine+"/runs/"+encodeURIComponent(id));const state=d.display_status||d.status;$("sgProgress").max=Number(d.total||(engine==="21"?21:61));$("sgProgress").value=Number(d.completed||0);autoStatus(engine+"-engine · "+d.completed+"/"+d.total+" · "+state+(d.current_role?" · "+d.current_role:"")+(d.error?" · "+d.error:""));if(["completed","failed","blocked","awaiting_approval"].includes(state)){autoRun=null;autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;return;}setTimeout(()=>pollAuto(id,engine),2500);}catch(e){autoStatus("Status unavailable: "+e.message+" · Run ID: "+id);autoBusy=false;$("sgAuto").disabled=false;}}
   $("sgAuto").onclick=async()=>{if(autoBusy)return;const topic=$("sgInput").value.trim();if(!topic){autoStatus("पहले topic लिखें।");return;}const engine=$("sgEngine").value;autoBusy=true;$("sgAuto").disabled=true;$("sgProgress").max=engine==="21"?21:61;$("sgProgress").value=0;autoStatus("Automation queue हो रही है…");try{const d=await request("/api/automation/engines/"+engine+"/start",post({topic,format_id:"youtube-long"}));autoRun=d.run_id;$("sgCancel").disabled=false;log("Agent","Engine "+engine+" run: "+autoRun);pollAuto(autoRun,engine);}catch(e){autoBusy=false;$("sgAuto").disabled=false;autoStatus("Start failed: "+e.message);}};
-  $("sgCancel").onclick=async()=>{if(!autoRun)return;$("sgCancel").disabled=true;try{const result=await request("/api/production/runs/"+encodeURIComponent(autoRun)+"/cancel",{method:"POST"});autoStatus(result.detail||result.status||"Cancellation requested");}catch(e){autoStatus("Stop failed: "+e.message);$("sgCancel").disabled=false;}};
+  $("sgCancel").onclick=async()=>{if(!autoRun)return;$("sgCancel").disabled=true;if(autoKind==="auto-film"){autoRun=null;autoBusy=false;$("sgAuto").disabled=false;autoStatus("Status tracking stopped locally. Background Auto Film job may continue; server-side cancellation is not available for this job.");return;}try{const result=await request("/api/production/runs/"+encodeURIComponent(autoRun)+"/cancel",{method:"POST"});autoStatus(result.detail||result.status||"Cancellation requested");}catch(e){autoStatus("Stop failed: "+e.message);$("sgCancel").disabled=false;}};
   $("sgSend").onclick=send;
   $("sgInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}});
   const trigger=document.createElement("button");trigger.type="button";trigger.textContent="🤖 Guide Agent";trigger.id="sintuGuideOpen";trigger.onclick=open;
