@@ -95,8 +95,8 @@
       const styleMatch=approvedPlan&&approvedPlan.text.match(/^VISUAL_STYLE\s*:\s*(2d|3d)\s*$/im);
       const durationMatch=approvedPlan&&approvedPlan.text.match(/^DURATION_MINUTES\s*:\s*(\d+)\s*$/im);
       const approvedFormat=formatMatch?formatMatch[1]:"";
-      const firstRequest=guideHistory.find(item=>item.role==="user");
-      const topic=String(firstRequest&&firstRequest.text||"").trim().slice(0,4000);
+      const topicMatch=approvedPlan&&approvedPlan.text.match(/^TOPIC\s*:\s*(.+?)\s*$/im);
+      const topic=String(topicMatch&&topicMatch[1]||"").trim().slice(0,4000);
       const supportedFormats=["youtube-long","youtube-shorts","instagram-reels","documentary","nature-documentary","investigative-documentary","science-documentary","biography","mystery-documentary","travel-documentary","crime-documentary","cinematic-movie","short-film","historical-film"];
       const videoFormat=approvedFormat==="youtube-shorts"||approvedFormat==="instagram-reels"?"short":approvedFormat==="youtube-long"?"long":["cinematic-movie","short-film","historical-film"].includes(approvedFormat)?"film":"documentary";
       const visualStyle=styleMatch?styleMatch[1]:"2d";
