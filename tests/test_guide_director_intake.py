@@ -21,6 +21,7 @@ def test_guide_agent_requires_explicit_approval_before_starting_specialist_workf
     assert "approvedPlan.text.match" in source
     assert "video_format:videoFormat" in source
     assert "visual_style:visualStyle" in source
+    assert "TOPIC" in source
     assert "DURATION_MINUTES" in source
     assert "supportedFormats.includes(approvedFormat)" in source
     assert "pollAutoFilm(autoRun)" in source
