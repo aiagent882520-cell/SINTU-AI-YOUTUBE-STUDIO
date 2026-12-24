@@ -39,13 +39,19 @@
     #sintuGuideDrawer button:disabled{opacity:.45;cursor:default}
     #sgLog{flex:1;min-height:100px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
     #sgLog p{padding:9px;background:#20232d;border-radius:8px;margin:6px 0}
+    #sintuGuideDrawer .sgStartVideo{display:block;width:100%;min-height:54px;margin:8px 0 12px;background:#facc15;color:#111827;border:2px solid #facc15;border-radius:12px;font-size:17px;font-weight:800;box-shadow:0 4px 14px #0005}
   `;
   document.head.append(style); document.body.append(panel);
   const $ = id => document.getElementById(id);
   let controller = null, conversation = null, busy = false;
   let guideHistory = [], planReady = false;
   const directorInstructions = `You are SINTU's conversational Film Director and Production Manager. Speak in the user's language, default Hindi/Hinglish. Do not start or claim to start any production until the user explicitly says OK START after seeing a complete production plan. First understand the request, then interview the user naturally like ChatGPT/Gemini: ask exactly ONE useful question per reply, never dump a questionnaire. Gather and confirm: subject/story and goal; format (2D documentary, 3D documentary, 3D long film, YouTube long, Short, Reel); platform and aspect ratio; target duration; audience; language and narration; visual treatment, characters and consistency; scene count/pacing; research depth, factual sources and uncertainty; voice; music/SFX; subtitles; SINTU watermark; source assets/attachments; copyright permissions; delivery quality and monetization objective. Reuse answers already given; infer safe defaults and state them for confirmation instead of asking again. For documentary claims require source-linked evidence and flag unverifiable claims. When essential details are complete, present a concise but complete Production Plan including format, duration, scene plan, story/script, visual pipeline, voice/audio, subtitles, rights checks, output and known provider limitations. End that reply with exactly PLAN_READY: YES. Until then end with PLAN_READY: NO. If user asks to change the plan, update it and ask for confirmation again. A request such as 'start' before PLAN_READY must not start anything. Never promise unavailable AI video, 3D rendering, quota, publishing, or earnings. Preserve zero-cost mode; paid services stay locked. Never publish or spend money; publishing always needs separate explicit Owner approval. Visual assets must be original or rights-cleared, text-free, with SINTU watermark added by renderer.`;
-  const log = (who, message) => {const p=document.createElement("p");p.textContent=who+": "+message;$("sgLog").append(p);$("sgLog").scrollTop=$("sgLog").scrollHeight;};
+  const log = (who, message) => {
+    const rendered=who+": "+message;
+    const last=$("sgLog").lastElementChild;
+    if((who==="Agent"||who==="Guide Director")&&last&&last.tagName==="P"&&last.textContent===rendered)return last;
+    const p=document.createElement("p");p.textContent=rendered;$("sgLog").append(p);$("sgLog").scrollTop=$("sgLog").scrollHeight;return p;
+  };
   const status = msg => $("sgStatus").textContent=msg;
   const welcome = () => { guideHistory=[]; planReady=false; $("sgLog").replaceChildren();log("Agent","Welcome to Sintu AI YouTube Studio Agent. बताइए, आज क्या बनाना चाहते हैं? मैं पहले आपकी जरूरत समझूँगा, एक-एक सवाल पूछूँगा और पूरा Production Plan दिखाने के बाद ही आपके OK START पर काम शुरू होगा."); };
   const open = () => {panel.hidden=false;if(!$("sgLog").children.length)welcome();loadPreferences();$("sgInput").focus();};
@@ -82,12 +88,14 @@
   $("sgFile").onchange=()=>{$("sgFileName").textContent=$("sgFile").files[0]?.name||"";};
   const request = async (url, options={}) => {const r=await fetch(url,{credentials:"same-origin",...options});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof data.detail==="string"?data.detail:"Request failed ("+r.status+")");return data;};
   const post = (data, signal) => ({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),signal});
+  const startConfirmations = new Set(["बनाएं","बनाओ","banao","banaye","banado","start","ok","ok start","yes","ha","haan","shuru","shuru karo","go","create"]);
+  const isStartConfirmation = value => startConfirmations.has(String(value||"").normalize("NFKC").toLocaleLowerCase("hi-IN").trim().replace(/[.!?।]+$/u,"").replace(/\s+/g," "));
   $("sgStop").onclick=()=>{if(controller){controller.abort();status("Request stopped locally; server may still finish.");}};
   async function send(){
     if(busy)return;
     const input=$("sgInput").value.trim(), file=$("sgFile").files[0];
     if(!input&&!file){status("पहले message लिखें।");return;}
-    const explicitStart=/^(ok\s*start|okay\s*start|start\s*now|हाँ\s*शुरू\s*करो|हां\s*शुरू\s*करो|ओके\s*स्टार्ट)$/i.test(input);
+    const explicitStart=isStartConfirmation(input);
     if(explicitStart&&planReady&&!file){
       if(autoBusy){status("Production run पहले से चल रहा है।");return;}
       const approvedPlan=guideHistory.slice().reverse().find(item=>item.role==="assistant"&&/PLAN_READY\s*:\s*YES/i.test(item.text));
@@ -113,7 +121,9 @@
         if(selectedLanguage==="bilingual"){throw new Error("Auto Film अभी Hindi या English में से एक भाषा स्वीकार करता है; Bilingual mode अभी उपलब्ध नहीं है।");}
         const voice=selectedVoice==="priyamvada"?"priyamvada":"pratham";
         const language=selectedLanguage==="english"?"english":"hindi";
-        const started=await request("/api/phase2/auto-film",post({topic,video_format:videoFormat,target_duration_minutes:durationMinutes,language,tone:"cinematic documentary",provider:"auto",visual_style:visualStyle,voice,rate:"+0%",aspect}));
+        const startOptions=post({topic,video_format:videoFormat,target_duration_minutes:durationMinutes,language,tone:"cinematic documentary",provider:"groq",visual_style:visualStyle,voice,rate:"+0%",aspect});
+        startOptions.headers["X-SINTU-Owner-Zero-Cost-Confirm"]="yes";
+        const started=await request("/api/phase2/auto-film",startOptions);
         autoRun=started.job_id;autoKind="auto-film";log("Guide Director","Real Auto Film job queue हुआ। Job ID: "+autoRun+" · "+videoFormat+" · "+visualStyle.toUpperCase()+" · "+aspect+". यह existing Phase 1/2 pipeline चलाएगा। AI image quota/licensed asset, voice या FFmpeg readiness में समस्या हुई तो job fail होगा; fake MP4 नहीं बनेगा। Publishing अलग Owner approval के बिना बंद है।");
         planReady=false;pollAutoFilm(autoRun);status("Approved Auto Film pipeline running · "+autoRun);
       }catch(error){autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;$("sgCancel").textContent="Stop run";autoStatus("Start failed: "+error.message);status("Production शुरू नहीं हुई।");}
@@ -192,7 +202,15 @@
       guideHistory.push({role:"user",text:message},{role:"assistant",text:String(result.output||"")});
       planReady=/PLAN_READY\s*:\s*YES/i.test(String(result.output||""));
       const visibleReply=String(result.output||"").replace(/\s*PLAN_READY\s*:\s*(?:YES|NO)\s*$/i,"").trim();
-      log("Guide Director",visibleReply+(planReady?"\n\nProduction Plan तैयार है। इसे ध्यान से देखें। शुरू करने के लिए अलग से OK START लिखें।":""));
+      $("sgLog").querySelectorAll(".sgStartVideo").forEach(button=>button.remove());
+      const replyNode=log("Guide Director",visibleReply+(planReady?"\\n\\nProduction Plan तैयार है। इसे ध्यान से देखें। नीचे दिए गए button को दबाकर ₹0 में video शुरू करें, या बनाओ / start / ok लिखें।":""));
+      if(planReady){
+        const startButton=document.createElement("button");
+        startButton.type="button";startButton.className="sgStartVideo";
+        startButton.textContent="शुरू करें · Start Video (₹0)";
+        startButton.addEventListener("click",()=>{if(autoBusy||busy)return;$("sgInput").value="OK START";send();});
+        replyNode.after(startButton);
+      }
       $("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";
       status(planReady?"Plan ready · आपकी मंजूरी का इंतज़ार है":"Requirements interview · production अभी शुरू नहीं हुई");
     }catch(e){status(e.name==="AbortError"?"Request stopped locally; server may still finish.":e.message);}
