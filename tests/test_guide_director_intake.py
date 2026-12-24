@@ -21,6 +21,8 @@ def test_guide_agent_requires_explicit_approval_before_starting_specialist_workf
     assert "approvedPlan.text.match" in source
     assert "video_format:videoFormat" in source
     assert "visual_style:visualStyle" in source
+    assert "DURATION_MINUTES" in source
+    assert "supportedFormats.includes(approvedFormat)" in source
     assert "pollAutoFilm(autoRun)" in source
     assert '"/api/automation/engines/21/start"' not in source
     assert "if(explicitStart&&!planReady)" in source
@@ -50,4 +52,5 @@ def test_guide_chat_frontend_sends_user_message_to_server_policy():
     assert "const userMessage = message;" in source
     assert "Research → Hindi script → scene visuals → voice/SRT → FFmpeg MP4 pipeline" in source
     assert "Stop tracking" in source
+    assert "Stop tracking stopped locally" in source
     assert "अपने-आप final MP4 render या publish नहीं करता" in source
