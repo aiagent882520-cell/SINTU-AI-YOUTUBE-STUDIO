@@ -3503,10 +3503,10 @@ def meta_facebook_publish(calendar_id:int, video_id:str=Query(...,min_length=32,
     body=bytearray()
     for key,value in {"title":title.strip(),"description":description,"access_token":tokens["page_access_token"]}.items():
         body.extend(("--"+boundary+"\r\n").encode())
-        body.extend(('Content-Disposition: form-data; name="'+key+'"\\r\n\\r\n'+str(value)+"\\r\n").encode())
-    body.extend(("--"+boundary+"\\r\n").encode())
-    body.extend(('Content-Disposition: form-data; name="source"; filename="sintu.mp4"\\r\nContent-Type: video/mp4\\r\n\\r\n').encode())
-    body.extend(path.read_bytes()); body.extend(("\\r\n--"+boundary+"--\\r\n").encode())
+        body.extend(('Content-Disposition: form-data; name="'+key+'"\r\n\r\n'+str(value)+"\r\n").encode())
+    body.extend(("--"+boundary+"\r\n").encode())
+    body.extend(('Content-Disposition: form-data; name="source"; filename="sintu.mp4"\r\nContent-Type: video/mp4\r\n\r\n').encode())
+    body.extend(path.read_bytes()); body.extend(("\r\n--"+boundary+"--\r\n").encode())
     url="https://graph.facebook.com/"+_meta_config()["version"]+"/"+connection["page_id"]+"/videos"
     req=urllib.request.Request(url,data=bytes(body),headers={"Content-Type":"multipart/form-data; boundary="+boundary},method="POST")
     try:
