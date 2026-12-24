@@ -90,12 +90,12 @@
     const explicitStart=/^(ok\s*start|okay\s*start|start\s*now|हाँ\s*शुरू\s*करो|हां\s*शुरू\s*करो|ओके\s*स्टार्ट)$/i.test(input);
     if(explicitStart&&planReady&&!file){
       if(autoBusy){status("Production run पहले से चल रहा है।");return;}
-      const brief=guideHistory.map(item=>(item.role==="user"?"USER: ":"DIRECTOR: ")+item.text).join("\\n").slice(-4900);
+      const brief=guideHistory.map(item=>(item.role==="user"?"USER: ":"DIRECTOR: ")+item.text).join("\n").slice(-4900);
       autoBusy=true;$("sgAuto").disabled=true;$("sgCancel").disabled=false;$("sgEngine").value="61";
       $("sgProgress").max=61;$("sgProgress").value=0;autoStatus("आपकी मंजूरी मिली · 61 specialist production workflow queue हो रहा है…");
       log("आप","OK START");$("sgInput").value="";
       try{
-        const started=await request("/api/automation/engines/61/start",post({topic:"APPROVED PRODUCTION BRIEF\\n"+brief,format_id:"youtube-long"}));
+        const started=await request("/api/automation/engines/61/start",post({topic:"APPROVED PRODUCTION BRIEF\n"+brief,format_id:"youtube-long"}));
         autoRun=started.run_id;log("Guide Director","Production workflow शुरू हुआ। Run ID: "+autoRun+"। अभी specialist outputs और review stages चलेंगे; final MP4 केवल अलग verified render के बाद ही उपलब्ध माना जाएगा।");
         planReady=false;pollAuto(autoRun,"61");status("Approved specialist workflow running · "+autoRun);
       }catch(error){autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;autoStatus("Start failed: "+error.message);status("Production शुरू नहीं हुई।");}
@@ -174,7 +174,7 @@
       guideHistory.push({role:"user",text:message},{role:"assistant",text:String(result.output||"")});
       planReady=/PLAN_READY\s*:\s*YES/i.test(String(result.output||""));
       const visibleReply=String(result.output||"").replace(/\s*PLAN_READY\s*:\s*(?:YES|NO)\s*$/i,"").trim();
-      log("Guide Director",visibleReply+(planReady?"\\n\\nProduction Plan तैयार है। इसे ध्यान से देखें। शुरू करने के लिए अलग से OK START लिखें।":""));
+      log("Guide Director",visibleReply+(planReady?"\n\nProduction Plan तैयार है। इसे ध्यान से देखें। शुरू करने के लिए अलग से OK START लिखें।":""));
       $("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";
       status(planReady?"Plan ready · आपकी मंजूरी का इंतज़ार है":"Requirements interview · production अभी शुरू नहीं हुई");
     }catch(e){status(e.name==="AbortError"?"Request stopped locally; server may still finish.":e.message);}
