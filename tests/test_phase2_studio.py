@@ -1538,3 +1538,44 @@ def test_project_voice_route_runs_piper_for_each_scene_and_times_srt_from_mp3(mo
     assert "00:00:03,250 --> 00:00:08,000" in subtitle.text
     assert "यह कहानी एक पुराने किले से शुरू होती है।" in subtitle.text
     assert "नदी के किनारे एक प्राचीन नगर बसा था।" in subtitle.text
+
+
+def test_auto_film_cancel_is_owner_scoped_and_stops_queued_job(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    queued = []
+    monkeypatch.setattr(
+        phase2_studio._RENDER_EXECUTOR,
+        "submit",
+        lambda fn, *args: queued.append((fn, args)),
+    )
+    started = c.post("/api/phase2/auto-film", json={
+        "topic": "हिंदी परीक्षण डॉक्यूमेंट्री",
+        "provider": "local",
+        "voice": "pratham",
+    })
+    assert started.status_code == 202
+    job_id = started.json()["job_id"]
+
+    denied = c.post(
+        f"/api/phase2/auto-film/{job_id}/cancel",
+        headers={"x-test-user": "another-user"},
+    )
+    assert denied.status_code == 404
+
+    cancelled = c.post(f"/api/phase2/auto-film/{job_id}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelling"
+    assert len(queued) == 1
+
+    worker, args = queued[0]
+    worker(*args)
+    state = c.get(f"/api/phase2/auto-film/{job_id}")
+    assert state.status_code == 200
+    assert state.json()["status"] == "cancelled"
+    assert "cancel_requested" not in state.json()
+
+
+def test_auto_film_cancel_rejects_invalid_job_id(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    response = c.post("/api/phase2/auto-film/not-a-job/cancel")
+    assert response.status_code == 400
