@@ -1,10 +1,17 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from app import automation_engines
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(autouse=True)
+def avoid_live_provider_probes(monkeypatch):
+    monkeypatch.setattr(automation_engines, "resolve_runtime_providers", lambda: {})
 
 
 def request_for_owner():
