@@ -90,8 +90,8 @@
     const explicitStart=/^(ok\s*start|okay\s*start|start\s*now|हाँ\s*शुरू\s*करो|हां\s*शुरू\s*करो|ओके\s*स्टार्ट)$/i.test(input);
     if(explicitStart&&planReady&&!file){
       if(autoBusy){status("Production run पहले से चल रहा है।");return;}
-      const approvedPlan=guideHistory.slice().reverse().find(item=>item.role==="assistant"&&/PLAN_READY\\s*:\\s*YES/i.test(item.text));
-      const formatMatch=approvedPlan&&approvedPlan.text.match(/^FORMAT_ID\\s*:\\s*([a-z0-9-]+)\\s*$/im);
+      const approvedPlan=guideHistory.slice().reverse().find(item=>item.role==="assistant"&&/PLAN_READY\s*:\s*YES/i.test(item.text));
+      const formatMatch=approvedPlan&&approvedPlan.text.match(/^FORMAT_ID\s*:\s*([a-z0-9-]+)\s*$/im);
       const approvedFormat=formatMatch?formatMatch[1]:"";
       const firstRequest=guideHistory.find(item=>item.role==="user");
       const topic=String(firstRequest&&firstRequest.text||"").trim().slice(0,4000);
