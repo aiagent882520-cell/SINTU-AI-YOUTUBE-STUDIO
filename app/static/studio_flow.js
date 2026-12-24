@@ -245,7 +245,9 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       updateComposer();
     };
     recognition.onerror = event => {
-      status.textContent = "Speech input: " + event.error;
+      status.textContent = event.error === "not-allowed"
+        ? "Chrome Site Settings में Microphone permission Allow करें (या सीधे टाइप करें)।"
+        : "Speech input: " + event.error;
     };
     recognition.onend = () => {
       recognition = null;
