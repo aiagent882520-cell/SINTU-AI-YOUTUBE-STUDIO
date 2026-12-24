@@ -56,7 +56,7 @@ function renderTimelineEditor(rows=timelineRows()){
 $("flowClipImportButton")?.addEventListener("click", async () => {
  const picker=$("flowClipFiles"),notice=$("flowClipImportNotice"),button=$("flowClipImportButton");
  const files=Array.from(picker?.files||[]);
- if(!files.length){notice.textContent="Pehle Google Flow se download ki hui MP4 clips select karein.";return;}
+ if(!files.length){notice.textContent="Pehle external video tool se export ki hui MP4 clips select karein.";return;}
  if(files.some(file=>!file.name.toLowerCase().endsWith(".mp4")||file.size<=0||file.size>512*1024*1024)){notice.textContent="Har file .mp4 honi chahiye aur 512 MB se chhoti honi chahiye.";return;}
  button.disabled=true;let imported=0;const failures=[];
  try{
@@ -65,10 +65,10 @@ $("flowClipImportButton")?.addEventListener("click", async () => {
    try{
     const response=await fetch("/api/flow/import?filename="+encodeURIComponent(file.name),{method:"POST",headers:{"Content-Type":"video/mp4"},body:file});
     const result=await response.json();if(!response.ok)throw new Error(result.detail||"Import failed");
-    queueTimelineAsset("video",result.video_id,"Google Flow: "+file.name);imported++;
+    queueTimelineAsset("video",result.video_id,"External video tool: "+file.name);imported++;
    }catch(error){failures.push(file.name+": "+error.message);}
   }
-  notice.textContent=imported+" Flow clip(s) imported and added to timeline."+ (failures.length?" Failed: "+failures.join(" | "):"");
+  notice.textContent=imported+" external clip(s) imported and added to timeline."+ (failures.length?" Failed: "+failures.join(" | "):"");
   picker.value="";
  }finally{button.disabled=false;}
 });
@@ -1580,16 +1580,20 @@ $("adminBackups")?.addEventListener("click", async event => {
 $("adminBackupRefresh")?.addEventListener("click", loadAdminBackups);
 $("adminRefresh")?.addEventListener("click", loadAdminPanel);
 function copyPromptAndOpen(prompt, url, notice) {
-  const w = window.open(url, "_blank");
-  if (!w) { notice.textContent = "Popup blocked. Allow popups, then press the button again."; return; }
-  try { w.opener = null; } catch (_) {}
+  let opened = false;
+  if (url) {
+    const w = window.open(url, "_blank");
+    if (!w) { notice.textContent = "Popup blocked. Allow popups, then press the button again."; return; }
+    try { w.opener = null; } catch (_) {}
+    opened = true;
+  }
   if (navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(prompt).then(
-      () => { notice.textContent = "Prompt copied. Paste it into the opened tool and review its plan before generating."; },
-      () => { notice.textContent = "Tool opened. Clipboard permission unavailable; copy the prompt from the SINTU prompt box manually."; }
+      () => { notice.textContent = opened ? "Prompt copied. Review the external tool's plan before generating." : "Prompt copied. Paste it into your chosen external video tool. SINTU did not open or invoke a third-party service."; },
+      () => { notice.textContent = opened ? "Tool opened. Clipboard permission unavailable; copy the prompt from the SINTU prompt box manually." : "Clipboard permission unavailable; copy the prompt from the SINTU prompt box manually."; }
     );
   } else {
-    notice.textContent = "Tool opened. Clipboard unavailable; copy the prompt manually.";
+    notice.textContent = opened ? "Tool opened. Clipboard unavailable; copy the prompt manually." : "Clipboard unavailable; copy the prompt manually. No external service was opened.";
   }
 }
 $("openGoogleFlow")?.addEventListener("click", () => {
@@ -1602,10 +1606,10 @@ $("openGoogleFlow")?.addEventListener("click", () => {
   const fps = $("renderFps")?.value || "30";
   const seconds = $("sceneSeconds")?.value || "4";
   const prompt = [
-    "SINTU AI YOUTUBE STUDIO — GOOGLE FLOW AGENT AUTOMATED VIDEO JOB",
-    "EXECUTE THIS JOB, DO NOT ONLY WRITE A PLAN OR STORYBOARD; do not stop after planning. In Google Flow, turn ON the built-in Flow Agent. Use Video generation mode, not image generation. Create one real video clip for every numbered scene below, in order, in the currently open Flow project. Keep visual continuity, subject identity, camera language, lighting, motion and scene geography consistent across shots.",
-    "Batch workflow: first prepare the complete scene list and settings; then ask for ONE approval covering the total Google Flow credit use before generating. After approval, generate all scene clips sequentially or in supported batches without asking for approval again for each clip. If a feature or credit limit blocks the batch, report exactly what completed and what remains; never claim unfinished clips were generated.",
-    "After generation, save every finished clip to the current Flow project and organize them in a collection named SINTU — " + title + ". Use ordered names Scene 01, Scene 02, etc. Do not delete source assets. Do not publish or share assets publicly.",
+    "SINTU AI YOUTUBE STUDIO — EXTERNAL VIDEO TOOL GENERATION BRIEF",
+    "EXECUTE this brief in the external tool's video-generation mode, not image-only mode. Create one real video clip for every numbered scene below, in order, in the currently open project. Keep visual continuity, subject identity, camera language, lighting, motion and scene geography consistent across shots. Report honestly if the selected tool cannot create a requested clip.",
+    "Batch workflow: prepare the complete scene list and settings first. Use only a genuinely free or already owner-authorized generation path. If the tool requires payment, credits, a subscription or a purchase, STOP and ask the owner; do not spend, buy credits or trigger paid generation. Generate clips sequentially or in supported batches only after the required owner approval. Report exactly what completed and what remains; never claim unfinished clips were generated.",
+    "After generation, save every finished clip to the current project and organize them in a collection named SINTU — " + title + ". Use ordered names Scene 01, Scene 02, etc. Do not delete source assets. Do not publish or share assets publicly.",
     "Video format: " + format,
     "Project/title: " + title,
     "Creative brief: " + brief,
@@ -1614,11 +1618,11 @@ $("openGoogleFlow")?.addEventListener("click", () => {
     "For each scene specify subject/action, location/background, shot size, camera movement, lighting, visual style, continuity details and transition. Avoid visual jumps between adjacent clips.",
     "Support the selected category faithfully: film/cinematic, short, fantasy, sci-fi, action, romantic, horror, historical, stop-motion/clay/puppet, lyric/music video, VFX/green-screen, product demo/advertisement/corporate training, live action/event/sports/news, 360/VR/AR/virtual production/AI avatar, or hybrid 2D+3D.",
     "Generate clean visuals without captions, logos, watermarks or misspelled on-screen text; SINTU adds these during final assembly. Keep spoken narration/dialogue in Hindi unless the brief specifies another language. Prefer separate downloadable clips/assets and note each clip's duration and aspect ratio.",
-    "IMPORTANT FINALIZATION: Google Flow generation and its credits are controlled by the user's Google account. When all clips are ready, provide a concise completion list; download the clips and import/upload them into SINTU as MP4 files. SINTU will assemble the downloaded clips, add Hindi voice, music, subtitles and watermark, and verify the final MP4. Do not state that SINTU has imported or assembled files until that actually happens."
+    "IMPORTANT FINALIZATION: external generation and any associated account, billing or quota are outside SINTU's control. When clips are ready, provide a concise completion list; download the clips and import them into SINTU as MP4 files. SINTU can then assemble imported clips with Hindi voice, music, subtitles and watermark and verify the final MP4. Do not state that SINTU imported or assembled files until that actually happens."
   ].join("\n\n");
   const preview = $("flowPromptPreview");
   if (preview) { preview.value = prompt; preview.hidden = false; }
-  copyPromptAndOpen(prompt, "https://labs.google/fx/tools/flow", $("flowHandoffNotice"));
+  copyPromptAndOpen(prompt, null, $("flowHandoffNotice"));
 });
 $("openAIStudioBuild")?.addEventListener("click", () => {
   const brief = $("aiStudioBuildPrompt")?.value?.trim() || $("prompt")?.value?.trim();
@@ -1834,7 +1838,7 @@ async function populateRenderFormatOptions(){
   const optgroup=document.createElement("optgroup");optgroup.label=group;
   for(const format of items){
    const option=document.createElement("option");option.value=format.id;
-   option.textContent=format.name+(["2d-cartoon","story-animation"].includes(format.id)?" · local 2D animation":(externalOnly.has(format.id)?" · Google Flow / external engine":""));
+   option.textContent=format.name+(["2d-cartoon","story-animation"].includes(format.id)?" · local 2D animation":(externalOnly.has(format.id)?" · external video engine":""));
    option.disabled=false;
    optgroup.appendChild(option);
   }
