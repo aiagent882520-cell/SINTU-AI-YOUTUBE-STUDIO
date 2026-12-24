@@ -26,7 +26,7 @@ def test_guide_agent_requires_explicit_approval_before_starting_specialist_workf
     assert "pollAutoFilm(autoRun)" in source
     assert '"/api/automation/engines/21/start"' not in source
     assert "if(explicitStart&&!planReady)" in source
-    assert "final MP4 केवल अलग verified render के बाद ही उपलब्ध माना जाएगा" in source
+    assert "fake MP4 नहीं बनेगा" in source
 
 
 def test_new_chat_resets_intake_and_plan_approval_state():
@@ -52,5 +52,5 @@ def test_guide_chat_frontend_sends_user_message_to_server_policy():
     assert "const userMessage = message;" in source
     assert "Research → Hindi script → scene visuals → voice/SRT → FFmpeg MP4 pipeline" in source
     assert "Stop tracking" in source
-    assert "Stop tracking stopped locally" in source
-    assert "अपने-आप final MP4 render या publish नहीं करता" in source
+    assert "Status tracking stopped locally" in source
+    assert "Publishing अलग Owner approval के बिना बंद है" in source
