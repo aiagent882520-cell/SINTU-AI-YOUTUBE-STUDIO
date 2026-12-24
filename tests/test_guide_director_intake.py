@@ -46,6 +46,9 @@ def test_server_enforces_guide_director_interview_and_safety_policy():
     assert "source-linked documentary evidence" in route
     assert "Publishing always requires a separate explicit Owner approval" in route
     assert "guide_knowledge_prompt()" in route
+    assert "TOPIC:" in route and "VISUAL_STYLE:" in route and "DURATION_MINUTES:" in route
+    assert "exact supported format id" in route
+    assert "not rigged/mesh-based 3D animation" in route
 
 
 def test_guide_chat_frontend_sends_user_message_to_server_policy():
