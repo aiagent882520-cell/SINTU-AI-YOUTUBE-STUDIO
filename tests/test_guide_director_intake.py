@@ -73,5 +73,5 @@ def test_auto_film_cancel_is_connected_to_guide_stop_button_and_server_endpoint(
     assert '@router.post("/auto-film/{job_id}/cancel")' in backend
     assert 'job.get("owner") != _owner(request)' in backend
     assert 'job["cancel_requested"] = True' in backend
-    assert 'status="cancelled" if cancelled else "failed"' in backend
+    assert '"status": "cancelled" if cancelled else "failed"' in backend
     assert "_check_auto_film_cancelled(job_id)" in backend
