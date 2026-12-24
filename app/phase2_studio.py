@@ -2063,7 +2063,23 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
             "video": rendered,
         }
         with _RENDER_JOBS_LOCK:
-            _RENDER_JOBS[job_id].update(status="completed", progress=100, message="Complete Auto Film pipeline finished; MP4 passed FFprobe validation.", result=result)
+            # Serialize the final success transition against Owner cancellation.
+            # If cancellation won the lock first, never publish a completed result.
+            job = _RENDER_JOBS[job_id]
+            if job.get("cancel_requested"):
+                job.update(
+                    status="cancelled",
+                    progress=100,
+                    message="Owner ने Auto Film job cancel किया।",
+                    error=None,
+                )
+            else:
+                job.update(
+                    status="completed",
+                    progress=100,
+                    message="Complete Auto Film pipeline finished; MP4 passed FFprobe validation.",
+                    result=result,
+                )
     except HTTPException as exc:
         with _RENDER_JOBS_LOCK:
             cancelled = exc.status_code == 409 or bool(_RENDER_JOBS.get(job_id, {}).get("cancel_requested"))
