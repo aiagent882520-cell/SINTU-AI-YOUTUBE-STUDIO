@@ -10,3 +10,4 @@ entrypoint = "app.main:app"
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = ["offline_e2e: real offline media integration exercised by the dedicated offline-video CI job"]
