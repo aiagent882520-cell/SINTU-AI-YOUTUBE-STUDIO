@@ -148,6 +148,14 @@ async function openStudio() {
   });
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => typeof window.playTimelinePreview === "function");
+  await page.waitForLoadState("networkidle");
+  // This suite isolates editor preview behavior from account/feature-gate tests.
+  // The static fixture has no real login cookie, so expose the owner-only editor
+  // panel explicitly after its startup scripts finish.
+  await page.evaluate(() => {
+    const editor = document.getElementById("videoEditor");
+    if (editor) editor.hidden = false;
+  });
   return { context, page };
 }
 
