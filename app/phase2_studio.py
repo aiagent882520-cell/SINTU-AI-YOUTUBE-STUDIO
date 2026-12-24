@@ -47,10 +47,21 @@ _RENDER_JOBS_LOCK = Lock()
 _RENDER_LOCAL = local()
 
 
+def _check_auto_film_cancelled(job_id: str | None = None) -> None:
+    active_job_id = job_id or getattr(_RENDER_LOCAL, "job_id", None)
+    if not active_job_id:
+        return
+    with _RENDER_JOBS_LOCK:
+        job = _RENDER_JOBS.get(active_job_id)
+        if job and job.get("cancel_requested"):
+            raise HTTPException(status_code=409, detail="Owner ने Auto Film job cancel किया।")
+
+
 def _job_progress_step(message: str) -> None:
     job_id = getattr(_RENDER_LOCAL, "job_id", None)
     if not job_id:
         return
+    _check_auto_film_cancelled(job_id)
     completed = int(getattr(_RENDER_LOCAL, "completed", 0)) + 1
     total = max(1, int(getattr(_RENDER_LOCAL, "total", 1)))
     _RENDER_LOCAL.completed = completed
@@ -1978,6 +1989,7 @@ def get_render_job(project_id: str, job_id: str, request: Request):
 def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
     fake_request = SimpleNamespace(state=SimpleNamespace(user={"username": owner}))
     try:
+        _check_auto_film_cancelled(job_id)
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(status="running", progress=5, message="Step 0/1 · Wikipedia और Wikimedia research शुरू।")
         generate_payload = phase1_studio.GenerateInput(
@@ -1986,6 +1998,7 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
             visual_style=payload.visual_style,
         )
         project_result = phase1_studio.generate(generate_payload, fake_request)
+        _check_auto_film_cancelled(job_id)
         project_id = project_result["id"]
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(project_id=project_id, progress=25, message="Research sources मिले; original script और scene prompts सेव हुए।")
@@ -2000,6 +2013,7 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
                 visual_style=payload.visual_style,
             ), fake_request,
         )
+        _check_auto_film_cancelled(job_id)
         rejected_images = []
         for item in auto_result.get("images", []):
             if item.get("ai_generated_by_sintu"):
@@ -2031,9 +2045,11 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
             _RENDER_JOBS[job_id]["progress_span"] = 35
             _RENDER_JOBS[job_id]["total_steps"] = _RENDER_LOCAL.total
             _RENDER_JOBS[job_id]["completed_steps"] = 0
+        _check_auto_film_cancelled(job_id)
         rendered = render_final_video(
             project_id, RenderVideoRequest(aspect=payload.aspect), fake_request
         )
+        _check_auto_film_cancelled(job_id)
         result = {
             "project_id": project_id,
             "project_url": f"/phase2?project={project_id}",
@@ -2048,7 +2064,12 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
             _RENDER_JOBS[job_id].update(status="completed", progress=100, message="Complete Auto Film pipeline finished; MP4 passed FFprobe validation.", result=result)
     except HTTPException as exc:
         with _RENDER_JOBS_LOCK:
-            _RENDER_JOBS[job_id].update(status="failed", progress=100, message=str(exc.detail), error=str(exc.detail))
+            cancelled = exc.status_code == 409 or bool(_RENDER_JOBS.get(job_id, {}).get("cancel_requested"))
+            _RENDER_JOBS[job_id].update(
+                status="cancelled" if cancelled else "failed", progress=100,
+                message="Owner ने Auto Film job cancel किया।" if cancelled else str(exc.detail),
+                error=None if cancelled else str(exc.detail),
+            )
     except Exception as exc:
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(status="failed", progress=100, message=f"Auto Film failed ({type(exc).__name__}).", error=f"{type(exc).__name__}: {str(exc)[:300]}")
@@ -2073,6 +2094,23 @@ def start_auto_film(payload: AutoFilmRequest, request: Request):
     return {"job_id": job_id, "status": "queued", "progress": 0, "message": "Complete Auto Film background job शुरू हुआ।"}
 
 
+@router.post("/auto-film/{job_id}/cancel")
+def cancel_auto_film_job(job_id: str, request: Request):
+    """Request cooperative cancellation of the caller's Auto Film job."""
+    if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+        raise HTTPException(status_code=400, detail="Invalid Auto Film job ID.")
+    with _RENDER_JOBS_LOCK:
+        job = _RENDER_JOBS.get(job_id)
+        if not job or job.get("owner") != _owner(request):
+            raise HTTPException(status_code=404, detail="Auto Film job नहीं मिला।")
+        if job.get("status") in {"completed", "failed", "blocked", "cancelled"}:
+            return {"job_id": job_id, "status": job["status"], "cancelled": False}
+        job["cancel_requested"] = True
+        job["status"] = "cancelling"
+        job["message"] = "Owner cancellation requested; current safe processing step will stop."
+        return {"job_id": job_id, "status": "cancelling", "cancelled": True}
+
+
 @router.get("/auto-film/{job_id}")
 def get_auto_film_job(job_id: str, request: Request):
     if not re.fullmatch(r"[a-f0-9]{32}", job_id):
@@ -2081,7 +2119,7 @@ def get_auto_film_job(job_id: str, request: Request):
         job = _RENDER_JOBS.get(job_id)
         if not job or job.get("owner") != _owner(request):
             raise HTTPException(status_code=404, detail="Auto Film job नहीं मिला।")
-        return {key: value for key, value in job.items() if key not in {"owner", "progress_base", "progress_span", "total_steps", "completed_steps"}}
+        return {key: value for key, value in job.items() if key not in {"owner", "cancel_requested", "progress_base", "progress_span", "total_steps", "completed_steps"}}
 
 
 @router.get("/library/videos")
