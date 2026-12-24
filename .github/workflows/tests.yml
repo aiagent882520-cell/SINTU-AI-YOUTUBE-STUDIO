@@ -85,6 +85,9 @@ jobs:
           node --check app/static/register-sw.js
           node --check app/static/phase2.js
           node --check app/static/flow_filmmaker.js
+          node --check app/static/studio_flow.js
+          node --check app/static/automation_engines.js
+          node --check app/static/guide_agent_drawer.js
       - name: Run browser timeline preview lifecycle tests
         run: node --test tests/*.test.cjs
       - name: Verify Photo Studio and real Phase 4 render integration
