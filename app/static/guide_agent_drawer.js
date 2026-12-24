@@ -91,13 +91,17 @@
     if(explicitStart&&planReady&&!file){
       if(autoBusy){status("Production run पहले से चल रहा है।");return;}
       const brief=guideHistory.map(item=>(item.role==="user"?"USER: ":"DIRECTOR: ")+item.text).join("\n").slice(-4900);
-      autoBusy=true;$("sgAuto").disabled=true;$("sgCancel").disabled=false;$("sgEngine").value="61";
-      $("sgProgress").max=61;$("sgProgress").value=0;autoStatus("आपकी मंजूरी मिली · 61 specialist planning/catalog workflow queue हो रहा है…");
+      const approvedPlan=guideHistory.slice().reverse().find(item=>item.role==="assistant"&&/PLAN_READY\\s*:\\s*YES/i.test(item.text));
+      const formatMatch=approvedPlan&&approvedPlan.text.match(/^FORMAT_ID\\s*:\\s*([a-z0-9-]+)\\s*$/im);
+      const approvedFormat=formatMatch?formatMatch[1]:"";
+      if(!approvedFormat){status("Production Plan में valid FORMAT_ID नहीं मिला। Plan दोबारा बनवाएँ; कोई run शुरू नहीं हुआ।");return;}
+      autoBusy=true;$("sgAuto").disabled=true;$("sgCancel").disabled=false;$("sgEngine").value="21";
+      $("sgProgress").max=21;$("sgProgress").value=0;autoStatus("आपकी मंजूरी मिली · चुने हुए format का 21-stage specialist/checker workflow queue हो रहा है…");
       log("आप","OK START");$("sgInput").value="";
       try{
-        const started=await request("/api/automation/engines/61/start",post({topic:"APPROVED PRODUCTION BRIEF\n"+brief,format_id:"youtube-long"}));
-        autoRun=started.run_id;log("Guide Director","Specialist workflow queue हुआ। Run ID: "+autoRun+"। यह चरण specialist outputs तैयार करता है; अपने-आप final MP4 render या publish नहीं करता। Final MP4 केवल अलग verified render के बाद ही उपलब्ध माना जाएगा।");
-        planReady=false;pollAuto(autoRun,"61");status("Approved specialist workflow running · "+autoRun);
+        const started=await request("/api/automation/engines/21/start",post({topic:"APPROVED PRODUCTION BRIEF\\n"+brief,format_id:approvedFormat}));
+        autoRun=started.run_id;log("Guide Director","Format "+approvedFormat+" का specialist/checker workflow queue हुआ। Run ID: "+autoRun+"। यह approved production package बनाता है, लेकिन वर्तमान runtime अभी final MP4 render नहीं करता। Documentary format में source-linked research evidence उपलब्ध न होने पर start सुरक्षित रूप से reject होगा। Publishing अलग Owner approval के बिना बंद है।");
+        planReady=false;pollAuto(autoRun,"21");status("Approved specialist/checker workflow running · "+autoRun);
       }catch(error){autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;autoStatus("Start failed: "+error.message);status("Production शुरू नहीं हुई।");}
       return;
     }
