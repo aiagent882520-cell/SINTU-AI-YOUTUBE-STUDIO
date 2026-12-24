@@ -49,7 +49,7 @@
   "2D Animation":"2D motion, timing और frame sequence की योजना बनाता है।",
   "3D Animation":"3D scene, camera और character motion की योजना बनाता है।",
   "AI Video Generator":"वीडियो generation के लिए scene और motion निर्देश तैयार करता है।",
-  "Google Flow Specialist":"Google Flow के लिए copy-ready scene prompts बनाता है।",
+  "External Video Workflow Specialist":"External video tools के लिए copy-ready scene prompts बनाता है।",
   "Documentary Producer":"साक्ष्य-आधारित documentary की संरचना और narrative तय करता है।",
   "Filmmaking Director":"shot composition, camera movement और lighting निर्देश देता है।",
   "Visual Effects Artist":"VFX shots और compositing requirements की योजना बनाता है।",
