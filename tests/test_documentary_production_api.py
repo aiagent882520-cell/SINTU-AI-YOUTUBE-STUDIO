@@ -16,6 +16,8 @@ from fastapi.testclient import TestClient
 
 from app import main, video_renderer
 
+pytestmark = pytest.mark.offline_e2e
+
 
 def _write_test_tone(path: Path, seconds: float, frequency: float) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
