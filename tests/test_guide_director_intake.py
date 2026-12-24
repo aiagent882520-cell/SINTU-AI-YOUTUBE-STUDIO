@@ -24,6 +24,8 @@ def test_guide_agent_requires_explicit_approval_before_starting_specialist_workf
     assert "TOPIC" in source
     assert "DURATION_MINUTES" in source
     assert "supportedFormats.includes(approvedFormat)" in source
+    assert "Bilingual mode अभी उपलब्ध नहीं है" in source
+    assert "इस Auto Film pipeline में voice आवश्यक है" in source
     assert "pollAutoFilm(autoRun)" in source
     assert '"/api/automation/engines/21/start"' not in source
     assert "if(explicitStart&&!planReady)" in source
