@@ -89,3 +89,16 @@ def test_guide_agent_drawer_exposes_both_engines_without_auto_publish():
     assert "publishing_enabled" in (ROOT / "app" / "automation_engines.py").read_text(encoding="utf-8")
     assert "Google Flow" not in agents
     assert "Google Flow" not in catalog
+
+
+def test_agent2_completed_worker_waits_for_owner_review(monkeypatch):
+    monkeypatch.setattr(automation_engines, "get_run", lambda *_: {
+        "id": "run-61-review", "format_id": "__agent_catalog__", "status": "completed",
+        "current_role": "Final Approval Reviewer",
+        "pipeline_stages": [{"stage_id": "owner_review", "status": "pending"}],
+        "steps": [{"step_type": "builder", "status": "completed"}],
+        "result": {}, "error": None,
+    })
+    result = automation_engines.automation_engine_status("61", "run-61-review", request_for_owner())
+    assert result["display_status"] == "awaiting_approval"
+    assert result["awaiting_approval"] == 1
