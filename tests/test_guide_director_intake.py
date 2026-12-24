@@ -133,3 +133,37 @@ def test_studio_flow_mic_permission_error_has_clear_chrome_hint():
     main_source = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
     assert main_source.count('microphone=(self)') == 2
     assert 'microphone=()' not in main_source
+
+
+def test_owner_confirmed_zero_cost_autofilm_passes_only_the_paused_autofilm_gate(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main, phase2_studio
+
+    monkeypatch.setattr(main, "_auth_required", lambda: False)
+    monkeypatch.setattr(main, "production_actions_allowed", lambda: False)
+    monkeypatch.setattr(main, "is_emergency_stopped", lambda: False)
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.setenv("ALLOW_PAID_UPGRADES", "false")
+    monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "false")
+    queued = []
+    monkeypatch.setattr(phase2_studio._RENDER_EXECUTOR, "submit", lambda *args: queued.append(args))
+    client = TestClient(main.app)
+    payload = {
+        "topic": "Owner zero-cost regression test",
+        "provider": "groq",
+        "language": "hindi",
+        "voice": "pratham",
+    }
+
+    paused = client.post("/api/phase2/auto-film", json=payload)
+    assert paused.status_code == 503
+    assert paused.json()["action"] == "owner_confirm_zero_cost_autofilm"
+    assert paused.json()["button_label"] == "शुरू करें · Start Video (₹0)"
+
+    started = client.post(
+        "/api/phase2/auto-film",
+        headers={"X-SINTU-Owner-Zero-Cost-Confirm": "yes"},
+        json=payload,
+    )
+    assert started.status_code == 202, started.text
+    assert len(queued) == 1
