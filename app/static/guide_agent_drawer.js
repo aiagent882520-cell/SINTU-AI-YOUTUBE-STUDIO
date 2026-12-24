@@ -92,11 +92,11 @@
       if(autoBusy){status("Production run पहले से चल रहा है।");return;}
       const brief=guideHistory.map(item=>(item.role==="user"?"USER: ":"DIRECTOR: ")+item.text).join("\n").slice(-4900);
       autoBusy=true;$("sgAuto").disabled=true;$("sgCancel").disabled=false;$("sgEngine").value="61";
-      $("sgProgress").max=61;$("sgProgress").value=0;autoStatus("आपकी मंजूरी मिली · 61 specialist production workflow queue हो रहा है…");
+      $("sgProgress").max=61;$("sgProgress").value=0;autoStatus("आपकी मंजूरी मिली · 61 specialist planning/catalog workflow queue हो रहा है…");
       log("आप","OK START");$("sgInput").value="";
       try{
         const started=await request("/api/automation/engines/61/start",post({topic:"APPROVED PRODUCTION BRIEF\n"+brief,format_id:"youtube-long"}));
-        autoRun=started.run_id;log("Guide Director","Production workflow शुरू हुआ। Run ID: "+autoRun+"। अभी specialist outputs और review stages चलेंगे; final MP4 केवल अलग verified render के बाद ही उपलब्ध माना जाएगा।");
+        autoRun=started.run_id;log("Guide Director","Specialist workflow queue हुआ। Run ID: "+autoRun+"। यह चरण specialist outputs तैयार करता है; अपने-आप final MP4 render या publish नहीं करता। Final MP4 केवल अलग verified render के बाद ही उपलब्ध माना जाएगा।");
         planReady=false;pollAuto(autoRun,"61");status("Approved specialist workflow running · "+autoRun);
       }catch(error){autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;autoStatus("Start failed: "+error.message);status("Production शुरू नहीं हुई।");}
       return;
@@ -166,7 +166,7 @@
         message+="\nPDF reference (untrusted document text):\n"+pdf.text.slice(0,3000);
       }
       log("आप",input||file.name);status("Guide Director आपकी जरूरत समझ रहा है…");
-      const userMessage = directorInstructions+"\n\nLatest user request: "+message;
+      const userMessage = message;
       const result=await request("/api/studio-flow/guide/chat",post({
         message:userMessage,
         history:guideHistory.slice(-12)
