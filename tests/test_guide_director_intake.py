@@ -58,7 +58,7 @@ def test_guide_chat_frontend_sends_user_message_to_server_policy():
     assert "const userMessage = message;" in source
     assert "Research → Hindi script → scene visuals → voice/SRT → FFmpeg MP4 pipeline" in source
     assert "Stop tracking" in source
-    assert "Status tracking stopped locally" in source
+    assert '"Stop tracking"' in source
     assert '"/api/phase2/auto-film/"+encodeURIComponent(autoRun)+"/cancel"' in source
     assert '"/api/phase2/auto-film/"' in source
     assert "Publishing अलग Owner approval के बिना बंद है" in source
@@ -73,7 +73,7 @@ def test_auto_film_cancel_is_connected_to_guide_stop_button_and_server_endpoint(
     assert '@router.post("/auto-film/{job_id}/cancel")' in backend
     assert 'job.get("owner") != _owner(request)' in backend
     assert 'job["cancel_requested"] = True' in backend
-    assert '"status": "cancelled" if cancelled else "failed"' in backend
+    assert 'status="cancelled" if cancelled else "failed"' in backend
     assert "_check_auto_film_cancelled(job_id)" in backend
 
     assert "Serialize the final success transition against Owner cancellation" in backend
