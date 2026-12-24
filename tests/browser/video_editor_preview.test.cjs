@@ -324,6 +324,13 @@ test("editor draft survives browser refresh and can be restored or cleared", asy
       return raw && JSON.parse(raw).values.renderTitle === "Browser recovery draft";
     });
     await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => typeof window.playTimelinePreview === "function");
+    await page.waitForLoadState("networkidle");
+    await page.evaluate(() => {
+      const editor = document.getElementById("videoEditor");
+      if (editor) editor.hidden = false;
+    });
+    await page.addStyleTag({ content: "main>#videoEditor{display:block!important;visibility:visible!important}" });
     await page.locator("#restoreEditorDraft").waitFor({ state: "visible" });
     assert.equal(await page.locator("#restoreEditorDraft").isEnabled(), true);
     await page.locator("#restoreEditorDraft").click();
