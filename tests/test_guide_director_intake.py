@@ -17,7 +17,10 @@ def test_guide_agent_uses_conversational_director_intake():
 def test_guide_agent_requires_explicit_approval_before_starting_specialist_workflow():
     source = (ROOT / "app" / "static" / "guide_agent_drawer.js").read_text(encoding="utf-8")
     assert "explicitStart&&planReady&&!file" in source
-    assert '"/api/automation/engines/61/start"' in source
+    assert '"/api/automation/engines/21/start"' in source
+    assert "approvedPlan.text.match" in source
+    assert "format_id:approvedFormat" in source
+    assert "Documentary format में source-linked research evidence" in source
     assert "if(explicitStart&&!planReady)" in source
     assert "final MP4 केवल अलग verified render के बाद ही उपलब्ध माना जाएगा" in source
 
@@ -43,5 +46,5 @@ def test_server_enforces_guide_director_interview_and_safety_policy():
 def test_guide_chat_frontend_sends_user_message_to_server_policy():
     source = (ROOT / "app" / "static" / "guide_agent_drawer.js").read_text(encoding="utf-8")
     assert "const userMessage = message;" in source
-    assert "specialist outputs" in source
+    assert "specialist/checker workflow" in source
     assert "अपने-आप final MP4 render या publish नहीं करता" in source
