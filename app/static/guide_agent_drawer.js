@@ -98,7 +98,7 @@
       const topicMatch=approvedPlan&&approvedPlan.text.match(/^TOPIC\s*:\s*(.+?)\s*$/im);
       const topic=String(topicMatch&&topicMatch[1]||"").trim().slice(0,4000);
       const supportedFormats=["youtube-long","youtube-shorts","instagram-reels","documentary","nature-documentary","investigative-documentary","science-documentary","biography","mystery-documentary","travel-documentary","crime-documentary","cinematic-movie","short-film","historical-film"];
-      const videoFormat=approvedFormat==="youtube-shorts"||approvedFormat==="instagram-reels"?"short":approvedFormat==="youtube-long"?"long":["cinematic-movie","short-film","historical-film"].includes(approvedFormat)?"film":"documentary";
+      const videoFormat=approvedFormat==="youtube-shorts"||approvedFormat==="instagram-reels"?"short":approvedFormat==="youtube-long"?"long":["cinematic-movie","short-film"].includes(approvedFormat)?"film":"documentary";
       const visualStyle=styleMatch?styleMatch[1]:"2d";
       const durationMinutes=Math.max(1,Math.min(180,Number(durationMatch&&durationMatch[1]||5)));
       const aspect=videoFormat==="short"?"portrait":"landscape";
@@ -107,8 +107,12 @@
       $("sgProgress").max=100;$("sgProgress").value=0;autoStatus("आपकी मंजूरी मिली · Research → Hindi script → scene visuals → voice/SRT → FFmpeg MP4 pipeline queue हो रही है…");
       log("आप","OK START");$("sgInput").value="";
       try{
-        const voice=$("sgPrefVoice").value.toLowerCase()==="priyamvada"?"priyamvada":"pratham";
-        const language=$("sgPrefLanguage").value.toLowerCase()==="english"?"english":"hindi";
+        const selectedVoice=$("sgPrefVoice").value.toLowerCase();
+        const selectedLanguage=$("sgPrefLanguage").value.toLowerCase();
+        if(selectedVoice==="none"){throw new Error("इस Auto Film pipeline में voice आवश्यक है। Pratham या Priyamvada चुनें।");}
+        if(selectedLanguage==="bilingual"){throw new Error("Auto Film अभी Hindi या English में से एक भाषा स्वीकार करता है; Bilingual mode अभी उपलब्ध नहीं है।");}
+        const voice=selectedVoice==="priyamvada"?"priyamvada":"pratham";
+        const language=selectedLanguage==="english"?"english":"hindi";
         const started=await request("/api/phase2/auto-film",post({topic,video_format:videoFormat,target_duration_minutes:durationMinutes,language,tone:"cinematic documentary",provider:"auto",visual_style:visualStyle,voice,rate:"+0%",aspect}));
         autoRun=started.job_id;autoKind="auto-film";log("Guide Director","Real Auto Film job queue हुआ। Job ID: "+autoRun+" · "+videoFormat+" · "+visualStyle.toUpperCase()+" · "+aspect+". यह existing Phase 1/2 pipeline चलाएगा। AI image quota/licensed asset, voice या FFmpeg readiness में समस्या हुई तो job fail होगा; fake MP4 नहीं बनेगा। Publishing अलग Owner approval के बिना बंद है।");
         planReady=false;pollAutoFilm(autoRun);status("Approved Auto Film pipeline running · "+autoRun);
