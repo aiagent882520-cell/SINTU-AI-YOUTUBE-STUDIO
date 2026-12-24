@@ -53,6 +53,14 @@
 <div id="agentChat" role="log" aria-live="polite"></div>
 <button id="agentReset" type="button">नई बातचीत</button>
 </div>
+<section class="automation-engines-panel" id="flowUnifiedAutomation" aria-labelledby="flowAutomationTitle">
+<h2 id="flowAutomationTitle">Guided Full Automation · ₹0 mode</h2>
+<p>दोनों persistent SQLite workers को यहाँ से चलाएँ। Progress backend ledger से आता है; role count को लगातार चलने वाले autonomous agents न समझें।</p>
+<label for="flowAutomationTopic">Video topic</label><input id="flowAutomationTopic" maxlength="5000" placeholder="अपना video topic लिखें">
+<div class="automation-engine-row"><button type="button" data-automation-start="21">Agent 1 — 21 Automation</button><progress id="flowEngine21Progress" max="21" value="0"></progress><span id="flowEngine21Status">Stage 0/21 · Not started</span></div>
+<div class="automation-engine-row"><button type="button" data-automation-start="61">Agent 2 — 61 Full Automation</button><progress id="flowEngine61Progress" max="61" value="0"></progress><span id="flowEngine61Status">Builder 0/61 · Not started</span></div>
+<p id="flowAutomationNotice" role="status" aria-live="polite"></p><p>Statuses: completed, running, awaiting_approval, blocked, failed. Publishing हमेशा Owner approval के अधीन है; paid APIs बंद हैं।</p>
+</section>
 <div class="plan-toggle" role="group" aria-label="Studio mode">
 <button type="button" data-mode="free">Free (₹0)</button>
 <button type="button" data-mode="paid">Paid (Pro)</button>
@@ -261,7 +269,10 @@
 <option>1080p</option>
 </select>
 </label>
-<p>SINTU AI watermark · H.264 · FFprobe verification. Add narration, music and subtitles to timeline first.</p>
+<p>SINTU AI watermark · H.264 · FFprobe verification. Timeline render applies clip trims, speed, transitions, color settings and S1 subtitles.</p>
+<label>Subtitle lines (one cue per line)<textarea id="subtitleLines" rows="5" placeholder="पहली subtitle line&#10;दूसरी subtitle line"></textarea></label>
+<label>Total audio duration (seconds)<input id="subtitleDuration" type="number" min="1" step="0.1" value="30"></label>
+<button id="subtitleExportBtn" type="button">Create timed SRT/VTT + add to S1</button><p id="subtitleStatus" role="status"></p>
 <button id="exportBtn">Render &amp; download verified MP4</button>
 <p id="exportStatus" role="status">
 </p>
@@ -322,6 +333,7 @@
 </div>
 </section>
 </main>
+<script src="/static/automation_engines.js?v=2" defer></script>
 <script src="/static/studio_flow.js" defer>
 </script>
 </body>
