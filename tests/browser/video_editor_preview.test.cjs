@@ -156,6 +156,9 @@ async function openStudio() {
     const editor = document.getElementById("videoEditor");
     if (editor) editor.hidden = false;
   });
+  // Dashboard navigation CSS intentionally hides non-active panels; expose
+  // this panel for the standalone editor-only browser acceptance fixture.
+  await page.addStyleTag({ content: "main>#videoEditor{display:block!important;visibility:visible!important}" });
   return { context, page };
 }
 
