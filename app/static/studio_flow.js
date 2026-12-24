@@ -68,7 +68,7 @@ run("attach",async()=>{let asset=$("assetPicker").value;if(bridgePhoto && !asset
 for(let k of ["undo","redo"])run(k,async()=>{await api(tb()+"/"+k,{method:"POST"});await timeline()});
 run("subtitleExportBtn",async()=>{
   if(!pid)throw Error("पहले project चुनें");
-  const lines=$("subtitleLines").value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+  const lines=$("subtitleLines").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   if(!lines.length)throw Error("हर subtitle अलग line में लिखें");
   const total=Number($("subtitleDuration").value);if(!Number.isFinite(total)||total<=0)throw Error("Valid total audio duration भरें");
   const cues=lines.map((text,index)=>({start_s:index*total/lines.length,end_s:(index+1)*total/lines.length,text}));
