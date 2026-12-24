@@ -40,7 +40,7 @@ def test_new_chat_resets_intake_and_plan_approval_state():
 
 def test_server_enforces_guide_director_interview_and_safety_policy():
     source = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
-    route = source.split('@app.post("/api/studio-flow/guide/chat")', 1)[1].split("\n\n@", 1)[0]
+    route = source.split('@app.post("/api/studio-flow/guide/chat")', 1)[1].split("\\n\\n@", 1)[0]
     assert "You are SINTU Guide Director" in route
     assert "exactly ONE concise, high-value question" in route
     assert "Do not start any production, enqueue agents" in route
@@ -59,4 +59,19 @@ def test_guide_chat_frontend_sends_user_message_to_server_policy():
     assert "Research → Hindi script → scene visuals → voice/SRT → FFmpeg MP4 pipeline" in source
     assert "Stop tracking" in source
     assert "Status tracking stopped locally" in source
+    assert '"/api/phase2/auto-film/"+encodeURIComponent(autoRun)+"/cancel"' in source
+    assert '"/api/phase2/auto-film/"' in source
     assert "Publishing अलग Owner approval के बिना बंद है" in source
+
+
+def test_auto_film_cancel_is_connected_to_guide_stop_button_and_server_endpoint():
+    frontend = (ROOT / "app" / "static" / "guide_agent_drawer.js").read_text(encoding="utf-8")
+    backend = (ROOT / "app" / "phase2_studio.py").read_text(encoding="utf-8")
+    assert 'if(autoKind==="auto-film")' in frontend
+    assert 'method:"POST"' in frontend
+    assert '"/cancel"' in frontend
+    assert '@router.post("/auto-film/{job_id}/cancel")' in backend
+    assert 'job.get("owner") != _owner(request)' in backend
+    assert 'job["cancel_requested"] = True' in backend
+    assert 'status="cancelled" if cancelled else "failed"' in backend
+    assert "_check_auto_film_cancelled(job_id)" in backend
