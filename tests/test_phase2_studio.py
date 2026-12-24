@@ -992,7 +992,7 @@ def test_complete_auto_film_job_chains_research_media_and_render(monkeypatch, tm
     monkeypatch.setattr(phase2_studio, "render_final_video",
                         lambda pid, payload, request: (calls.append("render") or {"project_id": pid, "url": "/final.mp4"}))
     started = c.post("/api/phase2/auto-film", json={
-        "topic": "कुतुब मीनार", "video_format": "film", "language": "hindi", "tone": "documentary",
+        "topic": "कुतुब मीनार", "video_format": "film", "target_duration_minutes": 12, "language": "hindi", "tone": "documentary",
         "provider": "local", "visual_style": "3d", "voice": "pratham",
         "rate": "+0%", "aspect": "landscape",
     })
@@ -1007,6 +1007,7 @@ def test_complete_auto_film_job_chains_research_media_and_render(monkeypatch, tm
     assert state.json()["status"] == "completed"
     assert state.json()["result"]["visual_style"] == "3d"
     assert state.json()["result"]["video_format"] == "film"
+    assert state.json()["result"]["target_duration_minutes"] == 12
     assert state.json()["result"]["research_source_count"] == 2
     assert calls == ["research-script", "voice-images", "render"]
     assert c.get(f"/api/phase2/auto-film/{job_id}", headers={"x-test-user": "other"}).status_code == 404
