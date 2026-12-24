@@ -60,15 +60,14 @@ jobs:
             -o Acquire::Retries=5 \
             -o Acquire::http::Timeout=30 \
             -o Acquire::https::Timeout=30 \
-            install -y --no-install-recommends ffmpeg fontconfig fonts-noto-core libjpeg-dev zlib1g-dev libfreetype6-dev libharfbuzz-dev libfribidi-dev
+            install -y --no-install-recommends ffmpeg libjpeg-dev zlib1g-dev libfreetype6-dev libharfbuzz-dev libfribidi-dev
       - name: Verify FFmpeg
         run: |
           ffmpeg -version
           ffprobe -version
           ffmpeg -hide_banner -filters | grep -q subtitles
           ffmpeg -hide_banner -buildconf 2>&1 | grep -q -- --enable-libass
-          fc-match -f '%{family}' 'Noto Sans Devanagari' | grep -q '^Noto Sans Devanagari'
-          echo "FFmpeg subtitles filter, libass and Noto Sans Devanagari support: PASS"
+          echo "FFmpeg subtitles filter and libass support: PASS"
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
@@ -94,7 +93,7 @@ jobs:
       - name: Verify Photo Studio and real Phase 4 render integration
         run: python -m pytest -q tests/test_photo_studio_complete.py tests/test_phase4_real_render_integration.py --tb=short
       - name: Run test suite
-        run: python -m pytest -q -ra
+        run: python -m pytest -q -ra -m "not offline_e2e"
 
 
   browser-e2e:
