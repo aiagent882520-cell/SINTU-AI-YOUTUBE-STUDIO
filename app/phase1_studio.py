@@ -337,6 +337,7 @@ Return ONLY one valid JSON object. No markdown fences, no text outside JSON.
 Use {language} for all user-facing creative content. Tone: {payload.tone}.
 Topic: {payload.topic}
 Video format: {payload.video_format}
+Visual style: {payload.visual_style.upper()}. Every scene image_prompt, visual_prompt and storyboard prompt must explicitly follow this visual direction: {style_suffix}.
 Mode: {payload.mode}
 Task: {mode_instructions}
 {documentary_instructions}
