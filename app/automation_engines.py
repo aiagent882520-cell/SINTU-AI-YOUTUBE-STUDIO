@@ -148,22 +148,31 @@ def automation_engine_status(engine_id: str, run_id: str, request: Request):
     if engine_id == "21" and run.get("format_id") == "__agent_catalog__":
         raise HTTPException(status_code=409, detail="Run belongs to the 61-agent catalog.")
     stages, steps = run.get("pipeline_stages") or [], run.get("steps") or []
+    raw_status = str(run.get("status") or "unknown")
     if engine_id == "21":
         total = 21
-        completed = sum(stage.get("status") in {"completed", "skipped"} for stage in stages)
-        blocked = sum(stage.get("status") in {"blocked", "awaiting_owner", "paused", "failed"} for stage in stages)
+        completed = sum(stage.get("status") == "completed" for stage in stages)
+        blocked = sum(stage.get("status") in {"blocked", "paused", "failed"} for stage in stages)
+        awaiting_approval = sum(stage.get("status") in {"awaiting_owner", "awaiting_approval"} or (stage.get("stage_id") == "owner_review" and raw_status == "completed" and stage.get("status") not in {"completed", "skipped"}) for stage in stages)
+        skipped = sum(stage.get("status") == "skipped" for stage in stages)
         items = stages
-        basis = "persisted 21-stage ledger; unrecorded stages are not counted as complete"
+        basis = "persisted 21-stage ledger; skipped, pending and unrecorded stages are never counted as completed"
     else:
         total = len(AGENTS)
-        completed = min(total, sum(step.get("status") == "completed" for step in steps))
+        builder_steps = [step for step in steps if step.get("step_type") == "builder"]
+        completed = min(total, sum(step.get("status") == "completed" for step in builder_steps))
         blocked = sum(step.get("status") in {"blocked", "failed", "paused"} for step in steps)
+        awaiting_approval = sum(step.get("status") in {"awaiting_owner", "awaiting_approval"} for step in steps)
+        skipped = sum(step.get("status") == "skipped" for step in steps)
         items = steps
-        basis = "persisted specialist/checker step records; only completed steps count"
+        basis = "persisted specialist builder records; checker records do not inflate the 61-role completion count"
+    display_status = ("awaiting_approval" if awaiting_approval else "completed" if raw_status == "completed" else "failed" if raw_status == "failed" else "blocked" if raw_status in {"blocked", "paused", "cancelled"} else "running" if raw_status in {"queued", "running", "reviewing", "cancelling"} else "blocked")
     return {
-        "engine_id": engine_id, "run_id": run_id, "status": run.get("status"),
+        "engine_id": engine_id, "run_id": run_id, "status": raw_status,
+        "display_status": display_status, "raw_status": raw_status,
         "current_role": run.get("current_role"), "completed": completed, "total": total,
-        "blocked": blocked, "progress_percent": round(completed * 100 / max(total, 1)),
+        "blocked": blocked, "awaiting_approval": awaiting_approval, "skipped": skipped, "error": run.get("error"),
+        "progress_percent": round(completed * 100 / max(total, 1)),
         "items": items, "progress_basis": basis,
         "pipeline_stage_execution_implemented": run.get("pipeline_stage_execution_implemented", False),
         "video_id": ((run.get("result") or {}).get("render") or {}).get("video_id"),
