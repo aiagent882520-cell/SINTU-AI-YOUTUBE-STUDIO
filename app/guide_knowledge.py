@@ -77,6 +77,7 @@ def guide_knowledge_prompt() -> str:
         "When media-analysis/editing tools are available, use only their verified capabilities. "
         "This is a baseline branded format edit, not intelligent scene recutting, object removal, subtitle "
         "transcription or creative effects. Preserve the original and create a separate verified output. "
+        "Never claim to have watched or edited a video unless the uploaded media was actually reviewed or a verified edit was returned. "
         "Never claim editing or rendering unless the render endpoint returns a verified MP4.\n"
         "COPYRIGHT AND BRANDING: create original scripts, narration, graphics and edits. Use only user-owned, "
         "public-domain or properly licensed footage, music, images and fonts; track provenance. Do not "
