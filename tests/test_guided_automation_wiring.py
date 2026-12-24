@@ -77,3 +77,15 @@ def test_studio_flow_automation_and_subtitle_controls_are_backend_wired():
     assert 'json("PATCH",patch)' in script
     assert '"/api/automation/engines/"+id+"/runs/"' in engine_script
     assert '"awaiting_approval"' in engine_script
+
+
+def test_guide_agent_drawer_exposes_both_engines_without_auto_publish():
+    drawer = (ROOT / "app" / "static" / "guide_agent_drawer.js").read_text(encoding="utf-8")
+    agents = (ROOT / "app" / "agents.py").read_text(encoding="utf-8")
+    catalog = (ROOT / "app" / "static" / "agent_catalog.js").read_text(encoding="utf-8")
+    assert 'option value="21">Agent 1 — 21 Automation' in drawer
+    assert 'option value="61">Agent 2 — 61 Full Automation' in drawer
+    assert '"/api/automation/engines/"+engine+"/start"' in drawer
+    assert "publishing_enabled" in (ROOT / "app" / "automation_engines.py").read_text(encoding="utf-8")
+    assert "Google Flow" not in agents
+    assert "Google Flow" not in catalog
