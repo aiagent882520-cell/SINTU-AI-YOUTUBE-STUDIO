@@ -43,6 +43,18 @@ before(async () => {
 
   server = http.createServer((request, response) => {
     const pathname = new URL(request.url, "http://127.0.0.1").pathname;
+    if (pathname === "/api/auth/session") {
+      const payload = Buffer.from(JSON.stringify({
+        authenticated: true,
+        is_owner: true,
+        role: "owner",
+        username: "sintu-ci-owner",
+        features: [],
+      }));
+      response.writeHead(200, { "Content-Type": "application/json", "Content-Length": String(payload.length) });
+      response.end(payload);
+      return;
+    }
     if (pathname.startsWith("/api/ai-videos/")) {
       const range = request.headers.range;
       videoRangeRequests.push(range || null);
