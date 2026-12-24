@@ -204,6 +204,7 @@ class ScenePromptUpdateRequest(BaseModel):
 class AutoFilmRequest(BaseModel):
     topic: str = Field(min_length=3, max_length=4000)
     video_format: str = Field(default="documentary", pattern=r"^(short|long|documentary|film|series)$")
+    target_duration_minutes: int = Field(default=5, ge=1, le=180)
     language: str = Field(default="hindi", pattern=r"^(hindi|english)$")
     tone: str = Field(default="documentary", min_length=2, max_length=80)
     provider: str = Field(default="auto", pattern=r"^(auto|local|gemini|groq)$")
@@ -1981,7 +1982,7 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
             _RENDER_JOBS[job_id].update(status="running", progress=5, message="Step 0/1 · Wikipedia और Wikimedia research शुरू।")
         generate_payload = phase1_studio.GenerateInput(
             topic=payload.topic, video_format=payload.video_format, language=payload.language,
-            tone=payload.tone, mode="CREATE", provider=payload.provider,
+            tone=f"{payload.tone}; target duration {payload.target_duration_minutes} minutes", mode="CREATE", provider=payload.provider,
             visual_style=payload.visual_style,
         )
         project_result = phase1_studio.generate(generate_payload, fake_request)
@@ -2039,6 +2040,7 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
             "research_source_count": project_result.get("research_source_count", 0),
             "visual_style": payload.visual_style,
             "video_format": payload.video_format,
+            "target_duration_minutes": payload.target_duration_minutes,
             "auto_produce": auto_result,
             "video": rendered,
         }
