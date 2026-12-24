@@ -25,7 +25,7 @@
     <label>Message <textarea id="sgInput" rows="3" placeholder="Topic, prompt, script ya sawaal…"></textarea></label>
     <div class="sgActions"><button id="sgSend" type="button">Send ↵</button><button id="sgStop" type="button" disabled>■ Stop</button><button id="sgNew" type="button">New chat</button></div>
     <div class="sgActions"><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT खोलें ↗</a><a href="/studio-flow">Media Studio खोलें</a></div>
-    <div class="sgActions"><button type="button" id="sgAuto">Run 61-agent automation</button><button type="button" id="sgCancel" disabled>Stop automation</button></div><progress id="sgProgress" max="61" value="0"></progress><p id="sgAutoStatus" role="status"></p><p id="sgStatus" role="status"></p>`;
+    <details><summary>Guided Full Automation</summary><label>Automation engine <select id="sgEngine"><option value="21">Agent 1 — 21 Automation</option><option value="61">Agent 2 — 61 Full Automation</option></select></label><button type="button" id="sgAuto">Start selected automation</button><progress id="sgProgress" max="61" value="0"></progress><p id="sgAutoStatus" role="status"></p><p>Progress comes from the saved SQLite ledger. Owner approval remains required before publishing.</p></details><p id="sgStatus" role="status"></p>`;
   const style = document.createElement("style");
   style.textContent = `
     #sintuGuideDrawer[hidden]{display:none!important}
@@ -158,39 +158,10 @@
     finally{busy=false;controller=null;$("sgSend").disabled=false;$("sgStop").disabled=true;$("sgNew").disabled=false;}
   }
 
-  let autoRun=null, autoBusy=false;
+  let autoRun=null,autoBusy=false;
   const autoStatus=msg=>$("sgAutoStatus").textContent=msg;
-  async function pollAuto(id){
-    if(autoRun!==id)return;
-    try{
-      const d=await request("/api/automation/engines/61/runs/"+encodeURIComponent(id));
-      $("sgProgress").value=Number(d.completed||0);
-      autoStatus("61-agent · "+d.completed+"/61 · "+d.status+(d.current_role?" · "+d.current_role:"")+(d.blocked?" · blocked: "+d.blocked:""));
-      if(["completed","failed","blocked","cancelled","paused","awaiting_approval"].includes(d.status)){
-        autoRun=null;autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;return;
-      }
-      setTimeout(()=>pollAuto(id),2500);
-    }catch(e){autoStatus("Status unavailable: "+e.message+" · Run ID: "+id);autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=false;}
-  }
-  $("sgAuto").onclick=async()=>{
-    if(autoBusy)return;
-    const topic=$("sgInput").value.trim();
-    if(!topic){autoStatus("पहले topic लिखें।");return;}
-    autoBusy=true;$("sgAuto").disabled=true;$("sgProgress").value=0;autoStatus("Automation queue हो रही है…");
-    try{
-      const d=await request("/api/automation/engines/61/start",post({topic,format_id:"youtube-long"}));
-      autoRun=d.run_id;$("sgCancel").disabled=false;log("Agent","Automation run: "+autoRun);pollAuto(autoRun);
-    }catch(e){autoBusy=false;$("sgAuto").disabled=false;autoStatus("Start failed: "+e.message);}
-  };
-  $("sgCancel").onclick=async()=>{
-    if(!autoRun)return;
-    $("sgCancel").disabled=true;
-    try{
-      const d=await request("/api/production/runs/"+encodeURIComponent(autoRun)+"/cancel",{method:"POST"});
-      autoStatus(d.detail||d.status); 
-    }catch(e){autoStatus("Stop failed: "+e.message);$("sgCancel").disabled=false;}
-  };
-
+  async function pollAuto(id,engine){if(autoRun!==id)return;try{const d=await request("/api/automation/engines/"+engine+"/runs/"+encodeURIComponent(id));const state=d.display_status||d.status;$("sgProgress").max=Number(d.total||(engine==="21"?21:61));$("sgProgress").value=Number(d.completed||0);autoStatus(engine+"-engine · "+d.completed+"/"+d.total+" · "+state+(d.current_role?" · "+d.current_role:"")+(d.error?" · "+d.error:""));if(["completed","failed","blocked","awaiting_approval"].includes(state)){autoRun=null;autoBusy=false;$("sgAuto").disabled=false;return;}setTimeout(()=>pollAuto(id,engine),2500);}catch(e){autoStatus("Status unavailable: "+e.message+" · Run ID: "+id);autoBusy=false;$("sgAuto").disabled=false;}}
+  $("sgAuto").onclick=async()=>{if(autoBusy)return;const topic=$("sgInput").value.trim();if(!topic){autoStatus("पहले topic लिखें।");return;}const engine=$("sgEngine").value;autoBusy=true;$("sgAuto").disabled=true;$("sgProgress").max=engine==="21"?21:61;$("sgProgress").value=0;autoStatus("Automation queue हो रही है…");try{const d=await request("/api/automation/engines/"+engine+"/start",post({topic,format_id:"youtube-long"}));autoRun=d.run_id;log("Agent","Engine "+engine+" run: "+autoRun);pollAuto(autoRun,engine);}catch(e){autoBusy=false;$("sgAuto").disabled=false;autoStatus("Start failed: "+e.message);}};
   $("sgSend").onclick=send;
   $("sgInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}});
   const trigger=document.createElement("button");trigger.type="button";trigger.textContent="🤖 Guide Agent";trigger.id="sintuGuideOpen";trigger.onclick=open;
