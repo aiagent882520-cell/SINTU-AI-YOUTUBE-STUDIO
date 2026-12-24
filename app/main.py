@@ -217,7 +217,7 @@ async def application_firewall(request: Request, call_next):
             return JSONResponse(
                 status_code=503,
                 content={
-                    "detail": "Media production paused. Owner can start this Auto Film run at ₹0 by pressing the in-app “शुरू करें · Start Video (₹0)” button. This per-run confirmation does not enable paid APIs or publishing.",
+                    "detail": "Video/media production is paused. Owner can start this Auto Film run at ₹0 by pressing the in-app “शुरू करें · Start Video (₹0)” button. This per-run confirmation does not enable paid APIs or publishing.",
                     "action": "owner_confirm_zero_cost_autofilm",
                     "button_label": "शुरू करें · Start Video (₹0)",
                 },
