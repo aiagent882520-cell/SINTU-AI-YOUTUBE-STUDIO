@@ -832,6 +832,7 @@ def create_project_voice(project_id: str, payload: VoiceRequest, request: Reques
     generated = []
     try:
         for index, scene in enumerate(scenes, 1):
+            _check_auto_film_cancelled()
             text = _scene_text(scene, require_devanagari=(project.get("language") == "hindi"))
             audio_path = AUDIO_DIR / f"{uuid.uuid4().hex}.mp3"
             size, boundaries = _generate_edge_mp3_with_boundaries(text, voice_id, payload.rate, audio_path)
@@ -953,6 +954,7 @@ def auto_produce_project(project_id: str, payload: AutoProduceRequest, request: 
     images = []
     try:
         for item in prepared:
+            _check_auto_film_cancelled()
             images.append(_generate_auto_scene_image(
                 project, item["scene"], request, payload.aspect, item["duration_seconds"], payload.visual_style
             ))
