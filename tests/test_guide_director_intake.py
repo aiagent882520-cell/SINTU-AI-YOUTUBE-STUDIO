@@ -80,3 +80,56 @@ def test_auto_film_cancel_is_connected_to_guide_stop_button_and_server_endpoint(
     assert 'if job.get("cancel_requested"):' in backend
     assert 'job.update(\n                    status="completed"' in backend
     assert 'job.update(\n                    status="cancelled"' in backend
+
+
+def test_guide_agent_confirmation_variations_button_and_agent_deduplication():
+    source = (ROOT / "app" / "static" / "guide_agent_drawer.js").read_text(encoding="utf-8")
+    for phrase in ["बनाएं", "बनाओ", "banao", "banaye", "banado", "start", "ok", "ok start",
+                   "yes", "ha", "haan", "shuru", "shuru karo", "go", "create"]:
+        assert f'"{phrase}"' in source
+    assert 'normalize("NFKC").toLocaleLowerCase' in source
+    assert "शुरू करें · Start Video (₹0)" in source
+    assert 'startButton.addEventListener("click"' in source
+    assert 'last.textContent===rendered' in source
+    assert 'who==="Agent"||who==="Guide Director"' in source
+
+
+def test_owner_zero_cost_autofilm_exception_does_not_unlock_paid_or_publishing(monkeypatch):
+    from app.policy import (
+        external_publishing_allowed,
+        paid_upgrades_allowed,
+        zero_cost_owner_autofilm_allowed,
+    )
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.setenv("ALLOW_PAID_UPGRADES", "false")
+    monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "false")
+    monkeypatch.setenv("SINTU_EXTERNAL_PUBLISHING_ENABLED", "false")
+    monkeypatch.setenv("SINTU_PRODUCTION_ENABLED", "false")
+    assert zero_cost_owner_autofilm_allowed(is_owner=True, explicit_confirmation=True) is True
+    assert zero_cost_owner_autofilm_allowed(is_owner=False, explicit_confirmation=True) is False
+    assert zero_cost_owner_autofilm_allowed(is_owner=True, explicit_confirmation=False) is False
+    assert paid_upgrades_allowed() is False
+    assert external_publishing_allowed() is False
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "false")
+    monkeypatch.setenv("SINTU_REVENUE_CONFIRMED", "true")
+    monkeypatch.setenv("ALLOW_PAID_UPGRADES", "true")
+    assert zero_cost_owner_autofilm_allowed(is_owner=True, explicit_confirmation=True) is False
+
+
+def test_production_pause_returns_owner_action_instead_of_dead_end_text():
+    source = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
+    middleware = source.split("async def application_firewall", 1)[1].split("\n\nSESSION_COOKIE", 1)[0]
+    assert 'path == "/api/phase2/auto-film"' in middleware
+    assert "zero_cost_owner_autofilm_allowed" in middleware
+    assert "owner_confirm_zero_cost_autofilm" in middleware
+    assert "button_label" in middleware
+    assert "External publishing is disabled" in middleware
+
+
+def test_studio_flow_mic_permission_error_has_clear_chrome_hint():
+    source = (ROOT / "app" / "static" / "studio_flow.js").read_text(encoding="utf-8")
+    assert 'event.error === "not-allowed"' in source
+    assert "Chrome Site Settings में Microphone permission Allow करें (या सीधे टाइप करें)।" in source
+    main_source = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
+    assert main_source.count('microphone=(self)') == 2
+    assert 'microphone=()' not in main_source
