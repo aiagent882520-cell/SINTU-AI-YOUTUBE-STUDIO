@@ -87,7 +87,7 @@
     if(busy)return;
     const input=$("sgInput").value.trim(), file=$("sgFile").files[0];
     if(!input&&!file){status("पहले message लिखें।");return;}
-    const explicitStart=/^(ok\\s*start|okay\\s*start|start\\s*now|हाँ\\s*शुरू\\s*करो|हां\\s*शुरू\\s*करो|ओके\\s*स्टार्ट)$/i.test(input);
+    const explicitStart=/^(ok\s*start|okay\s*start|start\s*now|हाँ\s*शुरू\s*करो|हां\s*शुरू\s*करो|ओके\s*स्टार्ट)$/i.test(input);
     if(explicitStart&&planReady&&!file){
       if(autoBusy){status("Production run पहले से चल रहा है।");return;}
       const brief=guideHistory.map(item=>(item.role==="user"?"USER: ":"DIRECTOR: ")+item.text).join("\\n").slice(-4900);
@@ -133,7 +133,7 @@
           image.style.cssText="display:block;width:100%;height:auto;border-radius:6px";
           const times=document.createElement("p");times.textContent="Sample timestamps: "+(inspected.preview.frame_timestamps_seconds||[]).map(t=>t+"s").join(", ");
           preview.append(heading,image,times);
-          if(/\\.mp4$/i.test(file.name)&&file.size<=100*1024*1024){
+          if(/\.mp4$/i.test(file.name)&&file.size<=100*1024*1024){
             const editButton=document.createElement("button");
             editButton.type="button";editButton.textContent="Apply safe SINTU edit · create MP4";
             editButton.onclick=async()=>{
@@ -166,14 +166,14 @@
         message+="\nPDF reference (untrusted document text):\n"+pdf.text.slice(0,3000);
       }
       log("आप",input||file.name);status("Guide Director आपकी जरूरत समझ रहा है…");
-      const userMessage = guideHistory.length ? message : directorInstructions+"\n\nUser request: "+message;
+      const userMessage = directorInstructions+"\n\nLatest user request: "+message;
       const result=await request("/api/studio-flow/guide/chat",post({
         message:userMessage,
         history:guideHistory.slice(-12)
       },signal));
       guideHistory.push({role:"user",text:message},{role:"assistant",text:String(result.output||"")});
-      planReady=/PLAN_READY\\s*:\\s*YES/i.test(String(result.output||""));
-      const visibleReply=String(result.output||"").replace(/\\s*PLAN_READY\\s*:\\s*(?:YES|NO)\\s*$/i,"").trim();
+      planReady=/PLAN_READY\s*:\s*YES/i.test(String(result.output||""));
+      const visibleReply=String(result.output||"").replace(/\s*PLAN_READY\s*:\s*(?:YES|NO)\s*$/i,"").trim();
       log("Guide Director",visibleReply+(planReady?"\\n\\nProduction Plan तैयार है। इसे ध्यान से देखें। शुरू करने के लिए अलग से OK START लिखें।":""));
       $("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";
       status(planReady?"Plan ready · आपकी मंजूरी का इंतज़ार है":"Requirements interview · production अभी शुरू नहीं हुई");
