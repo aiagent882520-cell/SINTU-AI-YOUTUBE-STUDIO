@@ -4085,7 +4085,7 @@ def test_application_firewall_sets_browser_security_headers(tmp_path, monkeypatc
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
     assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
-    assert response.headers["permissions-policy"] == "camera=(), microphone=(), geolocation=()"
+    assert response.headers["permissions-policy"] == "camera=(), microphone=(self), geolocation=()"
     csp = response.headers["content-security-policy"]
     assert "default-src 'self'" in csp
     assert "object-src 'none'" in csp
