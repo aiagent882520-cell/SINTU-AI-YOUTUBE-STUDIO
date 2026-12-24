@@ -43,7 +43,7 @@ from .agents import list_agents
 from .production_catalog import production_catalog
 from .studio_scope import agent_registry, production_plan, scope_summary
 from . import studio_engine, durable_render_queue, render_process
-from .policy import paid_upgrades_allowed, production_actions_allowed, external_publishing_allowed
+from .policy import paid_upgrades_allowed, production_actions_allowed, external_publishing_allowed, zero_cost_owner_autofilm_allowed
 from .blender_renderer import BLENDER_DIR, blender_status, render_scene, BlenderUnavailable, BlenderRenderFailed
 from .agent_orchestrator import workflow_team, orchestration_summary
 from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, generate_vision_review, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
@@ -205,11 +205,24 @@ async def application_firewall(request: Request, call_next):
         return JSONResponse(status_code=503, content={"detail": "Owner Emergency Stop is active. Media generation and publishing actions are blocked."}, headers={"Cache-Control": "no-store"})
 
     if request.method == "POST" and _is_media_production_action(path) and not production_actions_allowed():
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "Video/media production is paused. Enable SINTU_PRODUCTION_ENABLED only after all readiness gates pass."},
-            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"},
+        actor = getattr(request.state, "user", None) or {}
+        owner_zero_cost_confirmation = (
+            path == "/api/phase2/auto-film"
+            and zero_cost_owner_autofilm_allowed(
+                is_owner=bool(actor.get("is_owner")),
+                explicit_confirmation=request.headers.get("x-sintu-owner-zero-cost-confirm", "").strip().lower() == "yes",
+            )
         )
+        if not owner_zero_cost_confirmation:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "detail": "Media production paused. Owner can start this Auto Film run at ₹0 by pressing the in-app “शुरू करें · Start Video (₹0)” button. This per-run confirmation does not enable paid APIs or publishing.",
+                    "action": "owner_confirm_zero_cost_autofilm",
+                    "button_label": "शुरू करें · Start Video (₹0)",
+                },
+                headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"},
+            )
     if request.method == "POST" and _is_external_publishing_action(path) and not external_publishing_allowed():
         return JSONResponse(
             status_code=503,
@@ -223,7 +236,7 @@ async def application_firewall(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
     response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
@@ -455,7 +468,7 @@ async def security_headers(request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
     response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
