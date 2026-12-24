@@ -11,13 +11,15 @@ function renderSceneCards(){
     const promptRecord=prompts.find(p=>String(p.scene)===String(number))||{};
     const narration=scene.dialogue_or_narration||scene.narration||"";
     const prompt=scene.image_prompt||scene.visual_prompt||promptRecord.prompt||scene.visual_description||"English visual prompt अभी उपलब्ध नहीं है।";
-    return '<article class="result-card scene-card"><h3>Scene '+(i+1)+' · '+esc(scene.purpose||"Visual")+'</h3><p><strong>Hindi Voice / Narration:</strong> '+esc(narration)+'</p><p><strong>English Image Prompt:</strong> '+esc(prompt)+'</p><button type="button" data-chatgpt-scene="'+(i+1)+'">ChatGPT Free में Prompt खोलें</button><button type="button" data-copy-scene="'+(i+1)+'">Copy Prompt for ChatGPT / Gemini</button><button type="button" data-open-upload="'+(i+1)+'">Upload Scene Image</button><input hidden type="file" accept="image/png,image/jpeg,image/webp" data-upload-scene="'+(i+1)+'"><small>JPG / PNG / WEBP · अधिकतम 15 MB</small></article>';
+    const fact=scene.fact_check||{};const factStatus=["verified","uncertain","disputed"].includes(fact.verification_status)?fact.verification_status:"uncertain";const factLabel=factStatus==="verified"?"FACTS VERIFIED":factStatus==="disputed"?"FACTS DISPUTED":"FACT CHECK PENDING";
+    return '<article class="result-card scene-card"><h3>Scene '+(i+1)+' · '+esc(scene.purpose||"Visual")+'</h3><small class="fact-check-badge fact-'+factStatus+'">'+factLabel+' · '+(fact.source_urls||[]).length+' sources</small><p class="hint">'+esc(fact.archival_disclaimer||"Generated visuals are illustrative, not archival footage.")+'</p><p><strong>Hindi Voice / Narration:</strong> '+esc(narration)+'</p><p><strong>English Image Prompt:</strong> '+esc(prompt)+'</p><button type="button" data-chatgpt-scene="'+(i+1)+'">ChatGPT Free में Prompt खोलें</button><button type="button" data-copy-scene="'+(i+1)+'">Copy Prompt for ChatGPT / Gemini</button><button type="button" data-open-upload="'+(i+1)+'">Upload Scene Image</button><input hidden type="file" accept="image/png,image/jpeg,image/webp" data-upload-scene="'+(i+1)+'"><small>JPG / PNG / WEBP · अधिकतम 15 MB</small></article>';
   }).join("");
   updateChatGPTFreeProgress();
 }
 async function loadProjects(){const d=await api("/api/phase2/projects");$("projectSelect").innerHTML='<option value="">प्रोजेक्ट चुनें…</option>'+d.projects.filter(p=>p.id).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.topic)+' · '+esc(p.updated_at||"")+'</option>').join("");}
-async function loadSavedImages(){if(!current)return;const d=await api("/api/phase2/projects/"+current.id+"/assets");$("imageResults").innerHTML=d.images.map(a=>'<article class="result-card"><h3>Scene '+a.scene+' · Saved image</h3><img loading="lazy" src="'+esc(a.url)+'" alt="Saved scene image"><a href="'+esc(a.download_url)+'">Image डाउनलोड</a><small>'+esc(a.provider)+'</small></article>').join("");}
-async function selectProject(id){if(!id)throw new Error("पहले Phase 1 प्रोजेक्ट चुनें।");current=await api("/api/phase2/projects/"+id);if($("reviewGateConfirmed"))$("reviewGateConfirmed").checked=false;chatgptFreeCompleted.clear();try{JSON.parse(localStorage.getItem("sintu_chatgpt_free_completed_"+id)||"[]").forEach(n=>chatgptFreeCompleted.add(Number(n)));}catch(e){}$("autoProduce").textContent="1-Click Auto: Voice + Images (₹0) · "+current.scenes.length+" Scenes";$("autoProduce").disabled=!$("reviewGateConfirmed")?.checked;$("projectAutoPanel").hidden=false;$("finalRenderPanel").hidden=false;$("standaloneVoicePanel").hidden=true;$("standaloneImagePanel").hidden=true;$("voicePanel").hidden=false;$("imagePanel").hidden=false;$("phase2VisualStyle").value=current.visual_style||"2d";$("projectAutoSummary").textContent="“"+current.topic+"” · "+current.scenes.length+" scenes · "+($("phase2VisualStyle").value==="3d"?"3D CGI":"2D cinematic")+" style · research source "+(current.research?.sources?.length||0)+"; हर scene की narration और visual prompt Phase 1 से लोड हुई।";$("projectInfo").hidden=false;const scriptText=typeof current.script==="string"?current.script:JSON.stringify(current.script??"",null,2);$("projectInfo").innerHTML="<strong>"+esc(current.topic)+"</strong><p>"+current.scenes.length+" scenes · "+current.character_bible.length+" characters</p><details><summary>Phase 1 Script (पहले से लोड)</summary><pre>"+esc(scriptText)+"</pre></details>";$("projectNotice").textContent="Phase 1 का पूरा scene package Phase 2 में लोड हो गया।";renderSceneCards();await loadSavedImages();}
+async function loadSavedImages(){if(!current)return [];const d=await api("/api/phase2/projects/"+current.id+"/assets");$("imageResults").innerHTML=(d.images||[]).map(a=>'<article class="result-card"><h3>Scene '+a.scene+' · Saved image</h3><img loading="lazy" src="'+esc(a.url)+'" alt="Saved scene image"><a href="'+esc(a.download_url)+'">Image डाउनलोड</a><small>'+esc(a.provider)+'</small></article>').join("");return d.images||[];}
+
+async function selectProject(id){if(!id)throw new Error("पहले Phase 1 प्रोजेक्ट चुनें।");current=await api("/api/phase2/projects/"+id);try{const facts=await api("/api/studio-casting/projects/"+id+"/scenes/fact-check");current.scenes=current.scenes.map((scene,i)=>({...scene,fact_check:facts.scenes[String(scene.scene??(i+1))]||{verification_status:"uncertain",source_urls:[],archival_disclaimer:"Generated visuals are illustrative, not archival footage."}}));}catch(e){}window.sintuPhase2Project=current;document.dispatchEvent(new CustomEvent("sintu:phase2-project-loaded",{detail:{id:current.id}}));if($("reviewGateConfirmed"))$("reviewGateConfirmed").checked=false;chatgptFreeCompleted.clear();try{JSON.parse(localStorage.getItem("sintu_chatgpt_free_completed_"+id)||"[]").forEach(n=>chatgptFreeCompleted.add(Number(n)));}catch(e){}$("autoProduce").textContent="1-Click Auto: Voice + Images (₹0) · "+current.scenes.length+" Scenes";$("autoProduce").disabled=!$("reviewGateConfirmed")?.checked;$("projectAutoPanel").hidden=false;$("finalRenderPanel").hidden=false;$("standaloneVoicePanel").hidden=true;$("standaloneImagePanel").hidden=true;$("voicePanel").hidden=false;$("imagePanel").hidden=false;$("phase2VisualStyle").value=current.visual_style||"2d";$("projectAutoSummary").textContent="“"+current.topic+"” · "+current.scenes.length+" scenes · "+($("phase2VisualStyle").value==="3d"?"3D CGI":"2D cinematic")+" style · research source "+(current.research?.sources?.length||0)+"; हर scene की narration और visual prompt Phase 1 से लोड हुई।";$("projectInfo").hidden=false;const scriptText=typeof current.script==="string"?current.script:JSON.stringify(current.script??"",null,2);$("projectInfo").innerHTML="<strong>"+esc(current.topic)+"</strong><p>"+current.scenes.length+" scenes · "+current.character_bible.length+" characters</p><details><summary>Phase 1 Script (पहले से लोड)</summary><pre>"+esc(scriptText)+"</pre></details>";$("projectNotice").textContent="Phase 1 का पूरा scene package Phase 2 में लोड हो गया।";renderSceneCards();const images=await loadSavedImages();document.dispatchEvent(new CustomEvent("sintu:phase2-project-loaded",{detail:{id:current.id,topic:current.topic,scenes:current.scenes,images,audio:d.audio||[],subtitles:d.subtitles||[]}}));}
 
 async function loadSavedVideoLibrary(){
   const box=$("videoLibraryItems"),notice=$("videoLibraryNotice");
@@ -52,12 +54,14 @@ $("makeVoice").addEventListener("click",async()=>{if(!current)return;const b=$("
 
 
 $("renderFinalVideo").addEventListener("click",async()=>{
+  const safetyChecks=[...document.querySelectorAll("#copyrightSafetyChecklist .copyright-safety-check")];
+  if(safetyChecks.length!==4||safetyChecks.some(box=>!box.checked)){$("renderNotice").textContent="Final Export से पहले Copyright & Monetization Safety के सभी 4 items confirm करें।";return;}
   if(!current){$("renderNotice").textContent="पहले Phase 1 project लोड करें।";return;}
   const button=$("renderFinalVideo");button.disabled=true;
   $("renderNotice").textContent="FFmpeg सभी scene MP3, images और SRT को जोड़कर MP4 बना रहा है। फोन पर कई मिनट लग सकते हैं…";
   $("renderPreview").hidden=true;$("renderPreview").innerHTML="";
   try{
-    const started=await api("/api/phase2/projects/"+current.id+"/render-jobs",{method:"POST",body:JSON.stringify({aspect:$("renderAspect").value})});
+    const savedWorkspace=(()=>{try{return JSON.parse(localStorage.getItem("sintu_flow_studio_v1_"+current.id)||"{}")}catch(e){return {}}})();const timelineDraft=savedWorkspace.scenes||[];await api("/api/phase2/projects/"+current.id+"/flow-workspace",{method:"PUT",body:JSON.stringify({workspace:{scenes:timelineDraft,ingredients:savedWorkspace.ingredients||[],config:savedWorkspace.config||{}}})});const started=await api("/api/phase2/projects/"+current.id+"/render-jobs",{method:"POST",body:JSON.stringify({aspect:($("flowAspect")?.value==="1:1"?"square":$("flowAspect")?.value==="9:16"?"portrait":"landscape"),engine_mode:$("videoEngineMode")?.value||"phone",watermark_text:$("watermarkText")?.value||"SINTU AI",watermark_position:$("watermarkPosition")?.value||"bottom_right",watermark_opacity:Number($("watermarkOpacity")?.value||75)/100,watermark_logo_data:window.sintuWatermarkLogoData||"",camera_moves:timelineDraft.map(s=>s.camera||"Static"),scene_edits:timelineDraft.map((s,i)=>({number:Number(s.sourceNumber||s.number||i+1),trim_in:Number(s.trimIn||0),trim_out:Number(s.trimOut||0),camera:s.camera||"Static",transition:s.transition||"crossfade"}))})});
     let job=started;
     while(job.status==="queued"||job.status==="running"){
       $("renderNotice").textContent="Background Render · "+job.progress+"% · "+job.message;
@@ -71,6 +75,9 @@ $("renderFinalVideo").addEventListener("click",async()=>{
   }catch(e){$("renderNotice").textContent="MP4 render असफल: "+e.message;}
   finally{button.disabled=false;}
 });
+$("watermarkOpacity")?.addEventListener("input",e=>{if($("watermarkOpacityValue"))$("watermarkOpacityValue").textContent=e.target.value+"%";});
+$("watermarkLogo")?.addEventListener("change",e=>{const file=e.target.files&&e.target.files[0];if(!file){window.sintuWatermarkLogoData="";return;}if(file.type!=="image/png"||file.size>5*1024*1024){$("renderNotice").textContent="केवल transparent PNG watermark चुनें (अधिकतम 5 MB)।";e.target.value="";window.sintuWatermarkLogoData="";return;}const reader=new FileReader();reader.onload=()=>{window.sintuWatermarkLogoData=String(reader.result||"");$("renderNotice").textContent="PNG watermark इस final render के लिए तैयार है।";};reader.readAsDataURL(file);});
+$("videoEngineMode")?.addEventListener("change",e=>{$("videoEngineStatus").textContent=e.target.value==="phone"?"Free ₹0 Phone Mode: Cloudflare FLUX, edge-tts, SRT, -18 dB BGM और FFmpeg.":e.target.value==="self_hosted_gpu"?"Self-Hosted GPU: COMFYUI_BASE_URL + COMFYUI_VIDEO_WORKFLOW_PATH configured होना चाहिए; हर scene के लिए real ComfyUI MP4 motion बनेगा.":"Pro API Mode paid-locked है; owner approval के बिना कोई paid request नहीं जाएगी.";});
 $("autoProduce").addEventListener("click",async()=>{
   if(!current){$("autoProduceNotice").textContent="पहले Phase 1 project लोड करें।";return;}
   const b=$("autoProduce");b.disabled=true;
@@ -127,4 +134,66 @@ $("makeImages").addEventListener("click",async()=>{if(!current||$("imageProvider
   }catch(e){
     $("projectNotice").textContent="Phase 1 project list उपलब्ध नहीं है: "+e.message+" बिना project के Standalone Voice और Image इस्तेमाल कर सकते हैं।";$("projectAutoPanel").hidden=true;$("standaloneVoicePanel").hidden=false;$("standaloneImagePanel").hidden=false;
   }
+})();
+
+
+/* Director mode is a presentation preference only; project data remains untouched. */
+(function(){
+ const key="sintu_studio_director_mode_v1";
+ const auto=document.getElementById("automaticMode"),manual=document.getElementById("manualDirectorMode");
+ function setMode(mode){
+  document.body.dataset.directorMode=mode;
+  if(auto)auto.setAttribute("aria-pressed",String(mode==="automatic"));
+  if(manual)manual.setAttribute("aria-pressed",String(mode==="manual"));
+  try{localStorage.setItem(key,mode);}catch(e){}
+  const status=document.getElementById("flowModeStatus");
+  if(status)status.textContent=mode==="manual"?"MANUAL DIRECTOR MODE · All scenes, characters, assets and timeline remain saved.":"AUTOMATIC MODE · Persistent automation runners; approval gates remain active.";
+ }
+ let mode="automatic";try{mode=localStorage.getItem(key)==="manual"?"manual":"automatic";}catch(e){}
+ setMode(mode);auto?.addEventListener("click",()=>setMode("automatic"));manual?.addEventListener("click",()=>setMode("manual"));
+ const create=document.getElementById("createCompleteFilm"),label=document.getElementById("createCompleteFilmStatus");
+ create?.addEventListener("click",async()=>{
+  const topic=(document.getElementById("flowAutomationTopic")?.value||current?.topic||"").trim();
+  if(!topic){if(label)label.textContent="पहले project चुनें या topic लिखें।";return;}
+  const runButton=document.getElementById("flowRun21");
+  if(!runButton){if(label)label.textContent="Automation runner UI उपलब्ध नहीं है।";return;}
+  create.disabled=true;if(label)label.textContent="Agent 1 — 21 Automation शुरू हो रहा है…";
+  try{
+   const started=await api("/api/automation/engines/21/start",{method:"POST",body:JSON.stringify({topic,format_id:"youtube-long"})});
+   if(label)label.textContent="Agent 1 queued · "+started.run_id+" · SQLite progress monitor active.";
+   let polls=0;
+   const poll=async()=>{
+    try{
+     const d=await api("/api/automation/engines/21/runs/"+started.run_id);
+     if(label)label.textContent="Agent 1 · "+d.completed+"/"+d.total+" · "+d.status+" · Stage 16 Owner Review / Stage 19 Publish are approval-gated.";
+     if(d.status==="completed"){
+      if(label)label.textContent+=" Starting Agent 2 — 61 Full Automation…";
+      const second=await api("/api/automation/engines/61/start",{method:"POST",body:JSON.stringify({topic,format_id:"youtube-long"})});
+      if(label)label.textContent="Agent 1 complete. Agent 2 queued · "+second.run_id+" · YouTube publish still requires explicit human approval.";
+      const poll2=async()=>{const z=await api("/api/automation/engines/61/runs/"+second.run_id);if(label)label.textContent="Agent 2 · "+z.completed+"/"+z.total+" · "+z.status+" · Stage 16/19 approvals are not bypassed.";if(!["completed","failed","blocked","cancelled","paused","awaiting_approval"].includes(z.status)){setTimeout(poll2,2500);}else create.disabled=false;};
+      setTimeout(poll2,1500);return;
+     }
+     if(["failed","blocked","cancelled","paused","awaiting_approval"].includes(d.status)){create.disabled=false;return;}
+     if(++polls<240)setTimeout(poll,2500);else{if(label)label.textContent="Progress monitor paused; persisted run remains available in automation dashboard.";create.disabled=false;}
+    }catch(e){if(label)label.textContent="Run status error: "+e.message;create.disabled=false;}
+   };
+   setTimeout(poll,1500);
+  }catch(e){if(label)label.textContent="Create Film start failed: "+e.message;create.disabled=false;}
+ });
+})();
+
+
+/* Persistent queue controls: actions are written to SQLite by the server. */
+(function(){
+ const id=()=>String(document.getElementById("studioJobId")?.value||"").trim();
+ const status=document.getElementById("studioJobActionStatus");
+ async function act(action){
+  const job=id();if(!job){if(status)status.textContent="पहले persistent Job ID डालें।";return;}
+  const button=document.getElementById(action==="cancel"?"cancelStudioJob":"retryStudioJob");if(button)button.disabled=true;
+  try{const result=await api("/api/studio/jobs/"+encodeURIComponent(job)+"/"+action,{method:"POST",body:"{}"});if(status)status.textContent="Job "+job+" · "+result.status+(result.transitions?" · "+result.transitions.join(" → "):"")+" · saved";
+  }catch(error){if(status)status.textContent=action+" failed: "+error.message;}
+  finally{if(button)button.disabled=false;}
+ }
+ document.getElementById("cancelStudioJob")?.addEventListener("click",()=>act("cancel"));
+ document.getElementById("retryStudioJob")?.addEventListener("click",()=>act("retry"));
 })();

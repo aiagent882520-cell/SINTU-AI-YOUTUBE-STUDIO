@@ -109,6 +109,17 @@ def set_emergency_stop(enabled: bool, actor: str) -> None:
             VALUES(?,?,?,?,?,?,?,?)
         """, (actor, "owner", "emergency_stop_" + ("enabled" if enabled else "disabled"),
               "POST", "/api/phase3/owner/emergency-stop", 200, "local", _now()))
+        if enabled:
+            # Same SQLite connection: audit cancellation and the owner setting atomically.
+            try:
+                pending = conn.execute("SELECT job_id,status FROM studio_jobs WHERE status IN ('pending','queued','processing')").fetchall()
+                for job in pending:
+                    conn.execute("INSERT INTO studio_job_events(job_id,from_status,to_status,note,created_at) VALUES(?,?,?,?,?)",
+                        (job["job_id"], job["status"], "cancelled", "Owner Emergency Stop", _now()))
+                conn.execute("UPDATE studio_jobs SET status='cancelled',updated_at=?,error_log=CASE WHEN error_log='' THEN 'Cancelled by Owner Emergency Stop' ELSE error_log || char(10) || 'Cancelled by Owner Emergency Stop' END WHERE status IN ('pending','queued','processing')", (_now(),))
+            except sqlite3.OperationalError as exc:
+                if "no such table" not in str(exc).lower():
+                    raise
 
 
 class RegistrationInput(BaseModel):

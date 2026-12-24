@@ -87,3 +87,55 @@ def provider_summary() -> dict[str, Any]:
         "paid_auto_activation": False,
         "note": "Catalogue presence is not proof of installation, credentials, license clearance or live health.",
     }
+
+
+# Capability-based live readiness registry. Metadata never implies provider availability.
+from fastapi import APIRouter
+import os, shutil, importlib.util
+router = APIRouter(prefix="/api/providers", tags=["Capability Provider Registry"])
+CAPABILITIES = ("text", "image", "image_edit", "image_to_video", "text_to_video", "video_to_video", "voice", "audio")
+PAID_LOCKED = {"veo", "kling", "runway", "openai_paid", "imagen"}
+
+def _cap_entry(provider_id, model, tier, ready, ops, cost_note, max_mb=0, duration=0, resolutions=None, refs=False, frames=False):
+    locked = provider_id in PAID_LOCKED
+    return {"provider_id": provider_id, "model": model, "supported_ops": ops,
+            "auth_status": "locked" if locked else ("configured" if ready else "not_configured"),
+            "tier": "paid_locked" if locked else tier,
+            "cost_note": "Paid provider locked until revenue and explicit owner approval." if locked else cost_note,
+            "max_input_mb": max_mb, "max_duration_s": duration, "supported_resolutions": resolutions or [],
+            "supports_ref_images": refs, "supports_start_end_frames": frames, "ready": bool(ready and not locked)}
+
+def capability_registry():
+    groq = bool(os.getenv("GROQ_API_KEY", "").strip()) and os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip() in {"openai/gpt-oss-120b", "llama-3.3-70b-versatile"}
+    cloudflare = bool(os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip() and os.getenv("CLOUDFLARE_API_TOKEN", "").strip())
+    workflow = os.getenv("SINTU_I2V_WORKFLOW", "").strip()
+    comfy = False  # No verified workflow execution adapter is wired yet; never report ready.
+    edge = importlib.util.find_spec("edge_tts") is not None
+    ffmpeg = bool(shutil.which("ffmpeg"))
+    return {
+      "text": [_cap_entry("groq_free", os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"), "free", groq, ["text", "planning", "motion_plan"], "Groq Free quota applies.", 2)],
+      "image": [_cap_entry("cloudflare_flux_schnell", "@cf/black-forest-labs/flux-1-schnell", "free", cloudflare, ["text_to_image"], "Cloudflare free allocation; quota not guaranteed.", 10, 0, ["1024x1024"]), _cap_entry("imagen", "Imagen", "paid_locked", False, ["text_to_image"], "Paid locked.")],
+      "image_edit": [_cap_entry("comfyui_image_edit", "ComfyUI image workflow", "self_hosted", False, ["image_to_image"], "No verified image-edit executor is connected.", 25), _cap_entry("openai_paid", "OpenAI image editing", "paid_locked", False, ["image_to_image"], "Paid locked.")],
+      "image_to_video": [_cap_entry("comfyui_wan_ltx", "Wan 2.1 / LTX-Video", "self_hosted", comfy, ["image_to_video"], "Self-hosted only.", 25, 10, ["576p", "720p"], True, True)] + [_cap_entry(pid, label, "paid_locked", False, ["image_to_video"], "Paid locked.") for pid, label in (("veo", "Veo"), ("kling", "Kling"), ("runway", "Runway"))],
+      "text_to_video": [_cap_entry("comfyui_t2v", "Local T2V workflow", "self_hosted", bool(os.getenv("COMFYUI_URL") and os.getenv("SINTU_T2V_WORKFLOW")), ["text_to_video"], "Self-hosted only.", 2, 10, ["576p", "720p"]), _cap_entry("veo", "Veo", "paid_locked", False, ["text_to_video"], "Paid locked.")],
+      "video_to_video": [_cap_entry("comfyui_v2v", "Local V2V workflow", "self_hosted", bool(os.getenv("COMFYUI_URL") and os.getenv("SINTU_V2V_WORKFLOW")), ["video_to_video"], "Self-hosted only.", 100, 60, ["720p"], True, True), _cap_entry("runway", "Runway", "paid_locked", False, ["video_to_video"], "Paid locked.")],
+      "voice": [_cap_entry("edge_tts", "edge-tts", "free", edge, ["text_to_speech"], "Free network TTS; service availability applies.", 2, 3600)],
+      "audio": [_cap_entry("ffmpeg", "FFmpeg", "free", ffmpeg, ["mix", "duck", "transcode", "sfx"], "Local processing only.", 500, 3600)]
+    }
+
+@router.get("/capabilities")
+def get_capabilities():
+    return {"capabilities": capability_registry(), "paid_lock_enforced": True}
+
+@router.get("/status")
+def get_provider_status():
+    data = capability_registry()
+    return {"capabilities": data, "ready_capabilities": [key for key, values in data.items() if any(item["ready"] for item in values)],
+            "paid_providers_locked": sorted(PAID_LOCKED), "zero_cost_mode": os.getenv("SINTU_ZERO_COST_MODE", "true").lower() == "true"}
+
+@router.get("/capabilities/{capability}")
+def get_capability(capability: str):
+    from fastapi import HTTPException
+    if capability not in CAPABILITIES:
+        raise HTTPException(status_code=404, detail="Unknown capability.")
+    return {"capability": capability, "providers": capability_registry()[capability]}

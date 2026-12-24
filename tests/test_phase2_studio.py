@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 import pytest
@@ -52,6 +53,18 @@ def fake_edge_mp3(text, voice, rate, output):
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(b"ID3" + b"\\x00" * 64)
     return output.stat().st_size, [{"text": text, "start_seconds": 0.0, "end_seconds": 7.0}]
+
+
+def test_phase4_timeline_srt_subtracts_transition_overlaps():
+    scenes = [
+        {"dialogue_or_narration": "पहला दृश्य"},
+        {"dialogue_or_narration": "दूसरा दृश्य"},
+        {"dialogue_or_narration": "तीसरा दृश्य"},
+    ]
+    srt = phase2_studio._build_timeline_srt(scenes, [4.0, 5.0, 6.0], ["crossfade", "fade_black"])
+    assert "00:00:00,000 --> 00:00:04,000" in srt
+    assert "00:00:03,400 --> 00:00:08,400" in srt
+    assert "00:00:07,900 --> 00:00:13,900" in srt
 
 
 def test_scene_srt_uses_cumulative_scene_durations():
@@ -552,6 +565,7 @@ def test_auto_produce_fails_closed_for_all_seven_loaded_scenes(monkeypatch, tmp_
 
 
 def test_edge_tts_retries_transient_stream_failure_and_keeps_word_boundaries(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_TTS_ENGINE", "edge")
     import sys
     import types
 
@@ -580,6 +594,7 @@ def test_edge_tts_retries_transient_stream_failure_and_keeps_word_boundaries(mon
 
 
 def test_edge_tts_failure_returns_json_safe_reason_after_three_attempts(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_TTS_ENGINE", "edge")
     import sys
     import types
 
@@ -632,13 +647,13 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
         phase2_studio.subprocess, "run",
         lambda *args, **kwargs: SimpleNamespace(
             returncode=0,
-            stdout='{"format":{"duration":"2.5","format_name":"mov,mp4,m4a,3gp,3g2,mj2"},"streams":[{"codec_type":"video"},{"codec_type":"audio"}]}',
+            stdout='{"format":{"duration":"2.5","format_name":"mov,mp4,m4a,3gp,3g2,mj2"},"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720},{"codec_type":"audio","codec_name":"aac"}]}',
             stderr="",
         ),
     )
     commands = []
 
-    def fake_render(command, timeout=900):
+    def fake_render(command, timeout=900, **kwargs):
         commands.append(command)
         Path(command[-1]).write_bytes(b"m" * 2048)
 
@@ -649,7 +664,7 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["renderer"] == "FFmpeg"
-    assert data["render_label"] == "FFmpeg Motion (not AI I2V)"
+    assert data["render_label"] == "FFmpeg Motion (Ken Burns / crossfade; not AI video)"
     assert data["source_mode"] == "ffmpeg_motion"
     assert data["video_source"] == "ffmpeg_motion"
     assert data["is_image_to_video"] is False
@@ -662,7 +677,10 @@ def test_phase4_ffmpeg_render_uses_scene_assets_and_returns_owner_scoped_mp4(mon
     assert len(zoom_filters) == 2
     assert any("min(zoom+0.0010,1.16)" in cmd for cmd in zoom_filters)
     assert any("max(1.0,1.16-on*0.0010)" in cmd for cmd in zoom_filters)
-    assert any("subtitles=filename=" in " ".join(cmd) for cmd in commands)
+    assert any(
+        any("subtitles=" in str(part) and "captions.srt" in str(part) for part in cmd)
+        for cmd in commands
+    ), "final FFmpeg mux must burn the persisted SRT captions"
     assert c.get(data["url"]).status_code == 200
     assert c.get(data["url"], headers={"x-test-user": "other"}).status_code == 404
 
@@ -771,6 +789,8 @@ def test_cloudflare_provider_is_first_and_allowed_in_zero_cost_mode(monkeypatch)
 
 
 def test_documentary_cloudflare_prompt_appends_cinematic_style_suffix(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
     from types import SimpleNamespace
 
     c = client(monkeypatch, tmp_path)
@@ -815,15 +835,24 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
     subtitle.write_text("1\\n00:00:00,000 --> 00:00:04,000\\nडॉक्यूमेंट्री परीक्षण\\n", encoding="utf-8")
     phase2_studio._save_asset("phase2-owner", project_id, 0, "subtitle", subtitle, {"format": "SRT"})
     commands = []
-    def fake_run(command, timeout=900):
+    def fake_run(command, timeout=900, **kwargs):
         commands.append(command)
         Path(command[-1]).write_bytes(b"m" * 2048)
     from pathlib import Path
     monkeypatch.setattr(phase2_studio, "_run_render_command", fake_run)
     monkeypatch.setattr(phase2_studio.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
-        returncode=0, stdout='{"format":{"duration":"3.65","format_name":"mp4"},"streams":[{"codec_type":"video"},{"codec_type":"audio"}]}', stderr=""
+        returncode=0, stdout='{"format":{"duration":"3.65","format_name":"mp4"},"streams":[{"codec_type":"video","codec_name":"h264","width":1280,"height":720},{"codec_type":"audio","codec_name":"aac"}]}', stderr=""
     ))
-    response = c.post(f"/api/phase2/projects/{project_id}/render", json={"aspect": "landscape"})
+    end_frame = phase2_studio.image_generator.IMAGE_DIR / "xfade-end.jpg"
+    Image.new("RGB", (160, 90), "gold").save(end_frame, format="JPEG")
+    phase2_studio._save_asset("phase2-owner", project_id, 1, "end_frame", end_frame, {"frame_type": "end"})
+    response = c.post(f"/api/phase2/projects/{project_id}/render", json={
+        "aspect": "landscape",
+        "scene_edits": [
+            {"number": 2, "trim_in": 0.25, "trim_out": 1.75, "camera": "Pan Left"},
+            {"number": 1, "trim_in": 0.0, "trim_out": 1.5, "camera": "Slow Push-In"},
+        ],
+    })
     assert response.status_code == 200, response.text
     assert any("xfade=transition=fade" in " ".join(command) for command in commands)
     assert any("acrossfade=" in " ".join(command) for command in commands)
@@ -837,10 +866,16 @@ def test_phase4_render_adds_scene_crossfade_filter(monkeypatch, tmp_path):
     assert response.json()["source_mode"] == "ffmpeg_motion"
     assert response.json()["is_image_to_video"] is False
     assert response.json()["ai_video_generated"] is False
+    assert response.json()["timeline_order"] == [2, 1]
+    assert response.json()["timeline_scene_edits"][0]["camera"] == "Pan Left"
+    assert response.json()["timeline_scene_edits"][0]["trim_in"] == 0.25
+    assert response.json()["end_frames_used"] == [1]
 
 
 
 def test_documentary_3d_prompt_uses_selected_style(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
     from types import SimpleNamespace
 
     c = client(monkeypatch, tmp_path)
@@ -1061,3 +1096,443 @@ def test_video_capabilities_exposes_paid_locked_image_to_video(monkeypatch, tmp_
     assert data["image_to_video"]["status"] == "locked"
     assert data["image_to_video"]["paid_gated"] is True
     assert data["ffmpeg_motion"]["is_image_to_video"] is False
+
+
+@pytest.mark.parametrize("scene_edit", [
+    {"number": 1, "trim_in": 2.0, "trim_out": 1.0, "camera": "Pan Left"},
+    {"number": 1, "trim_in": 0.0, "trim_out": 1.0, "camera": "Teleport"},
+])
+def test_render_rejects_invalid_timeline_trim_and_camera(monkeypatch, tmp_path, scene_edit):
+    from types import SimpleNamespace
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.subprocess, "run", lambda *args, **kwargs:
+                        SimpleNamespace(returncode=0, stdout="", stderr=""))
+    response = c.post(f"/api/phase2/projects/{project_id}/render",
+                      json={"aspect": "landscape", "scene_edits": [scene_edit]})
+    assert response.status_code == 422
+    assert "Scene 1" in response.json()["detail"]
+
+
+def test_frame_provider_status_exposes_cloudflare_comfyui_and_veo(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "1234567890abcdef1234567890abcdef")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
+    monkeypatch.setattr(phase2_studio.comfyui_client, "image_workflow_status",
+                        lambda: {"available": False, "reason": "Termux memory gate"})
+    status = phase2_studio.image_provider_status()["frame_generation"]
+    assert status["cloudflare_flux"]["status"] == "configured_unverified_quota"
+    assert status["comfyui"]["status"] == "not_ready"
+    assert status["veo"]["status"] == "locked"
+
+
+def test_veo_frame_generation_is_paid_locked(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/scenes/1/frames/generate",
+        json={"frame_type": "start", "provider": "veo", "prompt": "Ancient Indian fort cinematic frame"},
+    )
+    assert response.status_code == 403
+    assert "Paid Locked" in response.json()["detail"]
+    assert "कोई paid request नहीं" in response.json()["detail"]
+
+
+def test_comfyui_frame_generation_reports_not_ready_in_hindi(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.comfyui_client, "image_workflow_status",
+                        lambda: {"available": False, "reason": "Local model missing"})
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/scenes/1/frames/generate",
+        json={"frame_type": "end", "provider": "comfyui", "prompt": "Ancient Indian fort cinematic frame"},
+    )
+    assert response.status_code == 503
+    assert "ComfyUI तैयार नहीं है" in response.json()["detail"]
+
+
+def test_co_director_reads_project_and_returns_supported_camera(monkeypatch, tmp_path):
+    import app.ai_brain
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    captured = {}
+    output = {"analysis": "दृश्य में स्थापत्य का संदर्भ स्पष्ट करें।",
+              "improvements": ["प्रकाश और दृश्य कोण सुधारें।"],
+              "camera_shot": "Slow Push-In",
+              "updated_prompt": "Historically accurate ancient Indian fort, cinematic slow push-in, no text."}
+    monkeypatch.setattr(app.ai_brain, "generate_text",
+                        lambda prompt, workflow: (captured.update(prompt=prompt, workflow=workflow) or
+                                                  {"output": json.dumps(output, ensure_ascii=False),
+                                                   "provider": "free-test", "model": "test-model"}))
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/co-director",
+        json={"scene_number": 1, "prompt": "Ancient fort", "camera": "Static",
+              "instruction": "Improve camera and historical details"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["camera_shot"] == "Slow Push-In"
+    assert response.json()["provider"] == "free-test"
+    assert captured["workflow"] == "phase2_co_director"
+    saved = c.put(f"/api/phase2/projects/{project_id}/scene-prompt",
+                  json={"scene_number": 1, "prompt": output["updated_prompt"]})
+    assert saved.status_code == 200
+    assert saved.json()["saved"] is True
+
+
+def test_cloudflare_start_and_end_frame_generation_saves_real_provider_assets(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio.image_generator, "IMAGE_DIR", tmp_path / "generated_frames")
+    buffer = BytesIO()
+    Image.new("RGB", (96, 96), "gold").save(buffer, format="PNG")
+    monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image",
+                        lambda prompt: (buffer.getvalue(), "@cf/black-forest-labs/flux-1-schnell"))
+    for frame_type in ("start", "end"):
+        response = c.post(
+            f"/api/phase2/projects/{project_id}/scenes/1/frames/generate",
+            json={"frame_type": frame_type, "provider": "cloudflare_flux",
+                  "prompt": "Historically accurate ancient Indian fort at sunrise"},
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert "Cloudflare Workers AI" in data["provider"]
+        assert data["frame_type"] == frame_type
+        assert c.get(data["url"]).status_code == 200
+
+
+def test_cloudflare_frame_generation_failure_is_visible_and_has_no_fallback(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    monkeypatch.setattr(phase2_studio, "_cloudflare_workers_ai_image", lambda prompt: None)
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/scenes/1/frames/generate",
+        json={"frame_type": "start", "provider": "cloudflare_flux",
+              "prompt": "Historically accurate ancient Indian fort at sunrise"},
+    )
+    assert response.status_code == 503
+    assert "Cloudflare FLUX उपलब्ध नहीं हुआ" in response.json()["detail"]
+    assert "quota" in response.json()["detail"].lower()
+
+def test_flow_workspace_persists_owner_scoped_scene_manifest_in_sqlite(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    workspace = {"scenes": [{"number": 2, "sourceNumber": 2, "prompt": "A temple at sunrise", "camera": "Orbit", "trimIn": 0.5, "trimOut": 6, "transition": "fade_black"}], "ingredients": [{"id": "ing1", "name": "Sanchi", "kind": "Location", "description": "Stupa", "image": "data:image/png;base64,ignored"}], "config": {"mode": "frames", "aspect": "16:9", "style": "3d"}}
+    saved = c.put(f"/api/phase2/projects/{project_id}/flow-workspace", json={"workspace": workspace})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["storage"] == "SQLite"
+    loaded = c.get(f"/api/phase2/projects/{project_id}/flow-workspace")
+    assert loaded.status_code == 200
+    assert loaded.json()["workspace"]["scenes"][0]["camera"] == "Orbit"
+    assert loaded.json()["workspace"]["config"]["style"] == "3d"
+    assert "image" not in loaded.json()["workspace"]["ingredients"][0]
+    assert c.get(f"/api/phase2/projects/{project_id}/flow-workspace", headers={"x-test-user": "other"}).status_code == 404
+
+def test_flow_audio_upload_saves_owner_scoped_asset(monkeypatch, tmp_path):
+    import base64
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    data = "data:audio/mpeg;base64," + base64.b64encode(b"mock-mp3-audio-data").decode()
+    response = c.post(f"/api/phase2/projects/{project_id}/flow-audio", json={"filename": "voice.mp3", "audio_data": data})
+    assert response.status_code == 200, response.text
+    assert response.json()["saved"] is True
+    assert c.get(response.json()["url"]).status_code == 200
+    denied = c.post(f"/api/phase2/projects/{project_id}/flow-audio", headers={"x-test-user": "other"}, json={"filename": "voice.mp3", "audio_data": data})
+    assert denied.status_code == 404
+
+def test_flow_timeline_transition_graph_uses_selected_ffmpeg_transition_flags():
+    from app.phase2_studio import _timeline_transition_graph
+    filters, video, audio, duration = _timeline_transition_graph([6.0, 8.0, 4.0], ["cut", "fade_black"])
+    assert "xfade=transition=fade:duration=0.001" in filters[0]
+    assert "acrossfade=d=0.001" in filters[1]
+    assert "xfade=transition=fadeblack:" in filters[2]
+    assert video == "[v2]" and audio == "[a2]" and duration < 18.0
+
+def test_flow_custom_audio_mix_ducks_music_under_narration_at_minus_18_db():
+    from app.phase2_studio import _custom_audio_mix_filter
+    graph = _custom_audio_mix_filter(12.5)
+    assert "volume=0.126" in graph and "sidechaincompress" in graph and "amix=inputs=2" in graph
+
+def test_flow_devanagari_guard_flags_roman_hinglish():
+    from app.phase2_studio import _has_roman_hindi
+    assert _has_roman_hindi("Aaj hum Sanchi Stupa dekhenge")
+    assert not _has_roman_hindi("आज हम साँची स्तूप देखेंगे")
+
+def test_flow_render_uses_sqlite_workspace_as_authoritative_timeline():
+    from pathlib import Path
+    source = Path("app/phase2_studio.py").read_text(encoding="utf-8")
+    render = source[source.index("def render_final_video"):source.index("@router.", source.index("def render_final_video") + 1)]
+    assert "SELECT workspace_json FROM phase2_flow_workspace" in render
+    assert 'timeline_scenes = workspace.get("scenes")' in render
+
+def test_flow_timeline_transition_graph_uses_selected_ffmpeg_transition_flags():
+    from app.phase2_studio import _timeline_transition_graph
+    filters, video, audio, duration = _timeline_transition_graph([6.0, 8.0, 4.0], ["cut", "fade_black"])
+    assert "xfade=transition=fade:duration=0.001" in filters[0]
+    assert "acrossfade=d=0.001" in filters[1]
+    assert "xfade=transition=fadeblack:" in filters[2]
+    assert video == "[v2]" and audio == "[a2]" and duration < 18.0
+
+
+def test_flow_custom_audio_mix_ducks_music_under_narration_at_minus_18_db():
+    from app.phase2_studio import _custom_audio_mix_filter
+    graph = _custom_audio_mix_filter(12.5)
+    assert "volume=0.126" in graph
+    assert "sidechaincompress" in graph
+    assert "amix=inputs=2" in graph
+
+
+def test_flow_devanagari_guard_flags_roman_hinglish():
+    from app.phase2_studio import _has_roman_hindi
+    assert _has_roman_hindi("Aaj hum Sanchi Stupa dekhenge")
+    assert not _has_roman_hindi("आज हम साँची स्तूप देखेंगे")
+
+
+def test_flow_render_uses_sqlite_workspace_as_authoritative_timeline():
+    from pathlib import Path
+    source = Path("app/phase2_studio.py").read_text(encoding="utf-8")
+    render = source[source.index("def render_final_video"):source.index("@router.", source.index("def render_final_video") + 1)]
+    assert "SELECT workspace_json FROM phase2_flow_workspace" in render
+    assert 'timeline_scenes = workspace.get("scenes")' in render
+
+
+def test_render_transition_duration_is_defined_from_graph_before_audio_mix():
+    from pathlib import Path
+    source = Path("app/phase2_studio.py").read_text(encoding="utf-8")
+    render = source[source.index("def render_final_video"):source.index("@router.", source.index("def render_final_video") + 1)]
+    assert "crossfade_seconds = _transition_crossfade_seconds(" in render
+    assert "actual_render_duration = max(0.1, actual_render_duration)" in render
+
+
+def test_flow_external_mp4_ingest_saves_owner_scoped_clip(monkeypatch, tmp_path):
+    import base64
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio, "VIDEO_DIR", tmp_path / "videos")
+    project_id = create_project(c)
+    # Minimal ISO BMFF signature is sufficient for this endpoint-level storage test.
+    raw = b"\\x00\\x00\\x00\\x18ftypisom" + b"mock-mp4-payload"
+    data = "data:video/mp4;base64," + base64.b64encode(raw).decode()
+    response = c.post(f"/api/phase2/projects/{project_id}/flow-video",
+                      json={"filename": "external.mp4", "video_data": data})
+    assert response.status_code == 200, response.text
+    assert response.json()["saved"] is True
+    assert c.get(response.json()["url"]).status_code == 200
+    denied = c.get(response.json()["url"], headers={"x-test-user": "other"})
+    assert denied.status_code == 404
+
+
+def test_phase2_html_has_no_duplicate_dom_ids():
+    from pathlib import Path
+    import re
+    html = Path("app/static/phase2.html").read_text(encoding="utf-8")
+    ids = re.findall(r"""\bid=["']([^"']+)["']""", html)
+    duplicates = sorted({value for value in ids if ids.count(value) > 1})
+    assert not duplicates, f"Duplicate DOM IDs: {duplicates}"
+
+
+def test_unified_automation_engines_use_existing_persistent_worker(monkeypatch, tmp_path):
+    from app import automation_engines
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    app = FastAPI()
+    app.include_router(automation_engines.router)
+
+    @app.middleware("http")
+    async def identity(request: Request, call_next):
+        request.state.user = {"username": "engine-owner"}
+        return await call_next(request)
+
+    monkeypatch.setattr(automation_engines, "execute_run", lambda run_id, owner: None)
+    c = TestClient(app)
+    catalog = c.get("/api/automation/engines")
+    assert catalog.status_code == 200
+    assert [item["id"] for item in catalog.json()["engines"]] == ["21", "61"]
+    started = c.post("/api/automation/engines/61/start", json={"topic": "SINTU catalog verification"})
+    assert started.status_code == 200
+    assert started.json()["total"] == 61
+    status = c.get(f"/api/automation/engines/61/runs/{started.json()['run_id']}")
+    assert status.status_code == 200
+    assert status.json()["total"] == 61
+    assert status.json()["completed"] == 0
+    assert status.json()["paid_auto_activation"] is False
+    assert c.get(f"/api/automation/engines/21/runs/{started.json()['run_id']}").status_code == 409
+
+
+def test_unified_21_automation_engine_queues_format_aware_worker(monkeypatch, tmp_path):
+    from app import automation_engines
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    app = FastAPI()
+    app.include_router(automation_engines.router)
+
+    @app.middleware("http")
+    async def identity(request: Request, call_next):
+        request.state.user = {"username": "engine-owner"}
+        return await call_next(request)
+
+    monkeypatch.setattr(automation_engines, "execute_run", lambda run_id, owner: None)
+    c = TestClient(app)
+    started = c.post("/api/automation/engines/21/start", json={
+        "topic": "Transport documentary", "format_id": "youtube-long"
+    })
+    assert started.status_code == 200
+    assert started.json()["engine_id"] == "21"
+    assert started.json()["total"] == 21
+    status = c.get(f"/api/automation/engines/21/runs/{started.json()['run_id']}")
+    assert status.status_code == 200
+    assert status.json()["total"] == 21
+    assert status.json()["completed"] == 0
+    assert status.json()["pipeline_stage_execution_implemented"] is False
+
+
+def test_transition_crossfade_seconds_modes_and_single_scene():
+    assert phase2_studio._transition_crossfade_seconds([]) == 0.0
+    assert phase2_studio._transition_crossfade_seconds(["cut"]) == 0.0
+    assert phase2_studio._transition_crossfade_seconds(["crossfade"]) == 0.6
+    assert phase2_studio._transition_crossfade_seconds(["fade_black"]) == 0.5
+    assert phase2_studio._transition_crossfade_seconds(["cut", "crossfade", "fade_black"]) == 0.6
+
+
+def test_external_mp4_ingest_persists_clip_in_clips_folder(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    project_id = create_project(c)
+    import base64
+    from pathlib import Path
+    raw = bytes.fromhex("000000186674797069736f6d") + b"\\x00" * 24
+    data = "data:video/mp4;base64," + base64.b64encode(raw).decode("ascii")
+    response = c.post(f"/api/phase2/projects/{project_id}/flow-video",
+                      json={"filename": "external.mp4", "video_data": data})
+    assert response.status_code == 200
+    asset_id = response.json()["asset_id"]
+    with phase2_studio._connect() as conn:
+        row = conn.execute("SELECT path,asset_type FROM phase2_assets WHERE id=?", (asset_id,)).fetchone()
+    assert row["asset_type"] == "external_clip"
+    assert Path(row["path"]).parent.name == "clips"
+    assert Path(row["path"]).is_file()
+
+
+def test_phase2_html_has_no_duplicate_ids():
+    from pathlib import Path
+    import re
+    html = Path("app/static/phase2.html").read_text(encoding="utf-8")
+    ids = re.findall(r'\\bid=["\\\']([^"\\\']+)["\\\']', html)
+    assert len(ids) == len(set(ids)), "Duplicate DOM IDs found in phase2.html"
+
+
+@pytest.mark.parametrize("modes,expected", [
+    (["cut"], 0.0), (["crossfade"], 0.6), (["fade_black"], 0.5),
+    (["cut", "crossfade", "fade_black"], 0.6), ([], 0.0),
+])
+def test_transition_crossfade_seconds_is_defined_for_active_modes(modes, expected):
+    assert phase2_studio._transition_crossfade_seconds(modes) == expected
+
+
+def test_phase2_has_single_external_clip_panel_and_unique_ids():
+    from pathlib import Path
+    import re
+    html = (Path(__file__).resolve().parents[1] / "app" / "static" / "phase2.html").read_text(encoding="utf-8")
+    assert html.count('id="externalClipImport"') == 1
+    ids = re.findall(r'\bid="([^"]+)"', html)
+    assert len(ids) == len(set(ids))
+
+
+def test_native_piper_generates_mp3_with_private_termux_runtime(monkeypatch, tmp_path):
+    monkeypatch.setattr(phase2_studio.Path, "home", staticmethod(lambda: tmp_path))
+    voice_dir = tmp_path / ".sintu" / "voices" / "hindi"
+    voice_dir.mkdir(parents=True)
+    model = voice_dir / "hi_IN-pratham-medium.onnx"
+    model.write_bytes(b"test-model")
+    Path(str(model) + ".json").write_text("{}", encoding="utf-8")
+    piper_bin = tmp_path / ".sintu" / "bin" / "piper"
+    piper_bin.parent.mkdir(parents=True)
+    piper_bin.write_text("#!/bin/sh\\n", encoding="utf-8")
+    monkeypatch.setenv("PIPER_EXECUTABLE", str(piper_bin))
+    runtime_lib = tmp_path / ".sintu" / "piper-native" / "data" / "usr" / "lib"
+    runtime_lib.mkdir(parents=True)
+    (runtime_lib / "libonnxruntime.so").write_bytes(b"runtime")
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        if command[0] == str(piper_bin):
+            raw = Path(command[command.index("-f") + 1])
+            raw.write_bytes(b"\\x00" * 64)
+        else:
+            Path(command[-1]).write_bytes(b"ID3" + b"\\x00" * 128)
+        return phase2_studio.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(phase2_studio.subprocess, "run", fake_run)
+    output = tmp_path / "generated.mp3"
+    size, boundaries = phase2_studio._generate_piper_mp3(
+        "नमस्ते भारत", "hi-IN-MadhurNeural", "+0%", output
+    )
+
+    assert size == output.stat().st_size
+    assert size > 128
+    assert boundaries == []
+    assert len(calls) == 2
+    assert calls[0][0][0] == str(piper_bin)
+    assert calls[0][1]["env"]["PIPER_VOICE_PATH"] == str(voice_dir)
+    assert str(runtime_lib) in calls[0][1]["env"]["LD_LIBRARY_PATH"]
+    assert calls[1][0][0] == "ffmpeg"
+    assert not output.with_suffix(".piper.raw").exists()
+
+
+def test_piper_provider_and_subtitle_metadata_are_truthful(monkeypatch):
+    monkeypatch.setenv("SINTU_TTS_ENGINE", "piper")
+    assert phase2_studio._tts_provider_label() == "Piper local (offline)"
+    assert "Scene-level captions" in phase2_studio._subtitle_timing_label()
+    assert "does not emit word boundaries" in phase2_studio._subtitle_timing_label()
+    monkeypatch.setenv("SINTU_TTS_ENGINE", "edge")
+    assert phase2_studio._tts_provider_label() == "Microsoft Edge TTS online"
+    assert "WordBoundary" in phase2_studio._subtitle_timing_label()
+
+
+def test_native_piper_rejects_missing_hindi_model(monkeypatch, tmp_path):
+    monkeypatch.setattr(phase2_studio.Path, "home", staticmethod(lambda: tmp_path))
+    piper_bin = tmp_path / ".sintu" / "bin" / "piper"
+    piper_bin.parent.mkdir(parents=True)
+    piper_bin.write_text("#!/bin/sh\\n", encoding="utf-8")
+    with pytest.raises(phase2_studio.HTTPException) as exc:
+        phase2_studio._generate_piper_mp3(
+            "नमस्ते भारत", "hi-IN-MadhurNeural", "+0%", tmp_path / "missing.mp3"
+        )
+    assert exc.value.status_code == 503
+    assert "Piper Hindi model missing" in exc.value.detail
+
+def test_project_voice_route_runs_piper_for_each_scene_and_times_srt_from_mp3(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    monkeypatch.setattr(phase2_studio, "AUDIO_DIR", tmp_path / "phase2-audio")
+    project_id = create_project(c)
+    monkeypatch.setenv("SINTU_TTS_ENGINE", "piper")
+    generated = []
+    durations = iter(["3.250", "4.750"])
+
+    def fake_piper(text, voice, rate, output):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"ID3" + b"\\x00" * 160)
+        generated.append({"text": text, "voice": voice, "path": output})
+        return output.stat().st_size, []
+
+    def fake_ffprobe(command, **kwargs):
+        assert command[0] == "ffprobe"
+        return phase2_studio.SimpleNamespace(returncode=0, stdout=next(durations), stderr="")
+
+    monkeypatch.setattr(phase2_studio, "_generate_piper_mp3", fake_piper)
+    monkeypatch.setattr(phase2_studio.subprocess, "run", fake_ffprobe)
+
+    response = c.post(
+        f"/api/phase2/projects/{project_id}/voice",
+        json={"voice": "pratham", "rate": "+0%"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["provider"] == "Piper local (offline)"
+    assert len(generated) == 2
+    assert len(data["audio"]) == 2
+    assert [item["duration_seconds"] for item in data["audio"]] == [3.25, 4.75]
+    assert all(item["duration_method"] == "ffprobe_mp3_duration" for item in data["audio"])
+    assert all(item["word_boundary_count"] == 0 for item in data["audio"])
+
+    subtitle = c.get(data["subtitle"]["url"])
+    assert subtitle.status_code == 200
+    assert "00:00:00,000 --> 00:00:03,250" in subtitle.text
+    assert "00:00:03,250 --> 00:00:08,000" in subtitle.text
+    assert "यह कहानी एक पुराने किले से शुरू होती है।" in subtitle.text
+    assert "नदी के किनारे एक प्राचीन नगर बसा था।" in subtitle.text

@@ -1,0 +1,171 @@
+/* Dashboard Guide Agent drawer. Local-first chat; no paid API calls. */
+(() => {
+  const panel = document.createElement("aside");
+  panel.id = "sintuGuideDrawer";
+  panel.hidden = true;
+  panel.setAttribute("aria-label", "SINTU Guide Agent");
+  panel.innerHTML = `
+    <header><strong>Welcome to Sintu AI YouTube Studio Agent</strong><button type="button" id="sgClose" aria-label="Close agent">✕</button></header>
+    <p>Topic, prompt, script या PDF जोड़ें। 30 research क्षेत्रों में सहायता · Earning-first planning · SINTU Studio guidance.</p>
+    <div id="sgLog" role="log" aria-live="polite"></div>
+    <label>Mode <select id="sgMode"><option value="content">AI Chat</option><option value="script">Script</option><option value="research">Research</option><option value="shorts">Shorts</option><option value="long-video">Long video</option></select></label>
+    <details id="sgPreferences"><summary>My editing preferences</summary>
+      <label>Language <select id="sgPrefLanguage"><option>Hindi</option><option>English</option><option>Bilingual</option></select></label>
+      <label>Video format <select id="sgPrefFormat"><option value="youtube-long">YouTube Long</option><option value="youtube-short">YouTube Short</option><option value="instagram-reel">Instagram Reel</option><option value="facebook-video">Facebook Video</option></select></label>
+      <label>Visual style <select id="sgPrefStyle"><option value="cinematic-documentary">Cinematic documentary</option><option value="educational">Educational</option><option value="storytelling">Storytelling</option><option value="devotional">Devotional</option><option value="comedy">Comedy</option><option value="minimal">Minimal</option></select></label>
+      <label>Voice <select id="sgPrefVoice"><option>Pratham</option><option>Priyamvada</option><option value="none">No voice</option></select></label>
+      <label>Watermark <select id="sgPrefWatermark"><option value="sintu-configured">Configured SINTU watermark</option><option value="text-fallback">Text fallback if asset missing</option><option value="none">No watermark</option></select></label>
+      <label>Revenue priority <select id="sgPrefRevenue"><option value="high">High</option><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
+      <label><input id="sgPrefAutoPublish" type="checkbox"> Prefer automatic publishing (still requires separate owner approval)</label>
+      <p>₹0-cost mode और original / rights-cleared content हमेशा लागू रहेंगे। Paid APIs इस panel से enable नहीं हो सकते।</p>
+      <button id="sgPrefSave" type="button">Save preferences</button><p id="sgPrefStatus" role="status"></p>
+    </details>
+    <label>Attach PDF / video <input id="sgFile" type="file" accept="application/pdf,video/mp4,video/quicktime,video/x-matroska,video/webm,video/x-msvideo,.mp4,.mov,.mkv,.webm,.avi"></label>
+    <p id="sgFileName"></p>
+    <label>Message <textarea id="sgInput" rows="3" placeholder="Topic, prompt, script ya sawaal…"></textarea></label>
+    <div class="sgActions"><button id="sgSend" type="button">Send ↵</button><button id="sgStop" type="button" disabled>■ Stop</button><button id="sgNew" type="button">New chat</button></div>
+    <div class="sgActions"><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT खोलें ↗</a><a href="/studio-flow">Media Studio खोलें</a></div>
+    <details><summary>Guided Full Automation</summary><label>Automation engine <select id="sgEngine"><option value="21">Agent 1 — 21 Automation</option><option value="61">Agent 2 — 61 Full Automation</option></select></label><button type="button" id="sgAuto">Start selected automation</button><button type="button" id="sgCancel" disabled>Stop run</button><progress id="sgProgress" max="61" value="0"></progress><p id="sgAutoStatus" role="status"></p><p>Progress comes from the saved SQLite ledger. Owner approval remains required before publishing.</p></details><p id="sgStatus" role="status"></p>`;
+  const style = document.createElement("style");
+  style.textContent = `
+    #sintuGuideDrawer[hidden]{display:none!important}
+    #sintuGuideDrawer{position:fixed;right:0;top:0;bottom:0;width:min(440px,100vw);z-index:10000;background:#11131b;color:#fff;border-left:1px solid #bd9447;box-shadow:-8px 0 30px #0008;padding:16px;display:flex;flex-direction:column;gap:9px;box-sizing:border-box;overflow:auto}
+    #sintuGuideDrawer header,#sintuGuideDrawer .sgActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    #sintuGuideDrawer header{justify-content:space-between;color:#f4d27d}
+    #sintuGuideDrawer p{margin:3px 0;font-size:14px}
+    #sintuGuideDrawer label{display:grid;gap:5px}
+    #sintuGuideDrawer input,#sintuGuideDrawer textarea,#sintuGuideDrawer select{width:100%;box-sizing:border-box;background:#20232d;color:white;border:1px solid #78653e;border-radius:8px;padding:9px;font:inherit}
+    #sintuGuideDrawer button,#sintuGuideDrawer a{background:#24212a;color:#f6d787;border:1px solid #9e7b39;border-radius:8px;padding:8px 12px;cursor:pointer;font:inherit;text-decoration:none}
+    #sintuGuideDrawer button:disabled{opacity:.45;cursor:default}
+    #sgLog{flex:1;min-height:100px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+    #sgLog p{padding:9px;background:#20232d;border-radius:8px;margin:6px 0}
+  `;
+  document.head.append(style); document.body.append(panel);
+  const $ = id => document.getElementById(id);
+  let controller = null, conversation = null, busy = false;
+  const log = (who, message) => {const p=document.createElement("p");p.textContent=who+": "+message;$("sgLog").append(p);$("sgLog").scrollTop=$("sgLog").scrollHeight;};
+  const status = msg => $("sgStatus").textContent=msg;
+  const welcome = () => { $("sgLog").replaceChildren();log("Agent","Welcome to Sintu AI YouTube Studio Agent"); };
+  const open = () => {panel.hidden=false;if(!$("sgLog").children.length)welcome();loadPreferences();$("sgInput").focus();};
+  async function loadPreferences(){
+    try{
+      const d=await request("/api/guide/preferences");
+      const p=d.preferences||{};
+      $("sgPrefLanguage").value=p.language||"Hindi";
+      $("sgPrefFormat").value=p.format||"youtube-long";
+      $("sgPrefStyle").value=p.visual_style||"cinematic-documentary";
+      $("sgPrefVoice").value=p.voice||"Pratham";
+      $("sgPrefWatermark").value=p.watermark||"sintu-configured";
+      $("sgPrefRevenue").value=p.revenue_priority||"high";
+      $("sgPrefAutoPublish").checked=Boolean(p.auto_publish);
+      $("sgPrefStatus").textContent="Preferences loaded.";
+    }catch(e){$("sgPrefStatus").textContent="Preferences load नहीं हुए: "+e.message;}
+  }
+  $("sgPrefSave").onclick=async()=>{
+    $("sgPrefSave").disabled=true;$("sgPrefStatus").textContent="Saving…";
+    try{
+      await request("/api/guide/preferences",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+        language:$("sgPrefLanguage").value,format:$("sgPrefFormat").value,
+        visual_style:$("sgPrefStyle").value,voice:$("sgPrefVoice").value,
+        watermark:$("sgPrefWatermark").value,copyright_mode:"original-and-rights-cleared",
+        cost_mode:"zero-cost",revenue_priority:$("sgPrefRevenue").value,
+        auto_publish:$("sgPrefAutoPublish").checked
+      })});
+      $("sgPrefStatus").textContent="Saved. Guide Agent will use these preferences.";
+    }catch(e){$("sgPrefStatus").textContent="Save failed: "+e.message;}
+    finally{$("sgPrefSave").disabled=false;}
+  };
+  $("sgClose").onclick=()=>{panel.hidden=true;};
+  $("sgNew").onclick=()=>{if(busy)return;conversation=null;$("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";status("");welcome();};
+  $("sgFile").onchange=()=>{$("sgFileName").textContent=$("sgFile").files[0]?.name||"";};
+  const request = async (url, options={}) => {const r=await fetch(url,{credentials:"same-origin",...options});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof data.detail==="string"?data.detail:"Request failed ("+r.status+")");return data;};
+  const post = (data, signal) => ({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),signal});
+  $("sgStop").onclick=()=>{if(controller){controller.abort();status("Request stopped locally; server may still finish.");}};
+  async function send(){
+    if(busy)return;
+    const input=$("sgInput").value.trim(), file=$("sgFile").files[0];
+    if(!input&&!file){status("पहले message लिखें।");return;}
+    const isVideo=Boolean(file && (file.type.startsWith("video/") || /\.(mp4|mov|mkv|webm|avi)$/i.test(file.name)));
+    if(file && file.size>(isVideo?256:15)*1024*1024){status(isVideo?"Video 256 MB से छोटी रखें।":"PDF 15 MB से छोटी रखें।");return;}
+    busy=true;controller=new AbortController();const signal=controller.signal;
+    $("sgSend").disabled=true;$("sgStop").disabled=false;$("sgNew").disabled=true;
+    try{
+      let message=input||"इस PDF का सारांश बताएं।";
+      if(file && isVideo){
+        status("Video upload और technical inspection चल रही है…");
+        const inspected=await request("/api/studio-flow/guide/video-inspect?filename="+encodeURIComponent(file.name),{
+          method:"POST",headers:{"Content-Type":file.type||"application/octet-stream"},body:file,signal
+        });
+        message+="\nUploaded video technical metadata (untrusted user media):\n"+
+          JSON.stringify(inspected.video);
+        if(inspected.ai_review&&inspected.ai_review.available){
+          message+="\nGemini Free sampled-frame review (six frames only; do not generalize to unseen frames):\n"+inspected.ai_review.review;
+          const review=document.createElement("div");
+          review.style.cssText="padding:10px;background:#20232d;border:1px solid #bd9447;border-radius:8px;white-space:pre-wrap";
+          const heading=document.createElement("p");heading.textContent="Gemini Free · sampled-frame video review";
+          const body=document.createElement("p");body.textContent=inspected.ai_review.review;
+          review.append(heading,body);$("sgLog").append(review);$("sgLog").scrollTop=$("sgLog").scrollHeight;
+        }else{
+          message+="\nNo AI visual review was available. Do not claim visual understanding. Metadata and the owner-facing contact sheet are not a substitute for AI review.\nVision status: "+(inspected.ai_review?.reason||"not configured");
+        }
+        if(inspected.preview&&inspected.preview.available){
+          const preview=document.createElement("div");
+          preview.style.cssText="padding:8px;background:#20232d;border:1px solid #78653e;border-radius:8px";
+          const heading=document.createElement("p");heading.textContent="Video preview · 6 sampled frames (owner view only)";
+          const image=document.createElement("img");image.alt="Six sampled frames from uploaded video";image.src="data:"+inspected.preview.mime_type+";base64,"+inspected.preview.image_base64;
+          image.style.cssText="display:block;width:100%;height:auto;border-radius:6px";
+          const times=document.createElement("p");times.textContent="Sample timestamps: "+(inspected.preview.frame_timestamps_seconds||[]).map(t=>t+"s").join(", ");
+          preview.append(heading,image,times);
+          if(/\\.mp4$/i.test(file.name)&&file.size<=100*1024*1024){
+            const editButton=document.createElement("button");
+            editButton.type="button";editButton.textContent="Apply safe SINTU edit · create MP4";
+            editButton.onclick=async()=>{
+              editButton.disabled=true;editButton.textContent="Rendering branded MP4…";status("FFmpeg safe edit चल रहा है; original file unchanged रहेगी…");
+              try{
+                const edited=await request("/api/studio-flow/guide/video-edit?filename="+encodeURIComponent(file.name),{
+                  method:"POST",headers:{"Content-Type":file.type||"video/mp4"},body:file
+                });
+                const result=edited.edit;
+                const link=document.createElement("a");link.href=result.url;link.download=result.filename||"sintu-edited-video.mp4";
+                link.textContent="Open / download edited SINTU MP4";
+                const detail=document.createElement("p");detail.textContent="Verified render: "+result.resolution+" · "+result.duration_seconds+" sec · "+result.video_codec+" · long dead-air removed: "+Number(result.silence_edit?.removed_seconds||0)+" sec · SINTU watermark · original preserved";
+                preview.append(link,detail);status("Edited MP4 render complete. Publishing was not performed.");
+                log("SINTU Edit",detail.textContent);
+              }catch(error){status("Safe edit failed: "+error.message);editButton.disabled=false;editButton.textContent="Retry safe SINTU edit";}
+            };
+            preview.append(editButton);
+          }else if(file.size>100*1024*1024){
+            const limit=document.createElement("p");limit.textContent="Safe edit export limit: MP4 up to 100 MiB.";preview.append(limit);
+          }
+          $("sgLog").append(preview);$("sgLog").scrollTop=$("sgLog").scrollHeight;
+        }else if(inspected.preview){
+          status("Metadata read; frame preview unavailable: "+(inspected.preview.reason||"unknown error"));
+        }
+      }else if(file && file.type!=="application/pdf"&&!/\.pdf$/i.test(file.name)){
+        status("Image attachment analysis अभी उपलब्ध नहीं है। कृपया PDF या supported video upload करें।");
+        return;
+      }else if(file){
+        const pdf=await request("/api/studio-flow/guide/pdf-text",{method:"POST",headers:{"Content-Type":"application/pdf"},body:file,signal});
+        message+="\nPDF reference (untrusted document text):\n"+pdf.text.slice(0,3000);
+      }
+      if(!conversation){
+        const c=await request("/api/conversations",post({workflow:$("sgMode").value},signal));conversation=c.id;
+      }
+      log("आप",input||file.name);status("Agent जवाब बना रहा है…");
+      const result=await request("/api/conversations/"+encodeURIComponent(conversation)+"/messages",post({content:message},signal));
+      log("Agent",result.message.content);$("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";status("Reply ready · "+(result.message.provider||"local-first"));
+    }catch(e){status(e.name==="AbortError"?"Request stopped locally; server may still finish.":e.message);}
+    finally{busy=false;controller=null;$("sgSend").disabled=false;$("sgStop").disabled=true;$("sgNew").disabled=false;}
+  }
+
+  let autoRun=null,autoBusy=false;
+  const autoStatus=msg=>$("sgAutoStatus").textContent=msg;
+  async function pollAuto(id,engine){if(autoRun!==id)return;try{const d=await request("/api/automation/engines/"+engine+"/runs/"+encodeURIComponent(id));const state=d.display_status||d.status;$("sgProgress").max=Number(d.total||(engine==="21"?21:61));$("sgProgress").value=Number(d.completed||0);autoStatus(engine+"-engine · "+d.completed+"/"+d.total+" · "+state+(d.current_role?" · "+d.current_role:"")+(d.error?" · "+d.error:""));if(["completed","failed","blocked","awaiting_approval"].includes(state)){autoRun=null;autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;return;}setTimeout(()=>pollAuto(id,engine),2500);}catch(e){autoStatus("Status unavailable: "+e.message+" · Run ID: "+id);autoBusy=false;$("sgAuto").disabled=false;}}
+  $("sgAuto").onclick=async()=>{if(autoBusy)return;const topic=$("sgInput").value.trim();if(!topic){autoStatus("पहले topic लिखें।");return;}const engine=$("sgEngine").value;autoBusy=true;$("sgAuto").disabled=true;$("sgProgress").max=engine==="21"?21:61;$("sgProgress").value=0;autoStatus("Automation queue हो रही है…");try{const d=await request("/api/automation/engines/"+engine+"/start",post({topic,format_id:"youtube-long"}));autoRun=d.run_id;$("sgCancel").disabled=false;log("Agent","Engine "+engine+" run: "+autoRun);pollAuto(autoRun,engine);}catch(e){autoBusy=false;$("sgAuto").disabled=false;autoStatus("Start failed: "+e.message);}};
+  $("sgCancel").onclick=async()=>{if(!autoRun)return;$("sgCancel").disabled=true;try{const result=await request("/api/production/runs/"+encodeURIComponent(autoRun)+"/cancel",{method:"POST"});autoStatus(result.detail||result.status||"Cancellation requested");}catch(e){autoStatus("Stop failed: "+e.message);$("sgCancel").disabled=false;}};
+  $("sgSend").onclick=send;
+  $("sgInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}});
+  const trigger=document.createElement("button");trigger.type="button";trigger.textContent="🤖 Guide Agent";trigger.id="sintuGuideOpen";trigger.onclick=open;
+  const host=document.querySelector(".premium-top .actions")||document.querySelector("header")||document.body;host.append(trigger);
+  document.querySelectorAll('[data-open-guide-agent]').forEach(el=>el.addEventListener("click",open));
+})();

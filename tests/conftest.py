@@ -11,3 +11,10 @@ def isolate_optional_image_provider_environment(monkeypatch):
     """
     monkeypatch.delenv("SINTU_IMAGE_GENERATION_MODE", raising=False)
     monkeypatch.delenv("SINTU_DOCUMENTARY_IMAGE_SOURCE", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def isolate_text_model_defaults(monkeypatch):
+    # Local .env model selections must not change test expectations.
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("GROQ_MODEL", raising=False)

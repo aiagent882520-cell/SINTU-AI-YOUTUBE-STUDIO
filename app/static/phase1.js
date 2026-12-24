@@ -43,3 +43,14 @@ $("downloadJson").addEventListener("click",()=>{if(activeProject)location.href="
 $("downloadMd").addEventListener("click",()=>{if(activeProject)location.href="/api/phase1/projects/"+activeProject+"/export.md";});
 api("/api/health").then(()=>$("apiState").textContent="API online").catch(()=>$("apiState").textContent="API unavailable");
 loadProjects();
+
+// Dashboard topic handoff: safely prefill Phase 1 without changing generation behavior.
+(() => {
+  const params = new URLSearchParams(location.search);
+  const topic = params.get("topic");
+  const field = document.getElementById("topic");
+  if (topic && field && !field.value.trim()) {
+    field.value = topic.slice(0, 4000);
+    field.focus();
+  }
+})();

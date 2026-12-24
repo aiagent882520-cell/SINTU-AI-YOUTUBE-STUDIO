@@ -12,10 +12,20 @@ class ComfyUIUnavailable(Exception):
     pass
 
 def _base_url():
+    """Allow an owner-configured private GPU host; public hosts require HTTPS."""
     url = os.getenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188").rstrip("/")
     parsed = urlparse(url)
-    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1", "host.docker.internal"}:
-        raise ComfyUIUnavailable("ComfyUI must use localhost or the Docker host bridge.")
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+        raise ComfyUIUnavailable("COMFYUI_BASE_URL must be a valid HTTP(S) URL without embedded credentials.")
+    host = parsed.hostname.lower()
+    if parsed.scheme == "http" and host not in {"127.0.0.1", "localhost", "::1", "host.docker.internal"}:
+        try:
+            import ipaddress
+            address = ipaddress.ip_address(host)
+            if not (address.is_private or address.is_loopback or address.is_link_local):
+                raise ComfyUIUnavailable("Remote ComfyUI over public networks must use HTTPS.")
+        except ValueError:
+            raise ComfyUIUnavailable("Remote ComfyUI hostnames must use HTTPS.")
     return url
 
 def _has_excessive_json_nesting(payload, max_depth=64):

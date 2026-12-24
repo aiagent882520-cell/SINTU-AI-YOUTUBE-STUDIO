@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-labelledby="title desc">
+<title id="title">Travel and transport</title><desc id="desc">A passenger aircraft flying above a modern rail and road network.</desc>
+<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0c4775"/><stop offset="1" stop-color="#8ac9d8"/></linearGradient></defs>
+<rect width="640" height="420" fill="url(#sky)"/><circle cx="490" cy="90" r="52" fill="#ffe39a" opacity=".9"/>
+<path d="M0 290 160 205l110 64 130-110 240 100v161H0z" fill="#244e61"/><path d="M0 340 190 275l140 38 150-82 160 40v149H0z" fill="#17384d"/>
+<g fill="#f7fbff"><path d="m120 112 180-20 52-50 25 4-26 54 124 24 13 18-147-5-53 61-21-3 27-61-170-3z"/></g>
+<path d="M20 398 200 330l160 35 260-95M210 420 350 365 480 390 640 335" fill="none" stroke="#facc15" stroke-width="7" stroke-linecap="round"/>
+<g fill="#fff" opacity=".65"><rect x="42" y="245" width="52" height="22"/><rect x="106" y="225" width="42" height="22"/><rect x="500" y="255" width="48" height="22"/></g>
+</svg>

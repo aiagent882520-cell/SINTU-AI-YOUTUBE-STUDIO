@@ -1,0 +1,45 @@
+
+#flowFilmmaker{--flow-gold:#d6ad55;--flow-panel:#111c2e;--flow-line:#293a52;color:#e9eef7;margin:26px 0;font:inherit}
+#flowFilmmaker .flow-shell{background:linear-gradient(145deg,#0d1727,#111d30);border:1px solid #34445c;border-radius:18px;padding:18px;box-shadow:0 18px 45px #0004}
+#flowFilmmaker h2,#flowFilmmaker h3{color:#f2d38a;margin:0 0 10px}
+#flowFilmmaker p,#flowFilmmaker small{color:#aebbd0}
+#flowFilmmaker .flow-head,#flowFilmmaker .flow-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#flowFilmmaker .flow-kicker{color:var(--flow-gold);font-size:.76rem;letter-spacing:.12em;font-weight:800}
+#flowFilmmaker .flow-muted{color:#9aa9bd;font-size:.9rem}
+#flowFilmmaker button,#flowFilmmaker select,#flowFilmmaker input,#flowFilmmaker textarea{font:inherit}
+#flowFilmmaker button{background:#1c2b42;border:1px solid #41536d;color:#f4e5c1;border-radius:9px;padding:8px 11px;cursor:pointer}
+#flowFilmmaker button:hover,#flowFilmmaker button.active{border-color:var(--flow-gold);background:#3a3020}
+#flowFilmmaker button:disabled{opacity:.4;cursor:not-allowed}
+#flowFilmmaker input:not([type=checkbox]):not([type=file]),#flowFilmmaker select,#flowFilmmaker textarea{background:#0a1423;color:#eef3fb;border:1px solid #3b4c64;border-radius:8px;padding:9px;width:100%;box-sizing:border-box}
+#flowFilmmaker label{display:block;color:#c9d3e1;font-size:.88rem;margin:8px 0}
+#flowFilmmaker .flow-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:14px 0}
+#flowFilmmaker .flow-card{background:#101c2d;border:1px solid var(--flow-line);border-radius:13px;padding:13px;margin:12px 0}
+#flowFilmmaker .flow-mode{border:1px solid #806b3d;background:#29271f;color:#f0d99f;padding:10px 12px;border-radius:10px;font-size:.88rem}
+#flowFilmmaker .flow-camera{display:flex;gap:7px;overflow-x:auto;padding:8px 0 12px}
+#flowFilmmaker .flow-camera button{white-space:nowrap;flex:0 0 auto;font-size:.84rem}
+#flowFilmmaker .flow-frames{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#flowFilmmaker .flow-frame{min-height:135px;border:1px dashed #65748b;border-radius:12px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#0a1423;color:#9eacc0;text-align:center;padding:8px}
+#flowFilmmaker .flow-frame img{width:100%;height:170px;object-fit:cover}
+#flowFilmmaker .flow-timeline{display:flex;gap:10px;overflow-x:auto;padding:10px 2px 16px;scroll-snap-type:x proximity}
+#flowFilmmaker .flow-clip{flex:0 0 175px;scroll-snap-align:start;background:#0b1626;border:1px solid #34445c;border-radius:12px;padding:9px;cursor:pointer}
+#flowFilmmaker .flow-clip.active{border:2px solid var(--flow-gold);background:#1d293a}
+#flowFilmmaker .flow-clip-thumb{height:82px;background:#1b2a3e;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#c8a95f;overflow:hidden;font-size:.8rem}
+#flowFilmmaker .flow-clip-thumb img{width:100%;height:100%;object-fit:cover}
+#flowFilmmaker .flow-clip b,#flowFilmmaker .flow-clip small{display:block;margin:6px 0}
+#flowFilmmaker .flow-clip-actions{display:flex;gap:5px}
+#flowFilmmaker .flow-clip-actions button{padding:4px 8px}
+#flowFilmmaker .flow-track{height:38px;border-radius:8px;background:#0a1423;border:1px solid #34445c;margin:7px 0;padding:8px 12px;box-sizing:border-box;color:#d7c18e;font-size:.83rem;white-space:nowrap;overflow:hidden}
+#flowFilmmaker .flow-ingredient{display:flex;align-items:center;gap:10px;padding:8px;border-bottom:1px solid #28384d}
+#flowFilmmaker .flow-ingredient>div:nth-child(2){min-width:0;flex:1}
+#flowFilmmaker .flow-ingredient small{display:block;overflow-wrap:anywhere}
+#flowFilmmaker .flow-thumb{width:48px;height:48px;border-radius:8px;background:#26374c;display:grid;place-items:center;overflow:hidden;color:#d7b765}
+#flowFilmmaker .flow-thumb img{width:100%;height:100%;object-fit:cover}
+#flowFilmmaker .flow-check{display:inline-flex;align-items:center;gap:6px;margin:4px 10px 4px 0}
+#flowFilmmaker .flow-check input{accent-color:#d6ad55}
+#flowFilmmaker .flow-template{background:#0b1626;border:1px solid #34445c;border-radius:12px;padding:12px;min-width:245px;max-width:330px}
+#flowFilmmaker .flow-template b,#flowFilmmaker .flow-template small{display:block}
+#flowFilmmaker .flow-template p{font-size:.82rem;line-height:1.45}
+#flowFilmmaker .flow-gallery{display:flex;gap:10px;overflow-x:auto;padding:8px 0}
+#flowFilmmaker .flow-prompt-preview{white-space:pre-wrap;overflow-wrap:anywhere;background:#091321;border:1px solid #34445c;border-radius:9px;padding:12px;color:#cbd8e9;font-size:.84rem;max-height:220px;overflow:auto}
+#flowFilmmaker .flow-notice{color:#d9c18b;min-height:1.4em;font-size:.86rem}
+@media(max-width:600px){#flowFilmmaker .flow-shell{padding:12px}#flowFilmmaker .flow-frames{grid-template-columns:1fr}#flowFilmmaker .flow-clip{flex-basis:150px}}

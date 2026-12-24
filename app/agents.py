@@ -4,7 +4,7 @@ AGENTS = [
     "Topic Predictor", "Content Planner", "Channel Strategist", "Audience Analyst", "Content Calendar",
     "Language Specialist", "Script Writer", "Storytelling", "Course Designer", "Lesson Creator",
     "Educational Expert", "Quiz & Assessment", "Image Generator", "2D Animation", "3D Animation",
-    "AI Video Generator", "Google Flow Specialist", "Documentary Producer", "Filmmaking Director",
+    "AI Video Generator", "External Video Workflow Specialist", "Documentary Producer", "Filmmaking Director",
     "Visual Effects Artist", "Voice Generator", "Narration Director", "Music Composer", "Sound Designer",
     "Video Editor", "Subtitle Creator", "Motion Graphics", "Quality Enhancer", "Final Render Agent",
     "Thumbnail Designer", "CTR Optimizer", "Title Generator", "Description Writer", "Hashtag & Tag Expert",

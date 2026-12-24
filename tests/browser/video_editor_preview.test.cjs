@@ -43,6 +43,18 @@ before(async () => {
 
   server = http.createServer((request, response) => {
     const pathname = new URL(request.url, "http://127.0.0.1").pathname;
+    if (pathname === "/api/auth/session") {
+      const payload = Buffer.from(JSON.stringify({
+        authenticated: true,
+        is_owner: true,
+        role: "owner",
+        username: "sintu-ci-owner",
+        features: [],
+      }));
+      response.writeHead(200, { "Content-Type": "application/json", "Content-Length": String(payload.length) });
+      response.end(payload);
+      return;
+    }
     if (pathname.startsWith("/api/ai-videos/")) {
       const range = request.headers.range;
       videoRangeRequests.push(range || null);
@@ -136,6 +148,17 @@ async function openStudio() {
   });
   await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => typeof window.playTimelinePreview === "function");
+  await page.waitForLoadState("networkidle");
+  // This suite isolates editor preview behavior from account/feature-gate tests.
+  // The static fixture has no real login cookie, so expose the owner-only editor
+  // panel explicitly after its startup scripts finish.
+  await page.evaluate(() => {
+    const editor = document.getElementById("videoEditor");
+    if (editor) editor.hidden = false;
+  });
+  // Dashboard navigation CSS intentionally hides non-active panels; expose
+  // this panel for the standalone editor-only browser acceptance fixture.
+  await page.addStyleTag({ content: "main>#videoEditor{display:block!important;visibility:visible!important}" });
   return { context, page };
 }
 
@@ -301,6 +324,13 @@ test("editor draft survives browser refresh and can be restored or cleared", asy
       return raw && JSON.parse(raw).values.renderTitle === "Browser recovery draft";
     });
     await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => typeof window.playTimelinePreview === "function");
+    await page.waitForLoadState("networkidle");
+    await page.evaluate(() => {
+      const editor = document.getElementById("videoEditor");
+      if (editor) editor.hidden = false;
+    });
+    await page.addStyleTag({ content: "main>#videoEditor{display:block!important;visibility:visible!important}" });
     await page.locator("#restoreEditorDraft").waitFor({ state: "visible" });
     assert.equal(await page.locator("#restoreEditorDraft").isEnabled(), true);
     await page.locator("#restoreEditorDraft").click();

@@ -95,11 +95,11 @@ def test_comfyui_rejects_invalid_workflow_nodes(tmp_path, monkeypatch):
 def test_comfyui_rejects_non_loopback_server(tmp_path, monkeypatch):
     workflow = tmp_path / "image.json"
     workflow.write_text(json.dumps(api_workflow()), encoding="utf-8")
-    monkeypatch.setenv("COMFYUI_BASE_URL", "https://example.com")
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://example.com")
     monkeypatch.setenv("COMFYUI_IMAGE_WORKFLOW_PATH", str(workflow))
     status = comfyui_client.image_workflow_status()
     assert status["available"] is False
-    assert "localhost" in status["reason"]
+    assert "HTTPS" in status["reason"] or "localhost" in status["reason"]
 
 
 def test_comfyui_allows_docker_host_bridge_for_local_service(tmp_path, monkeypatch):

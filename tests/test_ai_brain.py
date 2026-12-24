@@ -469,3 +469,58 @@ def test_groq_model_defaults_to_gpt_oss_120b(monkeypatch):
     })
     assert ai_brain.provider_status()["groq"]["model"] == "openai/gpt-oss-120b"
     assert ai_brain._provider_candidates() == ["groq"]
+
+
+
+def test_gemini_vision_review_sends_sampled_contact_sheet_as_inline_image(monkeypatch):
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self):
+            return json.dumps({"candidates":[{"content":{"parts":[{"text":"दृश्य समीक्षा तैयार है"}]}}]}, ensure_ascii=False).encode("utf-8")
+
+    captured = {}
+    def fake_urlopen(request, timeout=0):
+        captured["url"] = request.full_url
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        captured["key"] = request.get_header("X-goog-api-key")
+        return FakeResponse()
+
+    monkeypatch.setenv("GEMINI_API_KEY", "free-test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.setattr(ai_brain, "_provider_candidates", lambda selected: ["gemini"])
+    monkeypatch.setattr(ai_brain.urllib.request, "urlopen", fake_urlopen)
+
+    result = ai_brain.generate_vision_review("aGVsbG8=", "Review the uploaded video.")
+    parts = captured["body"]["contents"][0]["parts"]
+
+    assert result["provider"] == "gemini-free-vision"
+    assert result["review"] == "दृश्य समीक्षा तैयार है"
+    assert parts[1]["inline_data"]["mime_type"] == "image/jpeg"
+    assert parts[1]["inline_data"]["data"] == "aGVsbG8="
+    assert captured["key"] == "free-test-key"
+    assert "generativelanguage.googleapis.com" in captured["url"]
+
+
+def test_gemini_vision_review_rejects_oversized_image_before_request(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "free-test-key")
+    monkeypatch.setattr(ai_brain, "_provider_candidates", lambda selected: ["gemini"])
+    with pytest.raises(ai_brain.ProviderRequestError, match="too large"):
+        ai_brain.generate_vision_review("x" * 3_000_001, "Review this.")
+
+
+
+def test_runtime_status_reports_free_video_review_and_safe_edit_capabilities(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "free-test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setattr(ai_brain.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(ai_brain, "_active_local_backend", lambda: {
+        "backend": "none", "service_running": False, "model_available": False,
+        "model": "qwen2.5:3b", "base_url": "http://127.0.0.1:11434"
+    })
+    status = ai_brain.resolve_runtime_providers()
+    assert status["video"]["sampled_frame_review"]["ready"] is True
+    assert status["video"]["sampled_frame_review"]["scope"] == "six sampled frames only"
+    assert status["video"]["safe_branded_edit"]["ready"] is True
+    assert status["video"]["safe_branded_edit"]["input"] == "MP4 up to 100 MiB"

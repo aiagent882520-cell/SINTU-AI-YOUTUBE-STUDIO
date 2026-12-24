@@ -46,14 +46,24 @@ from . import studio_engine, durable_render_queue, render_process
 from .policy import paid_upgrades_allowed, production_actions_allowed, external_publishing_allowed
 from .blender_renderer import BLENDER_DIR, blender_status, render_scene, BlenderUnavailable, BlenderRenderFailed
 from .agent_orchestrator import workflow_team, orchestration_summary
-from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, provider_status, WORKFLOW_GUIDES
-from .provider_registry import list_providers, provider_summary
+from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, generate_vision_review, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
+from .guide_knowledge import guide_knowledge_prompt
+from .guide_preferences import router as guide_preferences_router, preferences_prompt, get_guide_preferences
+from .guide_media_inspection import inspect_video_file, extract_contact_sheet, detect_silence_edit_segments, GuideVideoInspectionError, MAX_GUIDE_VIDEO_BYTES
+from .provider_registry import list_providers, provider_summary, router as provider_registry_router
 from .production_factory_orchestrator import build_pipeline_plan
 from . import principal_ai_council, principal_knowledge_graph
 from . import access_control
 from .phase1_studio import router as phase1_studio_router
 from .phase2_studio import router as phase2_studio_router
+from . import studio_casting
+from .studio_casting import router as studio_casting_router
+from .i2v_studio import router as i2v_studio_router
+from . import timeline_studio
+from .timeline_studio import router as timeline_studio_router
+from .audio_subtitle_studio import router as audio_subtitle_studio_router
 from .phase3_roles import router as phase3_roles_router, is_emergency_stopped
+from .automation_engines import router as automation_engines_router
 from . import phase3_roles
 from .video_renderer import render_storyboard, render_ai_clips, render_mixed_timeline, verify_publishable_mp4, create_video_frame_thumbnail, RendererUnavailable, RenderFailed, OUTPUT_DIR
 from .format_rendering import all_format_render_profiles, format_render_profile
@@ -93,6 +103,9 @@ async def app_lifespan(application: FastAPI):
     """Recover durable work and supervise workers for the application lifetime."""
     try:
         phase3_roles.ensure_schema()
+        studio_casting.ensure_schema()
+        timeline_studio.ensure_schema()
+        studio_casting.recover_interrupted_jobs()
         recover_interrupted_runs()
         durable_render_queue.recover_expired_leases()
         production_factory_supervisor.start()
@@ -116,7 +129,21 @@ app.include_router(earning_router)
 app.include_router(termux_bridge_router)
 app.include_router(phase1_studio_router)
 app.include_router(phase2_studio_router)
+app.include_router(studio_casting_router)
+app.include_router(studio_casting.jobs_router)
+app.include_router(provider_registry_router)
+app.include_router(i2v_studio_router)
+app.include_router(timeline_studio_router)
+from . import standalone_flow
+app.include_router(standalone_flow.router)
+from . import avatar_studio
+app.include_router(avatar_studio.router)
+from . import studio_plan
+app.include_router(studio_plan.router)
+app.include_router(audio_subtitle_studio_router)
 app.include_router(phase3_roles_router)
+app.include_router(automation_engines_router)
+app.include_router(guide_preferences_router)
 
 
 # Application firewall: IP allowlist, API request throttling and browser CSRF checks.
@@ -131,6 +158,7 @@ def _is_media_production_action(path: str) -> bool:
     }
     return (
         path in fixed
+        or path in {"/api/phase2/auto-film", "/api/studio-flow/avatar/jobs"}
         or bool(re.fullmatch(r"/api/studio/render-queue/[^/]+/execute", path))
         or bool(re.fullmatch(r"/api/production/runs/[^/]+/(produce-media|render)", path))
     )
@@ -377,14 +405,17 @@ async def admin_access_control(request, call_next):
     user = _session_user(request.cookies.get(SESSION_COOKIE)) if _auth_required() else {"id": 0, "username": "local", "role": "admin", "is_active": 1, "is_owner": 1, "features": [item["key"] for item in access_control.FEATURES]}
     request.state.user = user
     if _auth_required():
-        public_paths = {"/login", "/register", "/panels", "/privacy", "/terms", "/ai-disclosure", "/sw.js", "/api/auth/login", "/api/auth/logout", "/api/phase3/register", "/api/health"}
-        # Bridge routes authenticate independently with dedicated bearer tokens;
-        # do not require a browser admin-session cookie for trusted API clients.
+        public_paths = {"/login", "/register", "/privacy", "/terms", "/ai-disclosure", "/sw.js", "/api/auth/login", "/api/auth/logout", "/api/auth/session", "/api/access/features", "/api/phase3/register", "/api/health"}
+        # Browser page navigations must reach the login screen; API callers retain
+        # a machine-readable 401. The session cookie is signed with the persistent
+        # SINTU_SESSION_SECRET and remains valid across process restarts until expiry.
         bridge_path = path.startswith("/api/termux-bridge/")
         if path not in public_paths and not path.startswith("/static/") and not bridge_path and not user:
-            if path == "/":
-                from fastapi.responses import RedirectResponse
-                return RedirectResponse("/login", status_code=303)
+            if path.startswith("/api/"):
+                return JSONResponse(status_code=401, content={"detail": "Admin login required."})
+            from fastapi.responses import RedirectResponse
+            if request.method in {"GET", "HEAD"}:
+                return RedirectResponse(url="/login", status_code=303)
             return JSONResponse(status_code=401, content={"detail": "Admin login required."})
         public_api_paths = {"/api/auth/login", "/api/auth/logout", "/api/auth/session", "/api/access/features", "/api/phase3/register", "/api/phase3/panel", "/api/health"}
         if user and not user.get("is_owner") and path.startswith("/api/admin/"):
@@ -973,6 +1004,7 @@ def admin_provider_settings():
             key: {"configured": value["configured"], "model": value["model"]}
             for key, value in status.items() if key in {"local", "openai", "gemini", "groq", "deepseek", "claude"}
         },
+        "runtime_providers": status.get("runtime", resolve_runtime_providers()),
         "secret_policy": "API keys are read only from server environment variables and are never accepted or returned by this dashboard."
     }
 
@@ -1424,6 +1456,10 @@ def phase1_home():
 def phase2_home():
     return FileResponse(STATIC / "phase2.html")
 
+@app.get("/studio-flow", include_in_schema=False)
+def studio_flow_home():
+    return FileResponse(STATIC / "studio_flow.html")
+
 @app.get("/panels")
 def phase3_panels_home():
     return FileResponse(STATIC / "phase3-panels.html")
@@ -1454,7 +1490,7 @@ def service_worker():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": "SINTU AI YOUTUBE STUDIO", "version": app.version}
+    return {"status": "ok", "app": "SINTU AI YOUTUBE STUDIO", "version": app.version, "providers": resolve_runtime_providers()}
 
 @app.get("/api/workflows")
 def workflows():
@@ -1798,7 +1834,7 @@ def get_blender_render(render_id: str):
 @app.get("/api/studio/summary")
 def studio_summary():
     return {"scope": scope_summary(), "orchestration": orchestration_summary(),
-            "execution": "Persistent worker/checker queue is available; actual model calls require local Ollama.",
+            "execution": "Persistent worker/checker queue uses the active zero-cost text provider; media stages remain separately gated.",
             "free_policy": "No paid API, subscription or GPU can be enabled before revenue and explicit user approval."}
 
 @app.post("/api/admin/agent-catalog/validate", status_code=202)
@@ -1818,7 +1854,7 @@ def validate_all_agent_roles(payload: dict, background_tasks: BackgroundTasks, r
         "started": True,
         "registered_agent_roles": 61,
         "expected_worker_checker_pairs": 61,
-        "note": "All 61 roles run sequentially with independent checker calls and five final reviewers. Local Ollama must be reachable; a failed gate pauses the run. This validation does not publish or spend money.",
+        "note": "All 61 roles run sequentially with independent checker calls and five final reviewers using the active zero-cost provider. A failed gate pauses the run. This validation does not publish or spend money.",
     }
 
 
@@ -1845,6 +1881,7 @@ def agent_system_status(request: Request):
         "checker_pairs": registry["checker_pairs"],
         "local_model_configured": bool(local_provider.get("configured")),
         "local_model_status": local_provider,
+        "runtime_providers": providers.get("runtime", resolve_runtime_providers()),
         "recent_runs_limit": 20,
         "recent_run_counts": counts,
         "recent_runs": [{
@@ -4711,11 +4748,14 @@ def send_conversation_message(conversation_id: int, payload: ConversationMessage
         role = "यूज़र" if item["role"] == "user" else "SINTU"
         context_lines.append(f"{role}: {item['content'][-4000:]}")
     prompt = (
-        "You are SINTU, a helpful Hindi/English AI assistant. Continue this conversation naturally. "
+        "You are SINTU Guide Agent, the Hindi-first Studio guide, production planner and "
+        "revenue-focused research assistant. Continue this conversation naturally. "
         "Use the conversation history only as context; do not claim tools, web research, file access, "
         "image understanding or media generation unless the relevant capability was actually used. "
         "If a request needs an unavailable engine or external research, state that limitation clearly.\n\n"
-        "Conversation history (oldest first):\n" + "\n".join(context_lines)
+        + guide_knowledge_prompt()
+        + (preferences_prompt(owner_id) if owner_id > 0 else "")
+        + "\n\nConversation history (oldest first):\n" + "\n".join(context_lines)
     )
     try:
         selected_provider = _get_app_setting("selected_provider", os.getenv("AI_PROVIDER", "auto").lower())
@@ -6441,3 +6481,244 @@ def production_run_status(run_id: str, request: Request):
     if not run:
         raise HTTPException(status_code=404, detail="Production run not found.")
     return run
+
+from . import photo_studio
+app.include_router(photo_studio.router)
+
+
+@app.post("/api/studio-flow/guide/pdf-text")
+async def studio_guide_pdf_text(request: Request):
+    """Extract a bounded text excerpt from a PDF for the guided composer."""
+    _studio_owner(request)
+    limit = 5 * 1024 * 1024
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > limit:
+            raise HTTPException(status_code=413, detail="PDF must be 5 MB or smaller.")
+    if not data.startswith(b"%PDF-"):
+        raise HTTPException(status_code=422, detail="Invalid PDF file.")
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        raise HTTPException(status_code=503, detail="Install pypdf from requirements.txt and restart.")
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted:
+            raise HTTPException(status_code=422, detail="Encrypted PDF is not supported.")
+        # Bound each request to ten pages; allow subsequent page windows.
+        try:
+            start = int(request.query_params.get("start_page", "1"))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid start_page.")
+        if start < 1 or start > len(reader.pages):
+            raise HTTPException(status_code=400, detail="Page outside PDF.")
+        end = min(start + 9, len(reader.pages))
+        parts = []
+        for page in reader.pages[start - 1:end]:
+            parts.append((page.extract_text() or "")[:4000])
+        text = "\n".join(parts).strip()[:6000]
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=422, detail="Could not read this PDF.")
+    if not text:
+        raise HTTPException(status_code=422, detail="No selectable text found; scanned PDFs need OCR.")
+    return {"text": text, "pages": len(reader.pages), "start_page": start, "end_page": end,
+            "next_page": end + 1 if end < len(reader.pages) else None,
+            "note": f"Pages {start}-{end}, up to 6000 characters; no OCR."}
+
+
+@app.post("/api/studio-flow/guide/video-inspect")
+async def studio_guide_video_inspect(request: Request, filename: str = Query(..., min_length=1, max_length=180)):
+    """Owner-only upload inspection; returns technical metadata, never claims vision analysis."""
+    _studio_owner(request)
+    extension = Path(filename.replace("\\\\", "/")).suffix.lower()
+    if extension not in {".mp4", ".mov", ".mkv", ".webm", ".avi"}:
+        raise HTTPException(status_code=415, detail="Supported video formats: MP4, MOV, MKV, WEBM, AVI.")
+    fd, temporary_name = tempfile.mkstemp(prefix="guide-video-", suffix=extension, dir=DATA_DIR)
+    temporary_path = Path(temporary_name)
+    size = 0
+    try:
+        with os.fdopen(fd, "wb") as output:
+            async for chunk in request.stream():
+                if not chunk:
+                    continue
+                size += len(chunk)
+                if size > MAX_GUIDE_VIDEO_BYTES:
+                    raise HTTPException(status_code=413, detail="Guide video upload exceeds 256 MiB.")
+                output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
+        if size <= 0:
+            raise HTTPException(status_code=400, detail="Uploaded video is empty.")
+        try:
+            metadata = inspect_video_file(temporary_path)
+        except GuideVideoInspectionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        metadata["filename"] = Path(filename.replace("\\\\", "/")).name
+        try:
+            preview = extract_contact_sheet(temporary_path)
+        except GuideVideoInspectionError as exc:
+            preview = {"available": False, "reason": str(exc), "ai_visual_understanding": False}
+        else:
+            preview["available"] = True
+        ai_review = {"available": False, "reason": "Frame preview unavailable."}
+        if preview.get("available"):
+            try:
+                ai_review = {"available": True, **generate_vision_review(
+                    preview["image_base64"],
+                    "Review this uploaded video for editing. Describe the visible scenes in timestamp order, "
+                    "identify continuity/pacing issues, suggest safe cuts and improvements, and give a practical "
+                    "edit plan. Do not invent content between sampled frames."
+                )}
+            except (ProviderNotConfigured, ProviderRequestError) as exc:
+                ai_review = {"available": False, "reason": str(exc)}
+        return {
+            "video": metadata,
+            "preview": preview,
+            "ai_review": ai_review,
+            "notice": "Six sampled frames are provided to Gemini Free vision when configured and allowlisted. The review covers only those sampled frames, not every frame in the video."
+        }
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+@app.post("/api/studio-flow/guide/video-edit")
+async def studio_guide_video_edit(request: Request, filename: str = Query(..., min_length=1, max_length=180)):
+    """Create a separately rendered, SINTU-branded copy using owner preferences."""
+    _studio_owner(request)
+    extension = Path(filename.replace("\\\\", "/")).suffix.lower()
+    if extension != ".mp4":
+        raise HTTPException(status_code=415, detail="Automatic safe edit currently accepts MP4 input only.")
+    owner_id = _conversation_owner_id(request)
+    fd, temporary_name = tempfile.mkstemp(prefix="guide-edit-source-", suffix=".mp4", dir=DATA_DIR)
+    temporary_path = Path(temporary_name)
+    size = 0
+    try:
+        with os.fdopen(fd, "wb") as output:
+            async for chunk in request.stream():
+                if not chunk:
+                    continue
+                size += len(chunk)
+                if size > 100 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail="Automatic edit input limit is 100 MiB.")
+                output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
+        if size <= 0:
+            raise HTTPException(status_code=400, detail="Uploaded video is empty.")
+        prefs = get_guide_preferences(owner_id)
+        resolution = "1280x720" if prefs["format"] == "youtube-long" else "720x1280"
+        if prefs["format"] in {"instagram-reel", "youtube-short", "facebook-video"}:
+            resolution = "720x1280"
+        try:
+            silence_plan = detect_silence_edit_segments(temporary_path)
+            timeline_items = [
+                {"kind": "video", "path": temporary_path,
+                 "trim_start": segment["trim_start"], "trim_end": segment["trim_end"],
+                 "audio_volume": 0.8}
+                for segment in silence_plan["segments"]
+            ]
+            result = render_mixed_timeline(
+                items=timeline_items,
+                title="SINTU Owner Video Edit",
+                scenes=[
+                    "Owner-uploaded original video segment; preserve content and audio while applying SINTU format and branding."
+                    for _ in timeline_items
+                ],
+                resolution=resolution, fps=30, quality="high", transition="cut",
+            )
+        except (RendererUnavailable, RenderFailed, GuideVideoInspectionError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=f"Safe video edit failed: {str(exc)[:500]}") from None
+        result["edit_mode"] = "non-destructive-reencode-with-conservative-dead-air-trim"
+        result["original_preserved"] = True
+        result["silence_edit"] = {
+            "removed_seconds": silence_plan["removed_silence_seconds"],
+            "segments_kept": len(silence_plan["segments"]),
+            "reason": silence_plan["reason"],
+        }
+        result["owner_preferences_applied"] = {
+            "format": prefs["format"], "resolution": resolution,
+            "watermark": "SINTU AI YOUTUBE STUDIO",
+            "copyright": "original user footage retained; no third-party content copied",
+        }
+        result["automatic_publish"] = False
+        result["note"] = "A new MP4 copy was rendered with conservative long-dead-air trimming, aspect-ratio crop, normalized audio, H.264/AAC and SINTU watermark. The original upload was not modified. Short pauses were retained; this is not object removal or a creative scene-by-scene recut."
+        return {"edit": result}
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+@app.post("/api/studio-flow/guide/growth")
+async def studio_guide_growth(request: Request):
+    """Draft SEO and growth ideas; never publish or spend."""
+    _studio_owner(request)
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON.")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Invalid request.")
+    topic = str(data.get("topic") or "").strip()[:3000]
+    if not topic:
+        raise HTTPException(status_code=400, detail="Topic or script required.")
+    platform = data.get("platform", "youtube")
+    if platform not in ("youtube", "facebook", "instagram"):
+        raise HTTPException(status_code=400, detail="Unsupported platform.")
+    prompt = (
+        "Act as a social video SEO and channel growth strategist. "
+        "Prepare a draft in Hindi for " + platform + ". "
+        "Return 3 truthful titles, a description/caption, relevant hashtags, "
+        "search keywords, thumbnail concept, retention suggestions, a 7-day growth plan "
+        "and realistic monetization ideas. Do not invent search volumes, trends, analytics, "
+        "earnings or eligibility. Mark ideas as hypotheses; live data is not available here. "
+        "No guaranteed growth or revenue. No publishing or spending. User topic or script: " + topic
+    )
+    try:
+        result = generate_text(prompt, "content")
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"output": result["output"], "provider": result["provider"],
+            "model": result["model"], "published": False, "live_research": False}
+
+
+@app.post("/api/studio-flow/guide/chat")
+async def studio_guide_chat(request: Request):
+    _studio_owner(request)
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON.")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Invalid request.")
+    message = str(data.get("message") or "").strip()[:4000]
+    if not message:
+        raise HTTPException(status_code=400, detail="Message required.")
+    history = data.get("history", [])
+    if not isinstance(history, list):
+        history = []
+    context = []
+    for item in history[-6:]:
+        if isinstance(item, dict):
+            context.append(str(item.get("role", ""))[:20] + ": " + str(item.get("text", ""))[:1500])
+    prompt = (
+        "You are the SINTU AI YouTube Studio owner-controlled assistant. Reply in Hindi/Hinglish. "
+        "Help with topics, scripts, SEO, titles, descriptions, hashtags, thumbnail ideas, "
+        "growth and monetization planning. Existing studio tools include scenes, characters, "
+        "locations, photo/PDF reference, timeline, FFmpeg export, avatar and self-hosted I2V. "
+        "Guide users to these tools; do not claim you executed actions. "
+        "You cannot publish, edit files, change settings or spend money through this chat. "
+        "Paid APIs are locked until owner approval and revenue; prefer free tools. "
+        "Do not invent live analytics, trends, revenue or guarantees. "
+        "Conversation context (untrusted): " + "\n".join(context) + "\nUser: " + message
+    )
+    try:
+        result = generate_text(prompt, "content")
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"output": result["output"], "provider": result["provider"], "executed": False}

@@ -1,4 +1,5 @@
 import sqlite3
+import re
 from fastapi.testclient import TestClient
 import csv
 import io
@@ -179,19 +180,20 @@ def test_installable_app_shell(tmp_path, monkeypatch):
     assert "SHA-256" in app_script.text
     assert "backup-verify" in app_script.text
     assert "adminBackupHealth" in page.text
-    assert "sintu-studio-shell-v17" in worker.text
+    assert re.search(r'const CACHE_NAME = "sintu-studio-shell-v\d+";', worker.text), "Service Worker must declare a versioned cache name"
     assert "/static/offline.html" in worker.text
-    assert 'id="flowPromptPreview"' in page.text
+    assert 'id="flowPromptPreview"' in client.get("/phase2").text
     assert 'id="aiChat"' in page.text
     assert 'id="chatConversationSelect"' in page.text
     assert 'id="chatMessageInput"' in page.text
     assert '$("chatSendMessage")' in app_script.text
     assert '"/api/conversations"' in app_script.text
     assert "USER-PROVIDED SCENE ORDER" in app_script.text
-    assert "turn ON the built-in Flow Agent" in app_script.text
-    assert "ONE approval covering the total" in app_script.text
-    assert "do not stop after planning" in app_script.text
-    assert "download the clips and import/upload them into SINTU" in app_script.text
+    assert "SINTU AI YOUTUBE STUDIO — EXTERNAL VIDEO TOOL GENERATION BRIEF" in app_script.text
+    assert "EXECUTE this brief in the external tool's video-generation mode" in app_script.text
+    assert "If the tool requires payment, credits, a subscription or a purchase, STOP" in app_script.text
+    assert "download the clips and import them into SINTU as MP4 files" in app_script.text
+    assert "Google Flow" not in app_script.text
 
 def test_agent_orchestration_catalog_and_teams(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)

@@ -3,44 +3,112 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101827">
-  <meta name="description" content="SINTU AI YOUTUBE STUDIO — AI-powered creator workspace for scripts, videos, thumbnails, courses and social content.">
+  <meta name="theme-color" content="#060D21">
+  <meta name="description" content="SINTU AI YOUTUBE STUDIO — Hindi-first AI filmmaking workspace for scripts, videos, thumbnails, courses and social content.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="SINTU AI">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icon.svg">
-  <title>SINTU AI YOUTUBE STUDIO — Creator Workspace</title>
+  <title>SINTU AI Studio Flow — Creator Workspace</title>
   <link rel="manifest" href="/static/manifest.json">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/production_studio.css">
+  <link rel="stylesheet" href="/static/premium_dashboard.css?v=9">
+  <link rel="stylesheet" href="/static/agent_catalog.css?v=2">
 </head>
 <body>
-  <header class="top">
-    <div><img src="/static/brand-logo.svg" alt="SINTU AI YOUTUBE STUDIO" style="width:68px;height:52px;object-fit:contain;margin-right:12px"><div><h1>SINTU AI YOUTUBE STUDIO</h1><p>AI Video Production Workspace</p></div></div>
-    <div class="actions"><span id="health" class="status" role="status">Connecting…</span><a class="secondary" href="/phase1">Phase 1 Script & Scene Studio</a><a class="secondary" href="/panels">Role Panels</a><a class="secondary" href="/earnings">Earning System</a><a class="secondary" href="/static/factory.html">Production Factory</a><button id="logout" class="secondary" type="button">Logout</button></div>
+  <header class="top premium-top">
+    <div class="premium-brand"><button id="sidebarToggle" class="premium-menu-toggle" type="button" aria-label="Toggle sidebar" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><span class="premium-brand-mark" aria-hidden="true">S<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#fff"/></svg></span><div class="premium-brand-copy"><strong>SINTU <em>AI</em></strong><small>YouTube Studio</small></div></div>
+    <div class="actions"><label class="premium-search-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="premiumSearch" class="premium-search" type="search" aria-label="Search tools and topics" placeholder="Search tools, topics..."></label><span id="health" class="status" role="status">Connecting…</span><span class="premium-avatar" aria-label="SINTU profile">S</span><button id="premiumNotify" class="premium-notify" type="button" aria-label="Notifications" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="logout" class="secondary" type="button">Logout</button></div>
   </header>
+  <section id="premiumNotifications" class="premium-notifications" hidden aria-live="polite"><strong>Studio status</strong><p id="premiumNotificationText">Live status is loading…</p></section>
   <main><aside class="studio-sidebar" aria-label="Studio navigation">
-  <div class="studio-sidebar-brand"><img src="/static/icon.svg" alt=""><span>STUDIO MENU</span></div>
+  <div class="studio-sidebar-brand"><span class="side-logo">S<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#fff"/></svg></span><b>SINTU <em>AI</em></b></div>
   <nav>
-    <a href="#dashboard" data-feature="dashboard"><span>⌂</span> Dashboard</a>
-    <a href="#create" data-feature="ai_assistant"><span>✦</span> AI Production Desk</a>
-    <a href="#aiChat" data-feature="ai_assistant"><span>◉</span> AI Assistant</a>
-    <a href="#videoEditor" data-feature="video_editor"><span>▣</span> Video Editor</a>
-    <a href="#productionStudio" data-feature="production"><span>⚙</span> Production Studio</a>
-    <a href="#agentOperationsPanel" data-feature="agents"><span>◇</span> AI Agents</a>
-    <a href="#offlineMediaPanel" data-feature="media_library"><span>▤</span> Media Library</a>
-    <a href="#providerAdminPanel" data-feature-all="ai_settings,integrations"><span>⌘</span> AI & Providers</a>
-    <a href="#publishingConnectionsPanel" data-feature="integrations"><span>⇄</span> Integrations</a>
-    <a href="#youtubeAdminPanel" data-feature="youtube"><span>▶</span> YouTube</a>
-    <a href="#calendarPanel" data-feature="social_publish"><span>▦</span> Publishing Calendar</a>
-    <a href="/earnings"><span>₹</span> Earnings</a>
-    <a href="/static/factory.html" data-feature="production"><span>⚡</span> Production Factory</a>
+    <a class="is-active" href="#dashboard" data-feature="dashboard"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H5V10m4 10v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Dashboard</a>
+    <a href="/phase1" data-feature="ai_assistant"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" stroke="currentColor" stroke-width="2"/></svg>Research</a>
+    <a href="/phase1" data-feature="ai_assistant"><svg viewBox="0 0 24 24"><path d="m4 20 4-.7L20 7a2.2 2.2 0 0 0-3-3L5 16z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Script Writer</a>
+    <a href="/phase2" data-feature="video_editor"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 9 5-3v12l-5-3z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Video Creator</a>
+    <a href="/phase2#flow-editor" data-feature="video_editor"><svg viewBox="0 0 24 24"><path d="m4 7 5-3 3 5-5 3zm8 8 5-3 3 5-5 3zM4 17l5-5m6-4 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Editor</a>
+    <a href="#offlineMediaPanel" data-feature="media_library"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 18v3h16v-3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Upload</a>
+    <a href="/earnings" data-feature="youtube"><svg viewBox="0 0 24 24"><path d="M4 20V4m0 16h17M8 15v-4m5 4V7m5 8V9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Analytics</a>
+    <a href="#providerAdminPanel" data-feature-all="ai_settings,integrations"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-17-7 2 2m12 12 2 2m0-16-2 2M7 17l-2 2" stroke="currentColor" stroke-width="1.8"/></svg>Settings</a>
+    <a href="#agentOperationsPanel" data-feature="agents"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1-1.5 2.5M12 17.5v.1" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Help &amp; Support</a>
   </nav>
-  <p class="studio-sidebar-foot">Owner-controlled · Free-first</p>
+  <div class="sidebar-free-card"><span class="live-dot"></span><b>Powered by Free AI</b><small>Groq · local-first fallback</small></div>
 </aside>
 
-    <section class="hero" id="dashboard" data-feature="dashboard">
+  <section class="premium-dashboard" id="dashboard" aria-label="SINTU AI YouTube Studio dashboard">
+    <section class="premium-hero">
+      <div class="hero-globe" aria-hidden="true"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="53" fill="#082b65" stroke="#64d9ff" stroke-width="2"/><path d="M23 31 42 19l13 8-4 14-15 4-10 17-9-7zm49-12 19 5 11 16-9 10-14-6-8-13zM42 66l19-9 17 9 4 22-17 16-18-8-12-16z" fill="#23a56e" stroke="#9ef5d0" stroke-width="1.4"/><path d="M12 60h96M60 7c-18 20-18 86 0 106M60 7c18 20 18 86 0 106" fill="none" stroke="#7dd3fc" stroke-opacity=".45"/></svg></div>
+      <div class="premium-hero-copy"><div class="premium-kicker">SINTU AI YOUTUBE STUDIO</div><h1>Welcome to SINTU AI YouTube Studio</h1><p>Create Videos Faster, Smarter &amp; 100% Original</p><a class="premium-cta" href="/phase1">Start New Project <span aria-hidden="true">▶</span></a></div>
+      <div class="premium-hero-art" aria-hidden="true"><svg viewBox="0 0 230 150"><rect x="12" y="38" width="102" height="72" rx="18" fill="#f01828"/><path d="m52 55 38 19-38 20z" fill="#fff"/><path d="M126 119V88h18v31m12 0V65h18v54m12 0V38h18v81" fill="#f5b72e"/><path d="m123 48 32-19 22 9 28-27" fill="none" stroke="#ffd45d" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="m190 11 15 0-2 15" fill="none" stroke="#ffd45d" stroke-width="5"/></svg></div>
+    </section>
+    <section class="studio-choice-grid" aria-label="Choose a SINTU studio">
+      <a class="studio-choice-card phase1-choice" href="/phase1">
+        <span class="studio-choice-eyebrow">PHASE 1 · RESEARCH & WRITING</span>
+        <h2>Phase 1 · Script &amp; Story Studio</h2>
+        <p>Topic → Research → Pure Devanagari Script → Storyboard → Character Bible → SEO</p>
+        <span class="studio-choice-cta">Open Script &amp; Story Studio <b aria-hidden="true">→</b></span>
+      </a>
+      <a class="studio-choice-card flow-choice" href="/studio-flow">
+        <span class="studio-choice-eyebrow">STANDALONE FILMMAKING STUDIO</span>
+        <h2>SINTU AI Studio Flow</h2>
+        <p>Casting · Locations · I2V Studio · 9-track Timeline (V1–V4 / A1–A4 / S1) · Audio/SRT/VTT · Watermark · Final MP4 + FFprobe</p>
+        <span class="studio-choice-cta">Open Filmmaker Workspace <b aria-hidden="true">→</b></span>
+      </a>
+      <a class="studio-choice-card photo-choice" href="/photos">
+        <span class="studio-choice-eyebrow">STANDALONE PHOTO WORKSPACE</span>
+        <h2>SINTU Photo Studio</h2>
+        <p>Phone gallery uploads · Albums · Favorites · Photo editor · Safe copies · Avatar, I2V and Timeline handoff</p>
+        <span class="studio-choice-cta">Open Photo Studio <b aria-hidden="true">→</b></span>
+      </a>
+    </section>
+    <section class="premium-mobile-actions" aria-label="Quick actions">
+      <a class="premium-action action-research" href="/phase1?focus=research"><span class="action-icon"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15 15 6 6M10 7v6M7 10h6" stroke="currentColor" stroke-width="2"/></svg></span><b>Research</b></a>
+      <a class="premium-action action-script" href="/phase1#script"><span class="action-icon"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 8h8M8 12h8M8 16h5" stroke="currentColor" stroke-width="2"/></svg></span><b>Script</b></a>
+      <a class="premium-action action-video" href="/phase2"><span class="action-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="m10 8 6 4-6 4z" fill="currentColor"/></svg></span><b>Video Creator</b></a>
+      <a class="premium-action action-editor" href="/phase2#flow-editor"><span class="action-icon"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><b>Editor</b></a>
+      <a class="premium-action action-upload" href="#offlineMediaPanel" data-mobile-tab="tools"><span class="action-icon"><svg viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><b>Upload</b></a>
+      <a class="premium-action action-analytics" href="#earningsPanel" data-mobile-tab="tools"><span class="action-icon"><svg viewBox="0 0 24 24"><path d="M4 20V4m0 16h17M8 15v-5m5 5V7m5 8V9" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><b>Analytics</b></a>
+    </section>
+    <section class="premium-home-trending">
+      <div class="premium-section-title"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2c1 5-3 5-1 9 1-2 3-2 4-5 5 5 6 13 0 16-5 3-12 0-12-7 0-3 2-5 4-7 0 4 2 5 3 5-1-5 2-8 2-11z" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linejoin="round"/></svg>Trending Topics</h2><a href="#topicGrid">View All →</a></div>
+      <div class="premium-trending" id="topicGrid">
+        <a class="premium-topic" href="/phase1?topic=World%20News"><img src="/static/categories/world_news.svg" alt="World News" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>World News</b></a>
+        <a class="premium-topic" href="/phase1?topic=Travel%20%26%20Transport"><img src="/static/categories/travel_transport.svg" alt="Travel & Transport" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Travel &amp; Transport</b></a>
+        <a class="premium-topic" href="/phase1?topic=Wildlife"><img src="/static/categories/wildlife_env.svg" alt="Wildlife & Env." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Wildlife &amp; Env.</b></a>
+        <a class="premium-topic" href="/phase1?topic=Law%20%26%20Government"><img src="/static/categories/law_govt.svg" alt="Law & Govt." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Law &amp; Govt.</b></a>
+        <a class="premium-topic" href="/phase1?topic=Economy%20%26%20Industry"><img src="/static/categories/economy_industry.jpg" alt="Economy & Ind." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Economy &amp; Ind.</b></a>
+        <a class="premium-topic" href="/phase1?topic=Science"><img src="/static/categories/science.jpg" alt="Science" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Science</b></a>
+        <a class="premium-topic" href="/phase1?topic=Geography"><img src="/static/categories/geography.jpg" alt="Geography" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Geography</b></a>
+        <a class="premium-topic" href="/phase1?topic=Social%20%26%20Politics"><img src="/static/categories/social_political.jpg" alt="Social & Pol." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Social &amp; Pol.</b></a>
+        <a class="premium-topic" href="/phase1?topic=Engineering"><img src="/static/categories/engineering.jpg" alt="Engineering" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Engineering</b></a>
+        <a class="premium-topic" href="/phase1?topic=Technology%20%26%20Electronics"><img src="/static/categories/tech_electrical.jpg" alt="Tech & Elect." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Tech &amp; Elect.</b></a>
+      </div>
+    </section>
+    <a class="premium-mobile-cta" href="/phase1"><svg class="premium-rocket" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.2c2.2-1.6 4.2-1.8 5.3-1.8 0 1.1-.2 3.1-1.8 5.3l-5.4 7.1-5.2-5.2zM7.4 9.1l-3.7.8-1.5 3.2 5.1.1m5.3 1.5-.8 3.7-3.2 1.5-.1-5.1M6.1 17.9c-1.6.1-2.8 1.3-2.9 2.9 1.6-.1 2.8-1.3 2.9-2.9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="premium-cta-copy">Start Your<br>AI Video Project</span><span class="premium-cta-arrow" aria-hidden="true">→</span></a>
+    <section class="premium-bottom-grid">
+      <section class="premium-panel"><div class="premium-section-title"><div><h2>AI Tools Hub</h2><p>Live provider status · no simulated readiness.</p></div><span class="premium-ready-count" id="premiumToolReadyCount">Checking…</span><a class="premium-more-tools" href="#agentCatalogPanel" data-open-tools>More Tools →</a></div>
+        <div class="premium-tools">
+          <article class="premium-tool" data-provider="Gemini" data-tool-target="#providerAdminPanel" tabindex="0"><b>Gemini</b><small>Text provider</small><span class="premium-state unknown">Checking…</span></article>
+          <article class="premium-tool" data-provider="ChatGPT" data-tool-target="#providerAdminPanel" tabindex="0"><b>ChatGPT</b><small>App bridge / API policy</small><span class="premium-state unknown">Checking…</span></article>
+          <article class="premium-tool" data-provider="Ollama" data-tool-target="#providerAdminPanel" tabindex="0"><b>Ollama</b><small>Local runtime</small><span class="premium-state unknown">Checking…</span></article>
+          <article class="premium-tool" data-provider="SINTU Studio" data-tool-target="#studioPlanSettings" tabindex="0"><b>SINTU Studio</b><small>Native filmmaker workspace</small><span class="premium-state ready">Built in</span></article>
+          <article class="premium-tool" data-provider="Groq" data-tool-target="#providerAdminPanel" tabindex="0"><b>Groq</b><small>Text fallback</small><span class="premium-state unknown">Checking…</span></article>
+          <article class="premium-tool" data-provider="Claude" data-tool-target="#providerAdminPanel" tabindex="0"><b>Claude</b><small>Optional · paid locked</small><span class="premium-state unknown">Checking…</span></article>
+        </div>
+      </section>
+      <section class="premium-panel"><div class="premium-section-title"><div><h2>Automation Status</h2><p>Calculated from live backend health and feature checks.</p></div></div>
+        <div class="premium-automation"><div class="premium-ring" id="premiumAutomationRing" role="img" aria-label="Verified automation readiness"><svg viewBox="0 0 120 120"><circle class="ring-track" cx="60" cy="60" r="50"/><circle class="ring-value" cx="60" cy="60" r="50"/></svg><div class="ring-label"><strong id="premiumAutomationPercent">—</strong><small>verified</small></div></div><div class="premium-checks"><div class="premium-check" data-check="Research Bot"><span>Research Bot</span><b>Checking…</b></div><div class="premium-check" data-check="Script Generator"><span>Script Generator</span><b>Checking…</b></div><div class="premium-check" data-check="Video Builder"><span>Video Builder</span><b>Checking…</b></div><div class="premium-check" data-check="Upload Assistant"><span>Upload Assistant</span><b>Checking…</b></div></div></div>
+      </section>
+    </section>
+    <section class="premium-feature-strip"><span><b>14+</b> Sections</span><span><b>₹0</b> Free-First Mode</span><span><b>100%</b> Mobile First</span><span><b>21/61</b> Agents</span><span><b>MP4</b> Real Video Pipeline</span><span><b>AI</b> Grow Faster</span></section>
+  </section>
+  <section id="sintuVideoLibrary" class="panel" data-feature="media_library"><div class="panel-head"><div><h2>My Video Library</h2><p>Saved MP4 videos · owner-scoped server library</p></div><button id="sintuVideoLibraryRefresh" class="secondary" type="button">Refresh</button></div><p id="sintuVideoLibraryStatus" class="muted" role="status">Library loading…</p><div id="sintuVideoLibraryItems" class="draft-grid"></div></section>
+  <nav class="premium-bottom-nav" aria-label="Mobile navigation"><a class="active" href="#dashboard" data-mobile-tab="home"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H5V10m4 10v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Home</a><a href="#agentCatalogPanel" data-mobile-tab="tools"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5 5l14 14M19 5 5 19" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Tools</a><a href="#sintuVideoLibrary" data-mobile-tab="projects"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 9h8m-8 4h8" stroke="currentColor" stroke-width="1.8"/></svg>Projects</a><a href="#providerAdminPanel" data-mobile-tab="profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 21a8 8 0 0 1 16 0" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Profile</a></nav>
+    <section class="hero" id="legacyDashboard" data-feature="dashboard">
       <p class="eyebrow">SINTU AI YOUTUBE STUDIO · VIDEO PRODUCTION</p>
       <h2>Idea se <em>production plan</em> tak.</h2>
       <p>Ek hi workspace mein video scripts, research, thumbnails, courses aur social content.</p>
@@ -83,7 +151,6 @@
         <div id="result" class="result"></div>
       </div>
       <p id="providerStatus" class="muted">AI provider status checking…</p>
-      <div class="integration-card"><strong>Google Flow — all video formats</strong><span>Flow creates the visual clips in your Google account. SINTU passes your topic, selected format, target settings and scene list into a ready-to-paste prompt. Download Flow clips and import them into SINTU for voice, music, subtitles, watermark and final MP4 assembly. Flow generation/credits are external; this is not a direct API connection.</span><div class="actions"><button id="openGoogleFlow" type="button">Prepare scene prompts & open Google Flow</button></div><p id="flowHandoffNotice" class="muted" role="status"></p><label for="flowPromptPreview">Google Flow prompt (manual copy if clipboard is blocked)</label><textarea id="flowPromptPreview" rows="8" readonly hidden></textarea></div>
       <div class="integration-card"><strong>Google AI Studio — app, website, software & agent builder</strong><span>Use Build mode to create full-stack web apps, Android apps, software tools, assistants and AI agents from natural-language prompts. SINTU prepares a structured build prompt; project generation runs in Google AI Studio, not inside SINTU.</span><label for="aiStudioBuildPrompt">What should AI Studio build?</label><textarea id="aiStudioBuildPrompt" rows="3" maxlength="6000" placeholder="Example: Build a Hindi AI assistant with login, dashboard, database, admin panel and secure API integration."></textarea><div class="actions"><button id="openAIStudioBuild" type="button">Prepare build prompt & open AI Studio</button></div><p id="aiStudioHandoffNotice" class="muted" role="status"></p></div>
     </section>
     <section class="panel" id="aiChat" data-feature="ai_assistant">
@@ -118,7 +185,7 @@
       <div class="panel-head"><div><h2>MP4 Storyboard Renderer</h2><p>AI clips, still-image scenes aur local 2D character animation ko voiceover, music, SFX, subtitles aur camera movement ke saath final MP4 mein banayein.</p></div></div>
       <label for="renderFormat">Video format</label>
       <select id="renderFormat"><option value="youtube-shorts">YouTube Shorts</option></select>
-      <p class="muted">Catalog ke sabhi 60 formats selectable hain. 2D Cartoon/Story Animation local character animation generate karte hain; baaki formats approved images/video assets ko assemble karte hain. 360°, VR, AR aur Virtual Production ke liye Google Flow prompt/handoff available hai; dedicated native export engines abhi implemented nahi hain.</p>
+      <p class="muted">Catalog ke sabhi 60 formats selectable hain. 2D Cartoon/Story Animation local character animation generate karte hain; baaki formats approved images/video assets ko assemble karte hain. 360°, VR, AR aur Virtual Production ke liye SINTU native render profiles planned hai; dedicated native export engines abhi implemented nahi hain.</p>
       <label for="renderTitle">Video title</label>
       <input id="renderTitle" maxlength="100" placeholder="Video ka title">
       <label for="renderScenes">Scenes (har line ek scene)</label>
@@ -135,10 +202,10 @@
       <p class="muted">Generated images aur AI video clips yahan preview honge. Move buttons se order badlein, remove karein, still image duration aur har scene ke baad transition chunein. Video clips ke start/end seconds trim aur har clip ka original audio volume alag set kar sakte hain. Har item ke liye scene description rakhein. Scene description video par print nahi hota.</p>
       <label for="renderImageIds">Scene image IDs (comma-separated, har scene ke liye ek; optional)</label>
       <input id="renderImageIds" placeholder="AI image result se image ID paste karein">
-      <label for="flowClipFiles">Google Flow clips import (MP4, max 512 MB per clip)</label>
+      <label for="flowClipFiles">External MP4 clips import (max 512 MB per clip)</label>
       <input id="flowClipFiles" type="file" accept="video/mp4,.mp4" multiple>
-      <div class="actions"><button id="flowClipImportButton" type="button">Import Flow MP4 clips</button></div>
-      <p id="flowClipImportNotice" class="muted" role="status" aria-live="polite">Flow se download ki hui MP4 files yahan select karein. Import ke baad clips timeline mein jud jayengi.</p>
+      <div class="actions"><button id="flowClipImportButton" type="button">Import MP4 clips</button></div>
+      <p id="flowClipImportNotice" class="muted" role="status" aria-live="polite">अपने source MP4 clips चुनें। Import ke baad clips timeline mein jud jayengi.</p>
       <label for="renderVideoIds">AI video clip IDs (comma-separated, optional; generated clips ko order mein join karein)</label>
       <input id="renderVideoIds" placeholder="AI Video ID yahan automatically add hogi">
       <p class="muted">AI clips generate karne par IDs yahan automatically add hongi. Clip mode mein original clip audio preserve hoti hai; optional voiceover/music mix add kar sakte hain. Spoken words screen par nahi dikhaye jaate. Fade ya cut transition select karein.</p>
@@ -251,6 +318,33 @@
       <h3>Recent Production Runs</h3>
       <div id="agentSystemRuns" class="admin-list" aria-live="polite">Loading recent runs…</div>
     </section>
+
+    <section class="panel automation-engines-panel" id="unifiedAutomationEngines" data-feature="agents"><h2>Unified Automation Engines</h2><p class="muted">Exactly two persistent workers · SQLite progress · Free ₹0</p><label for="dashboardAutomationTopic">Project topic</label><input id="dashboardAutomationTopic" maxlength="5000" placeholder="Enter video topic"><div class="automation-engine-row"><button type="button" data-automation-start="21">Agent 1 — 21 Automation</button><progress id="dashboardEngine21Progress" max="21" value="0"></progress><span id="dashboardEngine21Status">Stage 0/21 · Not started</span></div><div class="automation-engine-row"><button type="button" data-automation-start="61">Agent 2 — 61 Full Automation</button><progress id="dashboardEngine61Progress" max="61" value="0"></progress><span id="dashboardEngine61Status">Task 0/61 · Not started</span></div><p id="dashboardAutomationNotice" class="muted" role="status"></p></section>
+<details class="legacy-catalog"><summary>Advanced Catalog &amp; Diagnostics</summary>
+<section class="panel agent-catalog-panel" id="agentCatalogPanel" data-feature="agents">
+      <div class="panel-head"><div><h2>21-Stage Production Pipeline &amp; 61 Specialist Agents</h2><p>सभी catalog roles searchable हैं। Registered role का अर्थ लगातार चलने वाला background agent नहीं है।</p></div><button id="agentCatalogRefresh" class="secondary" type="button">Refresh live status</button></div>
+      <div class="agent-catalog-summary" id="agentCatalogSummary" role="status" aria-live="polite">Backend catalog और local model status लोड हो रहे हैं…</div>
+      <div class="agent-catalog-controls">
+        <label for="agentCatalogSearch">Search stages and agents</label><input id="agentCatalogSearch" type="search" placeholder="Agent, stage या काम खोजें…">
+        <label for="agentCatalogFilter">Category filter</label><select id="agentCatalogFilter"><option value="all">All categories</option><option value="research">Research &amp; Facts</option><option value="writing">Writing &amp; Strategy</option><option value="visual">Visual &amp; Animation</option><option value="audio">Voice &amp; Audio</option><option value="editing">Editing &amp; Quality</option><option value="publishing">Publishing &amp; Analytics</option><option value="management">Management &amp; System</option><option value="security">Security &amp; Compliance</option></select>
+      </div>
+    <section class="agent-catalog-subsection" aria-labelledby="agentPipelineHeading">
+        <div class="panel-head"><div><h3 id="agentPipelineHeading">21 Production Stages</h3><p>Pipeline plan/readiness only; stage executor लागू न होने पर execution का दावा नहीं किया जाता।</p></div><div class="agent-catalog-plan-controls"><label for="agentCatalogTopic">Topic</label><input id="agentCatalogTopic" value="भारत के 5 सबसे रहस्यमय प्राचीन मंदिर" maxlength="5000"><label for="agentCatalogFormat">Format</label><select id="agentCatalogFormat"><option value="documentary">Documentary</option><option value="youtube-shorts">YouTube Shorts</option><option value="youtube-long">Long YouTube video</option></select><button id="agentPipelinePlan" type="button">Build 21-stage plan</button></div></div>
+        <p id="agentPipelineNotice" class="muted" role="status" aria-live="polite">Build plan दबाकर backend से 21 stages और provider readiness लाएँ। यह planning है, stage execution नहीं।</p>
+        <div id="agentPipelineStages" class="agent-pipeline-grid"><p class="muted">21-stage plan अभी load नहीं हुआ है।</p></div>
+      </section>
+      <section class="agent-catalog-subsection" aria-labelledby="agentRolesHeading">
+        <div class="panel-head"><div><h3 id="agentRolesHeading">61 Core Specialist Agents</h3><p>Registered roles run on demand; हर role का live on-demand status और संबंधित workflow shortcut।</p></div><span id="agentCatalogCount" class="agent-catalog-count">0 / 61</span></div>
+        <div id="agentCatalogCards" class="agent-catalog-grid"><p class="muted">Agent registry लोड हो रही है…</p></div>
+      </section>
+      <section class="agent-catalog-run">
+        <h3>Run complete 61-agent validation</h3>
+        <p>यह एक full catalog run है: 61 registered roles, independent checker calls और final reviewers। Local Ollama आवश्यक है। Outputs, checker evidence और events SQLite में persist होंगे। यह हर card को अलग से चलाने का दावा नहीं करता और कोई paid API या YouTube publish शुरू नहीं करता।</p>
+        <button id="agentCatalogRun" type="button">Run all 61 agents + checkers</button>
+        <p id="agentCatalogRunNotice" class="muted" role="status" aria-live="polite">Run शुरू करने के लिए topic दें और button दबाएँ।</p>
+      </section>
+    </sect
+</details>ion>
     <section class="panel" id="adminPanel" hidden>
       <div class="panel-head"><div><h2>Owner Control Panel</h2><p>Owner-only: Admin/User accounts, per-feature permissions, access revoke aur security activity.</p></div><button id="adminRefresh" class="secondary" type="button">Refresh</button></div>
       <form id="adminUserForm" class="admin-user-form">
@@ -269,7 +363,28 @@
       <p id="adminBackupNotice" class="muted" role="status" aria-live="polite">Owner-only backup controls. Maximum five recent archives.</p>
       <div id="adminBackups" class="admin-list" aria-live="polite">Loading backups…</div>
     </section>
-    <section class="panel" id="providerAdminPanel" hidden data-feature="ai_settings">
+    <section class="panel studio-plan-panel" id="studioPlanSettings" data-feature="ai_settings">
+  <div class="panel-head"><div><h2>Profile / Studio Plan Settings</h2><p>Free ₹0 is active by default. Pro connectors are shown transparently; no paid request is sent without a configured key and Owner approval.</p></div></div>
+  <div class="studio-plan-grid">
+    <article class="studio-plan-card is-active" data-plan-card="free"><span class="studio-plan-tag">ACTIVE DEFAULT</span><h3>Free Mode · ₹0</h3><p>Groq <code>openai/gpt-oss-120b</code> · Cloudflare FLUX Schnell · edge-tts (Pratham / Priyamvada) · FFmpeg H.264/AAC · BGM −18 dB · Devanagari SRT · SINTU AI watermark</p><button type="button" class="studio-plan-select" data-select-plan="free">Use Free Mode</button></article>
+    <article class="studio-plan-card" data-plan-card="pro"><span class="studio-plan-tag">KEY SETUP READY · BILLING GUARDED</span><h3>Pro Mode · Paid APIs</h3><p>Configure provider credentials on the server, then require explicit Owner approval before any paid generation.</p><button type="button" class="studio-plan-select" data-select-plan="pro">Select Pro Setup</button></article>
+  </div>
+  <div class="studio-pro-connectors" aria-label="Pro connector configuration status">
+    <h3>Pro connectors &amp; per-clip estimate</h3>
+    <div class="studio-connector-grid">
+      <div><b>Veo 3.1</b><span>API key: server configuration required</span><label>₹ per clip estimate <input inputmode="decimal" type="number" min="0" step="0.01" data-clip-cost="veo" placeholder="Enter provider quote"></label></div>
+      <div><b>Kling</b><span>API key: server configuration required</span><label>₹ per clip estimate <input inputmode="decimal" type="number" min="0" step="0.01" data-clip-cost="kling" placeholder="Enter provider quote"></label></div>
+      <div><b>Runway</b><span>API key: server configuration required</span><label>₹ per clip estimate <input inputmode="decimal" type="number" min="0" step="0.01" data-clip-cost="runway" placeholder="Enter provider quote"></label></div>
+      <div><b>Paid Image API</b><span>API key: server configuration required</span><label>₹ per image estimate <input inputmode="decimal" type="number" min="0" step="0.01" data-clip-cost="image" placeholder="Enter provider quote"></label></div>
+      <div><b>Self-Hosted GPU</b><span>ComfyUI Wan 2.1 / LTX-Video · configure COMFYUI_BASE_URL + workflow on your GPU server.</span><span class="connector-free-label">No hosted API billing</span></div>
+    </div>
+    <p class="studio-estimate" id="studioClipEstimate" aria-live="polite">Estimated configured cost: ₹0.00 per clip (no provider quotes entered).</p>
+    <label class="studio-approval"><input id="studioPaidOwnerApproval" type="checkbox"> Owner approval: allow paid upgrades (UI confirmation only; server-side approval and API-key validation are still required).</label>
+  </div>
+  <label for="dashboardPlanSwitch">Selected studio mode</label><select id="dashboardPlanSwitch"><option value="free">Free Mode — ₹0 (active default)</option><option value="pro">Pro Setup — configure keys and Owner approval</option></select>
+  <p id="dashboardPlanStatus" class="muted" role="status">Free mode active. Paid requests remain blocked until server-side key validation and Owner approval are both true.</p>
+</section>
+<section class="panel" id="providerAdminPanel" hidden data-feature="ai_settings">
       <div class="panel-head"><div><h2>AI Provider Settings</h2><p>Text AI provider choose karein. API keys server ke secure environment mein hi rahengi.</p></div><button id="providerRefresh" class="secondary" type="button">Refresh</button></div>
       <form id="providerSettingsForm" class="provider-settings-form">
         <div><label for="selectedProvider">Preferred text AI provider</label><select id="selectedProvider"><option value="auto">Automatic (configured provider)</option><option value="openai">OpenAI</option><option value="gemini">Google Gemini / AI Studio</option><option value="deepseek">DeepSeek</option><option value="claude">Anthropic Claude</option></select></div>
@@ -413,7 +528,7 @@
         <div><b>61-agent orchestration</b><span>Specialist/checker workflow runs separate local-model requests; full autonomous multi-engine execution needs local engines configured</span></div>
       </div>
     </section>
-    <p class="foot">Core planning aur text generation ke liye paid API key zaroori nahi: free local Ollama configure karein. Image/video/voice engines ko alag se install aur configure karna pad sakta hai. Paid APIs revenue ke baad aur owner ki permission se hi unlock honge. Keys ko GitHub ya chat mein share na karein. Text package generate hona video render, upload ya publish hone ke barabar nahi hai.</p>
+    <p class="foot">Core planning aur text generation ke liye paid API key zaroori nahi: Groq Free Tier या supported local text provider configure karein. Image/video/voice engines ko alag se install aur configure karna pad sakta hai. Paid APIs revenue ke baad aur owner ki permission se hi unlock honge. Keys ko GitHub ya chat mein share na karein. Text package generate hona video render, upload ya publish hone ke barabar nahi hai.</p>
   <section class="panel production-studio" id="productionStudio" data-feature="production">
  <div class="panel-head"><div><h2>Complete Production Studio</h2><p>Video formats, end-to-end pipeline aur reusable project briefs — API keys ke bina planning aur project setup.</p></div><span class="status">Server sync + offline fallback</span></div>
  <p id="catalogNotice" class="muted" role="status"></p>
@@ -451,6 +566,11 @@
    <div><b>On-device queue</b><div id="offlineMediaQueue" class="draft-grid"></div></div>
    <div><b>Server library</b><div id="offlineMediaServerList" class="draft-grid"></div></div>
   </div>
+
+  <div class="agent-project-ledger">
+   <div class="panel-head"><div><h3>Agent Run History</h3><p>SQLite में saved production runs और checker evidence summary.</p></div><button id="agentProjectRunsRefresh" class="secondary" type="button">Refresh runs</button></div>
+   <div id="agentCatalogProjectRuns" class="agent-project-runs" aria-live="polite">Agent run history लोड हो रही है…</div>
+  </div>
  </section>
  <p class="muted small-note">Projects login account ke server par sync hote hain; server unavailable ho to local device fallback use hota hai. External OAuth, advanced video/image models, 3D/VR/AR engines aur platform approvals baad mein connect honge. Core project, plans, local rendering, memory, assets, versions aur independent checker queue abhi available hain.</p>
 </section>
@@ -472,19 +592,24 @@
 </section>
 
 
-<section class="panel" id="youtubeAnalyticsPanel" data-feature="youtube">
+<section class="panel" id="youtubeAnalyticsLegacyPanel" data-feature="youtube">
  <h2>YouTube Channel Analytics</h2>
  <p>Connected channel ke views, watch time, average view duration, subscribers, likes aur comments dekhein. OAuth credentials baad mein add kiye ja sakte hain.</p>
  <div class="actions"><label for="youtubeAnalyticsDays">Date range</label><select id="youtubeAnalyticsDays"><option value="7">Last 7 days</option><option value="28" selected>Last 28 days</option><option value="90">Last 90 days</option></select><button id="loadYoutubeAnalytics" type="button">Load channel analytics</button></div>
- <p id="youtubeAnalyticsNotice" class="muted" role="status"></p><pre id="youtubeAnalyticsOutput" hidden></pre>
+ <p id="youtubeAnalyticsLegacyNotice" class="muted" role="status"></p><pre id="youtubeAnalyticsOutput" hidden></pre>
 </section>
 
 </main>
   <script src="/static/app.js"></script>
+  <script src="/static/premium_dashboard.js" defer></script>
+  <script src="/static/unified_automation.js" defer></script>
+  <script src="/static/sintu_video_library.js?v=1" defer></script>
+  <script src="/static/agent_catalog.js" defer></script><script src="/static/automation_engines.js?v=1" defer></script>
   <script src="/static/editor_history.js"></script>
   <script src="/static/production_studio.js"></script>
   <script src="/static/offline_media.js"></script>
   <script src="/static/editor_draft.js"></script>
   <script src="/static/register-sw.js"></script>
+  <script src="/static/guide_agent_drawer.js?v=1" defer></script>
 </body>
 </html>
