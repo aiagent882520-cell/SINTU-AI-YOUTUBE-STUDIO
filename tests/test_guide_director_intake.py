@@ -26,3 +26,22 @@ def test_new_chat_resets_intake_and_plan_approval_state():
     source = (ROOT / "app" / "static" / "guide_agent_drawer.js").read_text(encoding="utf-8")
     assert "guideHistory=[];planReady=false" in source
     assert "Requirements interview · production अभी शुरू नहीं हुई" in source
+
+
+def test_server_enforces_guide_director_interview_and_safety_policy():
+    source = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
+    route = source.split('@app.post("/api/studio-flow/guide/chat")', 1)[1].split("\\n\\n@", 1)[0]
+    assert "You are SINTU Guide Director" in route
+    assert "exactly ONE concise, high-value question" in route
+    assert "Do not start any production, enqueue agents" in route
+    assert "FORMAT_ID:" in route and "PLAN_READY: YES" in route
+    assert "source-linked documentary evidence" in route
+    assert "Publishing always requires a separate explicit Owner approval" in route
+    assert "guide_knowledge_prompt()" in route
+
+
+def test_guide_chat_frontend_sends_user_message_to_server_policy():
+    source = (ROOT / "app" / "static" / "guide_agent_drawer.js").read_text(encoding="utf-8")
+    assert "const userMessage = message;" in source
+    assert "specialist outputs" in source
+    assert "अपने-आप final MP4 render या publish नहीं करता" in source
