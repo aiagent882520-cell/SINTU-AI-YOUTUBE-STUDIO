@@ -66,6 +66,15 @@ async function timeline(){let d=await api(tb());let el=$("clips");el.replaceChil
 run("loadTimeline",async()=>{await assets();await timeline()});
 run("attach",async()=>{let asset=$("assetPicker").value;if(bridgePhoto && !asset){let d=await api(base()+"/image",{method:"POST",headers:{"Content-Type":bridgePhoto.type},body:bridgePhoto});asset=d.asset_id;}await api(base()+"/attach",json("POST",{asset_id:asset,track_code:$("track").value,start_s:Number($("start").value),duration_s:Number($("clipDuration").value),scene_id:sid||null}));await timeline()});
 for(let k of ["undo","redo"])run(k,async()=>{await api(tb()+"/"+k,{method:"POST"});await timeline()});
+run("subtitleExportBtn",async()=>{
+  if(!pid)throw Error("पहले project चुनें");
+  const lines=$("subtitleLines").value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+  if(!lines.length)throw Error("हर subtitle अलग line में लिखें");
+  const total=Number($("subtitleDuration").value);if(!Number.isFinite(total)||total<=0)throw Error("Valid total audio duration भरें");
+  const cues=lines.map((text,index)=>({start_s:index*total/lines.length,end_s:(index+1)*total/lines.length,text}));
+  const result=await api("/api/audio-subtitles/projects/"+pid+"/subtitles/export",json("POST",{cues,audio_duration_s:total,font:"Noto Sans Devanagari",size:48,color:"white",position:"bottom",outline:2}));
+  $("subtitleStatus").textContent="SRT/VTT saved; subtitle clip added to S1. "+cues.length+" timed cues. Render MP4 to burn captions.";await assets();await timeline();
+});
 run("exportBtn",async()=>{let url=base()+"/export?aspect="+enc($("exportAspect").value)+"&quality="+enc($("quality").value);$("exportStatus").textContent="Rendering and verifying; this can take several minutes. Keep page open.";try{let r=await fetch(url,{method:"POST",credentials:"same-origin"});if(!r.ok){let d=await r.json().catch(()=>({}));throw Error(JSON.stringify(d.detail||r.status))}let blob=await r.blob(),u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download="sintu-studio-"+pid+".mp4";a.click();setTimeout(()=>URL.revokeObjectURL(u),60000);$("exportStatus").textContent="Verified MP4 received."}catch(e){$("exportStatus").textContent=e.message;throw e}});
 
 async function poll(url,progress,meter){for(let n=0;n<1800;n++){let j=await api(url);$(progress).textContent=j.message||j.status;$(meter).value=j.progress||0;if(j.status==="failed")throw Error(j.error||j.message||"Job failed");if(j.status==="completed")return j;await new Promise(r=>setTimeout(r,2000))}throw Error("Job still running; check library later")}
