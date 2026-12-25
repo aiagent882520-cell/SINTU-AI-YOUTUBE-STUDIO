@@ -89,7 +89,7 @@
   const request = async (url, options={}) => {const r=await fetch(url,{credentials:"same-origin",...options});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof data.detail==="string"?data.detail:"Request failed ("+r.status+")");return data;};
   const post = (data, signal) => ({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),signal});
   const fileAsDataUrl = file => new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("Watermark PNG पढ़ा नहीं जा सका।"));reader.readAsDataURL(file);});
-  const startConfirmations = new Set(["बनाएं","बनाओ","banao","banaye","banado","start","ok","ok start","yes","ha","haan","shuru","shuru karo","go","create"]);
+  const startConfirmations = new Set(["बनाएं","बनाएँ","बनाओ","banao","banaye","banado","start","ok","ok start","yes","ha","haan","shuru","shuru karo","go","create"]);
   const isStartConfirmation = value => startConfirmations.has(String(value||"").normalize("NFKC").toLocaleLowerCase("hi-IN").trim().replace(/[.!?।]+$/u,"").replace(/\s+/g," "));
   $("sgStop").onclick=()=>{if(controller){controller.abort();status("Request stopped locally; server may still finish.");}};
   async function send(){
