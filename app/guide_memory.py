@@ -143,7 +143,7 @@ def classify_intent(message: str, plan: dict) -> str:
         return "BRAINSTORM"
     if re.search(r"(error|failed|problem|issue|काम नहीं|नहीं चल|ट्रबल|help|कैसे ठीक|समस्या|not working)", value):
         return "TECH_HELP"
-    if re.search(r"(video|वीडियो|short|reel|documentary|फिल्म|फिल्म बन|वीडियो बन|youtube|यूट्यूब|production plan)", value):
+    if re.search(r"(video|वीडियो|short|reel|documentary|डॉक्यूमेंट्री|फिल्म|फिल्म बन|वीडियो बन|youtube|यूट्यूब|production plan)", value):
         return "NEW_VIDEO_PLAN"
     return "GENERAL_CHAT"
 

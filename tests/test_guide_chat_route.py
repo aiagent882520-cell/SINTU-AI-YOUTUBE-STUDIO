@@ -41,7 +41,7 @@ def test_guide_chat_loads_preferences_for_authenticated_owner(monkeypatch, tmp_p
     )
 
     result = asyncio.run(main.studio_guide_chat(FakeRequest({
-        "message": "भारत की अर्थव्यवस्था पर डॉक्यूमेंट्री बनाओ",
+        "message": "भारत की अर्थव्यवस्था समझाओ",
         "history": [],
     })))
 

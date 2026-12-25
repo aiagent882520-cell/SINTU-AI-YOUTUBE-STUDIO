@@ -246,6 +246,7 @@ def test_guide_v2_general_chat_is_not_routed_to_production_plan():
     from pathlib import Path
 
     assert guide_memory.classify_intent("Explain inflation in simple Hindi", {}) == "GENERAL_CHAT"
+    assert guide_memory.classify_intent("भारत की अर्थव्यवस्था पर डॉक्यूमेंट्री बनाओ", {}) == "NEW_VIDEO_PLAN"
     assert guide_memory.classify_intent("brainstorm video ideas", {}) == "BRAINSTORM"
     assert guide_memory.classify_intent("video render failed", {}) == "TECH_HELP"
     source = Path("app/main.py").read_text(encoding="utf-8")
