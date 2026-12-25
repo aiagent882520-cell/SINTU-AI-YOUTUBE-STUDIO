@@ -126,16 +126,15 @@ def classify_intent(message: str, plan: dict) -> str:
         return "STATUS_CHECK"
     if re.search(r"\b(cancel|stop|रोक|बंद करो|cancel job)\b", value):
         return "TROUBLESHOOT"
-    if plan and re.search(r"(9\s*:\s*16|16\s*:\s*9|1\s*:\s*1|\b2d\b|\b3d\b|pratham|priyamvada|voice|format|duration|मिनट|वॉइस|आवाज़|आस्पेक्ट)", value):
+    if plan and re.search(r"(9\s*:\s*16|16\s*:\s*9|1\s*:\s*1|\b2d\b|\b3d\b|pratham|priyamvada|voice|format|duration|मिनट|वॉइस|आवाज़|आस्पेक्ट|short|long|reel)", value):
         return "MODIFY_PLAN"
-    if re.search(r"(video|वीडियो|short|reel|documentary|documentary|फिल्म|फिल्म बन|वीडियो बन|youtube|यूट्यूब|production plan)", value):
-        return "NEW_VIDEO_PLAN"
     if re.search(r"(brainstorm|ideas|idea|आइडिया|विचार|सोचो|suggest)", value):
         return "BRAINSTORM"
-    if re.search(r"(error|failed|problem|issue|काम नहीं|नहीं चल|ट्रबल|help|कैसे ठीक|समस्या)", value):
+    if re.search(r"(error|failed|problem|issue|काम नहीं|नहीं चल|ट्रबल|help|कैसे ठीक|समस्या|not working)", value):
         return "TECH_HELP"
+    if re.search(r"(video|वीडियो|short|reel|documentary|फिल्म|फिल्म बन|वीडियो बन|youtube|यूट्यूब|production plan)", value):
+        return "NEW_VIDEO_PLAN"
     return "GENERAL_CHAT"
-
 
 def modify_plan(plan: dict, message: str) -> tuple[dict, list[str]]:
     updated = dict(plan or {})
