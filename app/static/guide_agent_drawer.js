@@ -24,7 +24,7 @@
     <p id="sgFileName"></p>
     <label>Message <textarea id="sgInput" rows="3" placeholder="Topic, prompt, script ya sawaal…"></textarea></label>
     <div class="sgActions"><button id="sgSend" type="button">Send ↵</button><button id="sgStop" type="button" disabled>■ Stop</button><button id="sgNew" type="button">New chat</button></div>
-    <div class="sgActions"><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT खोलें ↗</a><a href="/studio-flow">Media Studio खोलें</a></div>
+    <div class="sgActions"><a href="/studio-flow">Media Studio खोलें</a></div>
     <details><summary>Guided Full Automation</summary><label>Automation engine <select id="sgEngine"><option value="21">Agent 1 — 21 Automation</option><option value="61">Agent 2 — 61 Full Automation</option></select></label><button type="button" id="sgAuto">Start selected automation</button><button type="button" id="sgCancel" disabled>Stop run</button><progress id="sgProgress" max="61" value="0"></progress><p id="sgAutoStatus" role="status"></p><p>Progress comes from the saved SQLite ledger. Owner approval remains required before publishing.</p></details><p id="sgStatus" role="status"></p>`;
   const style = document.createElement("style");
   style.textContent = `
@@ -121,7 +121,7 @@
         if(selectedLanguage==="bilingual"){throw new Error("Auto Film अभी Hindi या English में से एक भाषा स्वीकार करता है; Bilingual mode अभी उपलब्ध नहीं है।");}
         const voice=selectedVoice==="priyamvada"?"priyamvada":"pratham";
         const language=selectedLanguage==="english"?"english":"hindi";
-        const startOptions=post({topic,video_format:videoFormat,target_duration_minutes:durationMinutes,language,tone:"cinematic documentary",provider:"groq",visual_style:visualStyle,voice,rate:"+0%",aspect});
+        const startOptions=post({topic,video_format:videoFormat,target_duration_minutes:durationMinutes,language,tone:"cinematic documentary",provider:"auto",visual_style:visualStyle,voice,rate:"+0%",aspect});
         startOptions.headers["X-SINTU-Owner-Zero-Cost-Confirm"]="yes";
         const started=await request("/api/phase2/auto-film",startOptions);
         autoRun=started.job_id;autoKind="auto-film";log("Guide Director","Real Auto Film job queue हुआ। Job ID: "+autoRun+" · "+videoFormat+" · "+visualStyle.toUpperCase()+" · "+aspect+". यह existing Phase 1/2 pipeline चलाएगा। AI image quota/licensed asset, voice या FFmpeg readiness में समस्या हुई तो job fail होगा; fake MP4 नहीं बनेगा। Publishing अलग Owner approval के बिना बंद है।");
