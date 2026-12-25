@@ -127,3 +127,13 @@ def test_guide_and_studio_scripts_have_static_cache_busting():
     studio = Path("app/static/studio_flow.html").read_text(encoding="utf-8")
     assert re.search(r'<script\s+src="/static/guide_agent_drawer\.js\?v=[^"]+"', dashboard)
     assert re.search(r'<script\s+src="/static/studio_flow\.js\?v=[^"]+"', studio)
+
+
+
+def test_guide_director_prompt_requires_clean_final_plan_ready_marker():
+    from pathlib import Path
+
+    source = Path("app/main.py").read_text(encoding="utf-8")
+    assert "CRITICAL OUTPUT CONTRACT" in source
+    assert r"PLAN_READY: YES\n" in source
+    assert "PLAN_READY: YES. " not in source
