@@ -93,7 +93,7 @@
     finally{$("sgPrefSave").disabled=false;}
   };
   $("sgClose").onclick=()=>{panel.hidden=true;};
-  $("sgNew").onclick=()=>{if(busy||autoBusy)return;conversation=null;guideHistory=[];planReady=false;activePlan={};$("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";status("");welcome();};
+  $("sgNew").onclick=async()=>{if(busy||autoBusy)return;try{await request("/api/studio-flow/guide/reset",{method:"POST"});}catch(error){status("New chat reset failed: "+error.message);return;}conversation=null;guideHistory=[];planReady=false;activePlan={};$("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";status("");welcome();};
   $("sgFile").onchange=()=>{$("sgFileName").textContent=$("sgFile").files[0]?.name||"";};
   const request = async (url, options={}) => {const r=await fetch(url,{credentials:"same-origin",...options});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof data.detail==="string"?data.detail:"Request failed ("+r.status+")");return data;};
   const post = (data, signal) => ({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),signal});
@@ -166,7 +166,7 @@
     const isVideo=Boolean(file && (file.type.startsWith("video/") || /\.(mp4|mov|mkv|webm|avi)$/i.test(file.name)));
     if(file && file.size>(isVideo?256:15)*1024*1024){status(isVideo?"Video 256 MB से छोटी रखें।":"PDF 15 MB से छोटी रखें।");return;}
     busy=true;controller=new AbortController();const signal=controller.signal;
-    $("sgThinking").hidden=false;$("sgThinking").textContent="Thinking… · Groq ₹0 (Gemini Free fallback)";
+    $("sgThinking").hidden=false;$("sgThinking").style.animation="";$("sgThinking").textContent="Thinking… · Groq ₹0 (Gemini Free fallback)";
     $("sgSend").disabled=true;$("sgStop").disabled=false;$("sgNew").disabled=true;
     try{
       let message=input||"इस PDF का सारांश बताएं।";
@@ -264,11 +264,11 @@
         if(id){try{const cancelled=await request("/api/phase2/auto-film/"+encodeURIComponent(id)+"/cancel",{method:"POST"});log("Guide Director","Cancel request · "+(cancelled.status||"sent")+" · "+id);}catch(error){log("Guide Director","Cancel request failed: "+error.message);}}
         else{log("Guide Director","कोई saved job ID उपलब्ध नहीं है; cancel नहीं किया गया।");}
       }
-      if(result.provider){$("sgThinking").textContent="Ready · "+result.provider+" · ₹0";$("sgThinking").hidden=false;}
+      if(result.provider){$("sgThinking").textContent="Provider · "+result.provider+" · ₹0";$("sgThinking").style.animation="none";$("sgThinking").hidden=false;}
       $("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";
       status(planReady?"Plan ready · आपकी मंजूरी का इंतज़ार है":"");
-    }catch(e){status(e.name==="AbortError"?"Request stopped locally; server may still finish.":e.message);}
-    finally{busy=false;controller=null;$("sgSend").disabled=false;$("sgStop").disabled=true;$("sgNew").disabled=false;$("sgThinking").hidden=true;}
+    }catch(e){status(e.name==="AbortError"?"Request stopped locally; server may still finish.":e.message);$("sgThinking").textContent="Free AI request unavailable · "+e.message;$("sgThinking").style.animation="none";$("sgThinking").hidden=false;}
+    finally{busy=false;controller=null;$("sgSend").disabled=false;$("sgStop").disabled=true;$("sgNew").disabled=false;}
     if(shouldRunConfirmedStart){shouldRunConfirmedStart=false;$("sgInput").value="OK START";send();}
   }
 

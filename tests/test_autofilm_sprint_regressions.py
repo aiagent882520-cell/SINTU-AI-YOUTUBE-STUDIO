@@ -296,3 +296,25 @@ def test_guide_v2_owner_zero_cost_gate_and_no_external_handoff_are_preserved():
     assert 'for free_provider in ("groq", "gemini", "local")' in main
     assert "chatgpt.com" not in drawer
     assert "Google Flow" not in drawer
+
+
+
+def test_guide_new_chat_clears_plan_and_history_but_preserves_job_and_preferences(tmp_path, monkeypatch):
+    from app import guide_memory
+
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    plan = {
+        "topic": "भारत", "format_id": "youtube-long", "visual_style": "2d",
+        "aspect_ratio": "16:9", "duration_minutes": 5, "voice": "pratham",
+    }
+    guide_memory.save_turn("owner-reset", "create video", "plan", intent="NEW_VIDEO_PLAN",
+                           active_plan=plan, preferences={"voice": "Pratham"})
+    guide_memory.set_last_job("owner-reset", "e" * 32)
+    guide_memory.save_turn("owner-reset", "change to 3D", "updated", intent="MODIFY_PLAN",
+                           active_plan={**plan, "visual_style": "3d"}, preferences={"voice": "Priyamvada"})
+    guide_memory.reset_conversation("owner-reset")
+    session = guide_memory.load_session("owner-reset")
+    assert session["active_plan"] == {}
+    assert session["history"] == []
+    assert session["last_job_id"] == "e" * 32
+    assert session["preferences"] == {"voice": "Priyamvada"}

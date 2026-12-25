@@ -79,10 +79,21 @@ def save_turn(owner_key: str, user_text: str, assistant_text: str, *, intent: st
 
 
 def set_last_job(owner_key: str, job_id: str) -> None:
+    """Persist the job ID and consume the approved plan to prevent accidental duplicate starts."""
     ensure_schema()
     with _connect() as conn:
-        conn.execute("UPDATE guide_sessions SET last_job_id=?,updated_at=? WHERE owner_key=?",
+        conn.execute("UPDATE guide_sessions SET last_job_id=?,active_plan_json='{}',updated_at=? WHERE owner_key=?",
                      (job_id, datetime.now(timezone.utc).isoformat(), str(owner_key)))
+
+
+def reset_conversation(owner_key: str) -> None:
+    """Start a fresh owner chat while preserving preferences and the last job pointer."""
+    ensure_schema()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("UPDATE guide_sessions SET active_plan_json='{}',updated_at=? WHERE owner_key=?",
+                     (datetime.now(timezone.utc).isoformat(), str(owner_key)))
+        conn.execute("DELETE FROM guide_messages WHERE owner_key=?", (str(owner_key),))
 
 
 def extract_plan(text: str) -> dict:

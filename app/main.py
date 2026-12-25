@@ -6857,6 +6857,13 @@ async def studio_guide_save_job(request: Request):
     return {"saved": True, "job_id": job_id}
 
 
+@app.post("/api/studio-flow/guide/reset")
+def studio_guide_reset(request: Request):
+    _studio_owner(request)
+    guide_memory.reset_conversation(_studio_owner(request))
+    return {"reset": True, "last_job_preserved": True, "preferences_preserved": True}
+
+
 @app.get("/api/studio-flow/guide/status")
 def studio_guide_status(request: Request):
     _studio_owner(request)
