@@ -6716,7 +6716,10 @@ async def studio_guide_chat(request: Request):
     session = guide_memory.load_session(owner_key)
     plan = dict(session.get("active_plan") or {})
     preferences = get_guide_preferences(owner_id) if owner_id > 0 else {}
+    mode = str(data.get("mode") or "chat").strip().lower()
     intent = guide_memory.classify_intent(message, plan)
+    if mode == "task" and intent in {"GENERAL_CHAT", "BRAINSTORM"}:
+        intent = "NEW_VIDEO_PLAN"
     providers = resolve_runtime_providers()
     last_job_id = session.get("last_job_id")
     job = None
@@ -6776,7 +6779,7 @@ async def studio_guide_chat(request: Request):
         context_json = json.dumps({
             "active_plan": plan, "saved_preferences": preferences,
             "latest_autofilm_job": job_context, "health_capabilities": providers,
-            "intent": intent, "cost_mode": "₹0 only", "recent_conversation": session.get("history", [])[-12:],
+            "intent": intent, "mode": mode, "cost_mode": "₹0 only", "recent_conversation": session.get("history", [])[-12:],
         }, ensure_ascii=False)
         policy = (
             "You are SINTU Guide Director and Guide Agent, a natural context-aware Hindi/Hinglish/English assistant. Be concise, useful and conversational. "
@@ -6881,3 +6884,17 @@ def studio_guide_status(request: Request):
     if not job:
         return {"job": None, "job_id": job_id, "message": "Saved job record not found."}
     return {"job": {key: job.get(key) for key in ("job_id", "status", "progress", "message", "error", "verified_mp4", "updated_at")}}
+
+
+
+@app.get("/api/studio-flow/guide/history")
+def studio_guide_history(request: Request):
+    """Return the authenticated Owner's persisted recent Guide messages."""
+    owner_key = _studio_owner(request)
+    session = guide_memory.load_session(owner_key)
+    return {
+        "messages": session.get("history", []),
+        "active_plan": session.get("active_plan", {}),
+        "last_job_id": session.get("last_job_id"),
+        "preferences": session.get("preferences", {}),
+    }

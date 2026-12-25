@@ -319,3 +319,33 @@ def test_guide_new_chat_clears_plan_and_history_but_preserves_job_and_preference
     assert session["history"] == []
     assert session["last_job_id"] == "e" * 32
     assert session["preferences"] == {"voice": "Priyamvada"}
+
+
+def test_unified_sintu_ai_mobile_chat_task_composer_and_navigation():
+    from pathlib import Path
+
+    drawer = Path("app/static/guide_agent_drawer.js").read_text(encoding="utf-8")
+    index = Path("app/static/index.html").read_text(encoding="utf-8")
+    main = Path("app/main.py").read_text(encoding="utf-8")
+    assert 'id="sgChatMode"' in drawer and 'id="sgTaskMode"' in drawer
+    assert 'class="sgComposer"' in drawer
+    assert 'id="sgAttach"' in drawer and 'id="sgMic"' in drawer
+    assert 'id="sgSend"' in drawer and 'id="sgStop"' in drawer
+    assert 'id="sgSidebar"' in drawer
+    assert 'href="/photos"' in drawer and 'href="/studio-flow"' in drawer
+    assert 'guide_agent_drawer.js?v=20261225-7' in index
+    assert 'mode:guideMode' in drawer and 'mode == "task"' in main
+    assert '/api/studio-flow/guide/history' in main and 'sgHistory' in drawer
+    assert "chatgpt.com" not in drawer and "Google Flow" not in drawer
+    assert "Pro 🔒" in drawer and "Free ₹0" in drawer
+
+
+def test_unified_sintu_ai_chat_task_mode_and_mic_permissions():
+    from pathlib import Path
+
+    drawer = Path("app/static/guide_agent_drawer.js").read_text(encoding="utf-8")
+    assert 'placeholder="Ask SINTU AI..."' in drawer
+    assert 'placeholder="Describe video task..."' in drawer
+    assert 'window.SpeechRecognition||window.webkitSpeechRecognition' in drawer
+    assert 'event.error==="not-allowed"' in drawer
+    assert 'Visual inspection is not available through the current configured free-provider route' in drawer
