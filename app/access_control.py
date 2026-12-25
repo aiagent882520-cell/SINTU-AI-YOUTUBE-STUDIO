@@ -97,7 +97,7 @@ def ensure_schema(conn) -> None:
 
 
 def feature_for_path(path: str) -> str | None:
-    if path == "/":
+    if path in {"/", "/index.html", "/dashboard"}:
         return "dashboard"
     for prefix, feature in _ROUTE_FEATURES:
         if path == prefix or path.startswith(prefix + "/"):
