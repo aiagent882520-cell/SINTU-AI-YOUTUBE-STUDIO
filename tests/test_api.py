@@ -154,7 +154,7 @@ def test_invalid_prompt_is_rejected(tmp_path, monkeypatch):
 
 def test_installable_app_shell(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
-    page = client.get("/")
+    page = client.get("/dashboard")
     assert page.status_code == 200
     assert 'rel="manifest"' in page.text
     assert 'id="adminBackupCreate"' in page.text
@@ -2775,7 +2775,7 @@ def test_complete_production_catalog_and_project_studio(tmp_path, monkeypatch):
     assert formats["3d-animation"]["stage"] == "prompt_and_storyboard"
     assert len(data["pipeline"]) == 8
     assert {item["id"] for item in data["presets"]} >= {"mystery-short", "documentary", "faceless"}
-    page = client.get("/")
+    page = client.get("/dashboard")
     assert 'id="productionStudio"' in page.text
     assert "/static/production_studio.js" in page.text
     assert "/static/production_studio.css" in page.text
@@ -2836,7 +2836,7 @@ def test_production_project_input_limits_and_bad_ids(tmp_path, monkeypatch):
 
 def test_production_studio_has_direct_generation_action(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
-    page = client.get("/")
+    page = client.get("/dashboard")
     assert page.status_code == 200
     assert 'id="generateProductionPackage"' in page.text
     script = client.get("/static/production_studio.js")
@@ -4068,7 +4068,7 @@ def test_agent_system_status_endpoint_reports_catalog_and_run_health(tmp_path, m
 
 def test_dashboard_exposes_agent_operations_panel(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
-    page = client.get("/")
+    page = client.get("/dashboard")
     assert page.status_code == 200
     assert 'id="agentOperationsPanel"' in page.text
     assert 'id="agentSystemSummary"' in page.text
@@ -4156,7 +4156,7 @@ def test_scene_aligned_hindi_subtitle_splitter_preserves_order_and_scene_count()
 
 def test_render_ui_exposes_enabled_per_scene_subtitle_input(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
-    page = client.get("/").text
+    page = client.get("/dashboard").text
     assert 'id="renderSubtitles"' in page
     assert 'one line per scene or clip' in page
     assert 'id="renderSubtitles" rows="4" maxlength="25000"' in page
@@ -4168,7 +4168,7 @@ def test_render_ui_exposes_enabled_per_scene_subtitle_input(tmp_path, monkeypatc
 
 def test_render_ui_exposes_sound_effect_controls_and_subtitles(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
-    page = client.get("/").text
+    page = client.get("/dashboard").text
     assert 'id="renderSoundEffects" type="checkbox" checked' in page
     assert 'id="renderSfxVolume" type="range"' in page
     assert "whoosh, impact, wind, water, footsteps" in page
@@ -4219,7 +4219,7 @@ def test_render_api_routes_2d_cartoon_format_through_procedural_animation(tmp_pa
 
 def test_main_render_ui_exposes_2d_animation_format_options(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
-    page = client.get("/").text
+    page = client.get("/dashboard").text
     assert 'id="renderFormat"' in page
     script = client.get("/static/app.js").text
     assert 'populateRenderFormatOptions' in script
