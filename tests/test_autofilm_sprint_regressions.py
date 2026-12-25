@@ -103,7 +103,7 @@ def test_guide_director_complete_structured_plan_enables_start_without_ready_mar
     assert "DURATION_MINUTES" in helper
     assert "Production Plan तैयार है" in helper
     assert "const approvedPlan=latestApprovedPlan()" in source
-    assert "planReady=isProductionPlanReady(result.output)" in source
+    assert "planReady=Boolean(result.plan_ready)||isProductionPlanReady(result.output)" in source
     assert 'startButton.textContent="शुरू करें · Start Video (₹0)"' in source
     assert 'startButton.addEventListener("click",()=>{if(autoBusy||busy)return;$("sgInput").value="OK START";send();})' in source
     assert 'startOptions.headers["X-SINTU-Owner-Zero-Cost-Confirm"]="yes"' in source

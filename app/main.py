@@ -6788,8 +6788,8 @@ async def studio_guide_chat(request: Request):
         if intent == "NEW_VIDEO_PLAN":
             task = (
                 "Collect only the most important missing video choice with ONE short question. Reuse context and saved preferences. "
-                "When ready, output a compact plan and final exact fields: TOPIC: ...\nFORMAT_ID: ...\nVISUAL_STYLE: 2d|3d\n"
-                "ASPECT_RATIO: 9:16|16:9\nDURATION_MINUTES: integer\nVOICE: pratham|priyamvada\nPLAN_READY: YES. "
+                "CRITICAL OUTPUT CONTRACT: when ready, output a compact plan and final exact fields: TOPIC: ...\nFORMAT_ID: ...\nVISUAL_STYLE: 2d|3d\n"
+                "ASPECT_RATIO: 9:16|16:9\nDURATION_MINUTES: integer\nVOICE: pratham|priyamvada\nPLAN_READY: YES\n"
                 "Do not output a long script. Never invent unsupported format IDs. If incomplete, ask one concise question and do not emit PLAN_READY: YES."
             )
         elif intent == "BRAINSTORM":
