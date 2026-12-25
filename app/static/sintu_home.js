@@ -232,7 +232,16 @@
   $("logoutButton").addEventListener("click", async () => {
     try { await request("/api/auth/logout",{method:"POST"}); } finally { location.replace("/login"); }
   });
-  $("providerButton").addEventListener("click",()=>{showProfile();});
+  $("providerButton").addEventListener("click",()=>{
+    const menu=$("providerMenu"); menu.hidden=!menu.hidden;
+    $("providerButton").setAttribute("aria-expanded",String(!menu.hidden));
+  });
+  $("providerMenu").addEventListener("click",e=>{
+    const choice=e.target.closest("[data-provider-choice]"); if(!choice)return;
+    $("providerMenu").hidden=true; $("providerButton").setAttribute("aria-expanded","false");
+    if(choice.dataset.providerChoice==="pro") $("chatStatus").textContent="Pro is locked. Paid APIs remain disabled until the Owner explicitly enables paid upgrades after revenue confirmation.";
+    else $("chatStatus").textContent="Free provider route selected for display: "+choice.textContent+". The server controls the actual configured provider and fallback.";
+  });
   $("upgradeButton").addEventListener("click",()=>{$("chatStatus").textContent="Pro is locked. Paid APIs remain disabled until the Owner explicitly enables paid upgrades after revenue confirmation.";});
   $("micButton").addEventListener("click",()=>{
     const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
