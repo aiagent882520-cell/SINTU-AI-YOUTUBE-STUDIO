@@ -176,6 +176,9 @@ def _watermark_filter(text: str = "SINTU AI", position: str = "bottom_right", op
 
 class RenderVideoRequest(BaseModel):
     aspect: str = Field(default="landscape", pattern=r"^(portrait|landscape|square)$")
+    video_format: str | None = Field(default=None, pattern=r"^(short|long|documentary|film|series)$")
+    visual_style: str | None = Field(default=None, pattern=r"^(2d|3d)$")
+    voice: str | None = Field(default=None, pattern=r"^(pratham|priyamvada)$")
     camera_moves: list[str] = Field(default_factory=list, max_length=80)
     engine_mode: str = Field(default="phone", pattern=r"^(phone|self_hosted_gpu|pro_api)$")
     watermark_text: str = Field(default="SINTU AI", max_length=60)
@@ -1929,7 +1932,9 @@ def render_final_video(project_id: str, payload: RenderVideoRequest, request: Re
             "ai_video_generated": payload.engine_mode == "self_hosted_gpu",
             "image_sources": image_sources,
             "topic": project.get("topic", "Untitled documentary"),
-            "visual_style": project.get("output", {}).get("visual_style", "2d"),
+            "visual_style": payload.visual_style or project.get("output", {}).get("visual_style", "2d"),
+            "video_format": payload.video_format,
+            "selected_voice": payload.voice,
             "watermark_text": watermark_text, "watermark_position": payload.watermark_position,
             "watermark_opacity": payload.watermark_opacity, "engine_mode": payload.engine_mode,
             "aspect": payload.aspect, "width": width, "height": height, "fps": fps,
@@ -2098,7 +2103,9 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
         _check_auto_film_cancelled(job_id)
         rendered = render_final_video(
             project_id, RenderVideoRequest(
-                aspect=payload.aspect, watermark_text=payload.watermark_text,
+                aspect=payload.aspect, video_format=payload.video_format,
+                visual_style=payload.visual_style, voice=payload.voice,
+                watermark_text=payload.watermark_text,
                 watermark_position=payload.watermark_position,
                 watermark_opacity=payload.watermark_opacity,
                 watermark_logo_data=payload.watermark_logo_data,
