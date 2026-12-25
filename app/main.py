@@ -6701,6 +6701,7 @@ async def studio_guide_growth(request: Request):
 @app.post("/api/studio-flow/guide/chat")
 async def studio_guide_chat(request: Request):
     _studio_owner(request)
+    owner_id = _conversation_owner_id(request)
     try:
         data = await request.json()
     except Exception:
