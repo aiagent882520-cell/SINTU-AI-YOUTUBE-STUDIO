@@ -42,4 +42,5 @@ def test_guide_chat_loads_preferences_for_authenticated_owner(monkeypatch):
     assert observed["owner_id"] == 27
     assert result["output"] == "नमस्ते। आपका विषय क्या है?"
     assert result["provider"] == "groq"
-    assert result["executed"] is False
+    assert result["published"] is False
+    assert result["live_research"] is False
