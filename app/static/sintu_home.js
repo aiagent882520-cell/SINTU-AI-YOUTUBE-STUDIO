@@ -96,9 +96,12 @@
     $("providerReadiness").textContent = "Loading live /api/health data…";
     $("profileStatus").textContent = "";
     try {
-      const [health, session, prefsResult] = await Promise.all([
-        request("/api/health"), request("/api/auth/session"), request("/api/guide/preferences")
+      const [health, session] = await Promise.all([
+        request("/api/health"), request("/api/auth/session")
       ]);
+      let prefsResult = {};
+      try { prefsResult = await request("/api/guide/preferences"); }
+      catch (preferencesError) { $("profileStatus").textContent = "Watermark preferences could not be loaded: " + preferencesError.message; }
       state.health = health; state.session = session; state.preferences = prefsResult.preferences || {};
       $("ownerName").textContent = session.is_owner ? "Sintu Kumar" : (session.username || "Signed-in user");
       $("ownerRole").textContent = (session.role || "Unknown role") + (session.authenticated ? " · Authenticated" : " · Local session");
