@@ -4753,3 +4753,30 @@ def test_production_run_youtube_analytics_sync_enforces_lifecycle_and_date_range
     )
     assert oversized_range.status_code == 422
     assert "365 days" in oversized_range.json()["detail"]
+
+
+def test_native_sintu_home_and_legacy_dashboard_routes_are_separate_and_uncached(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "Hi Sintu, what's on your mind?" in home.text
+    assert 'id="menuButton"' in home.text
+    assert 'id="chatMode"' in home.text and 'id="taskMode"' in home.text
+    assert 'id="composer"' in home.text
+    assert "/static/sintu_home.css?v=20261225-9" in home.text
+    assert "/static/sintu_home.js?v=20261225-9" in home.text
+    assert "premium-dashboard" not in home.text
+    assert "Home | Tools | Projects | Profile" not in home.text
+    assert "guide_agent_drawer.js" not in home.text
+    assert "no-store" in home.headers["cache-control"]
+
+    legacy = client.get("/dashboard")
+    assert legacy.status_code == 200
+    assert 'id="premiumDashboard"' in legacy.text or 'class="premium-dashboard"' in legacy.text
+    assert "no-store" in legacy.headers["cache-control"]
+
+    index_document = client.get("/index.html")
+    assert index_document.status_code == 200
+    assert "Hi Sintu, what's on your mind?" in index_document.text
+    assert "no-store" in index_document.headers["cache-control"]
