@@ -610,6 +610,10 @@ def test_edge_tts_failure_returns_json_safe_reason_after_three_attempts(monkeypa
             yield {}
 
     monkeypatch.setitem(sys.modules, "edge_tts", types.SimpleNamespace(Communicate=FakeCommunicate))
+    def unavailable_piper(*args):
+        raise phase2_studio.HTTPException(status_code=503, detail="Piper unavailable")
+    monkeypatch.setattr(phase2_studio, "_generate_piper_mp3", unavailable_piper)
+    monkeypatch.setattr(phase2_studio.shutil, "which", lambda executable: None)
     monkeypatch.setattr("time.sleep", lambda seconds: None)
     with pytest.raises(phase2_studio.HTTPException) as exc:
         phase2_studio._generate_edge_mp3_with_boundaries(
