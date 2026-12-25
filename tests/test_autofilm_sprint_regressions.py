@@ -411,3 +411,23 @@ def test_native_home_preserves_zero_cost_paid_lock_and_no_external_ai_handoff():
     assert "zero_cost_owner_autofilm_allowed" in main
     assert "chatgpt.com" not in index + script
     assert "Google Flow" not in index + script
+
+
+def test_local_owner_profile_preferences_have_stable_id_without_authentication():
+    from types import SimpleNamespace
+    from app import guide_preferences
+
+    local_owner = SimpleNamespace(state=SimpleNamespace(user={
+        "id": 0, "is_owner": True, "username": "local", "role": "admin",
+    }))
+    assert guide_preferences._owner_id(local_owner) == 1
+
+    anonymous = SimpleNamespace(state=SimpleNamespace(user={
+        "id": 0, "is_owner": False,
+    }))
+    try:
+        guide_preferences._owner_id(anonymous)
+    except HTTPException as exc:
+        assert exc.status_code == 401
+    else:
+        raise AssertionError("An anonymous non-owner must not access owner watermark settings")
