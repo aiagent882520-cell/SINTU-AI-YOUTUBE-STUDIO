@@ -17,6 +17,7 @@ import re
 import sqlite3
 import subprocess
 import shlex
+import shutil
 import tempfile
 import uuid
 import urllib.error
@@ -28,7 +29,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import phase1_studio
+from . import phase1_studio, durable_render_queue
 from .render_verifier import verify_render
 from . import comfyui_client, image_generator, video_generator
 
@@ -45,6 +46,14 @@ _RENDER_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sintu-r
 _RENDER_JOBS: dict[str, dict] = {}
 _RENDER_JOBS_LOCK = Lock()
 _RENDER_LOCAL = local()
+
+
+def _persist_auto_film_job(job_id: str) -> None:
+    with _RENDER_JOBS_LOCK:
+        snapshot = dict(_RENDER_JOBS.get(job_id) or {})
+    if snapshot:
+        durable_render_queue.save_auto_film_job(snapshot)
+
 
 
 def _check_auto_film_cancelled(job_id: str | None = None) -> None:
@@ -72,6 +81,7 @@ def _job_progress_step(message: str) -> None:
         if job:
             job["progress"] = min(base + span, base + int(span * completed / total))
             job["message"] = message
+    _persist_auto_film_job(job_id)
 
 
 VOICE_MAP = {
@@ -223,6 +233,10 @@ class AutoFilmRequest(BaseModel):
     voice: str = Field(default="pratham", pattern=r"^(pratham|priyamvada)$")
     rate: str = Field(default="+0%", pattern=r"^[+-](?:[0-9]|[1-9][0-9]|100)%$")
     aspect: str = Field(default="landscape", pattern=r"^(landscape|portrait)$")
+    watermark_text: str = Field(default="SINTU AI", max_length=60)
+    watermark_position: str = Field(default="bottom_right", pattern=r"^(top_left|top_right|bottom_left|bottom_right)$")
+    watermark_opacity: float = Field(default=0.75, ge=0.1, le=1.0)
+    watermark_logo_data: str = Field(default="", max_length=7_000_000)
 
 
 def _tts_provider_label() -> str:
@@ -563,6 +577,38 @@ def _generate_piper_mp3(text: str, voice: str, rate: str, output: Path) -> tuple
         raw.unlink(missing_ok=True)
 
 
+def _generate_local_voice_fallback(text: str, voice: str, rate: str, output: Path, edge_error: str) -> tuple[int, list[dict]]:
+    """Use matching Hindi Piper first; eSpeak NG is only a clearly labelled Pratham fallback."""
+    try:
+        result = _generate_piper_mp3(text, voice, rate, output)
+        _RENDER_LOCAL.voice_fallback_notice = "Edge TTS असफल हुआ; matching Hindi Piper voice से offline narration बनाई गई।"
+        return result
+    except HTTPException as piper_error:
+        if voice != VOICE_MAP["pratham"]:
+            raise HTTPException(status_code=503, detail=f"Edge TTS और Priyamvada के matching Piper model दोनों असफल/अनुपलब्ध हैं। eSpeak fallback से speaker बदलना सुरक्षित नहीं होगा। Edge: {edge_error[:160]} · Piper: {str(piper_error.detail)[:160]}") from None
+    executable = shutil.which("espeak-ng") or shutil.which("espeak")
+    if not executable:
+        raise HTTPException(status_code=503, detail=f"Edge TTS और Piper असफल हुए; eSpeak NG भी उपलब्ध नहीं है। {edge_error[:180]}") from None
+    wav = output.with_suffix(".espeak.wav")
+    try:
+        probe = subprocess.run([executable, "--voices=hi"], capture_output=True, text=True, timeout=10, check=False)
+        if probe.returncode != 0 or not any(line.split() and line.split()[1].lower() == "hi" for line in probe.stdout.splitlines()[1:]):
+            raise ValueError("Hindi voice pack missing")
+        subprocess.run([executable, "-v", "hi", "-s", "135", "-w", str(wav), "--stdin"],
+                       input=text + "\n", text=True, capture_output=True, timeout=180, check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav), "-codec:a", "libmp3lame", "-q:a", "3", str(output)],
+                       capture_output=True, timeout=90, check=True)
+        if not output.is_file() or output.stat().st_size < 128:
+            raise ValueError("empty eSpeak MP3")
+        _RENDER_LOCAL.voice_fallback_notice = "Edge TTS और Piper उपलब्ध नहीं हुए; eSpeak NG की synthetic Hindi male voice उपयोग हुई। आवाज़ Pratham neural voice नहीं है; सुनकर जाँचें।"
+        return output.stat().st_size, []
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        output.unlink(missing_ok=True)
+        raise HTTPException(status_code=503, detail=f"Edge TTS, Piper और eSpeak NG fallback असफल: {type(exc).__name__}.") from None
+    finally:
+        wav.unlink(missing_ok=True)
+
+
 def _generate_edge_mp3_with_boundaries(text: str, voice: str, rate: str, output: Path) -> tuple[int, list[dict]]:
     if os.getenv("SINTU_TTS_ENGINE", "edge").strip().lower() == "piper":
         return _generate_piper_mp3(text, voice, rate, output)
@@ -570,7 +616,7 @@ def _generate_edge_mp3_with_boundaries(text: str, voice: str, rate: str, output:
     try:
         import edge_tts
     except ImportError:
-        raise HTTPException(status_code=503, detail="edge-tts इंस्टॉल नहीं है। requirements.txt install करें।") from None
+        return _generate_local_voice_fallback(text, voice, rate, output, "edge_tts module missing")
 
     boundaries = []
     last_error = None
@@ -611,11 +657,8 @@ def _generate_edge_mp3_with_boundaries(text: str, voice: str, rate: str, output:
                 time.sleep(1.0 * attempt)
 
     if last_error is not None:
-        reason = str(last_error).strip().replace("\\n", " ")[:240] or type(last_error).__name__
-        raise HTTPException(
-            status_code=502,
-            detail=f"Edge TTS Scene audio असफल: {type(last_error).__name__}: {reason}. 3 प्रयास और 75 सेकंड timeout के बाद भी MP3 नहीं बनी; इंटरनेट/Microsoft TTS जाँचें।",
-        ) from None
+        reason = str(last_error).strip().replace("\\\\n", " ")[:240] or type(last_error).__name__
+        return _generate_local_voice_fallback(text, voice, rate, output, reason)
 
     try:
         size = output.stat().st_size
@@ -1994,6 +2037,8 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
         _check_auto_film_cancelled(job_id)
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(status="running", progress=5, message="Step 0/1 · Wikipedia और Wikimedia research शुरू।")
+        _persist_auto_film_job(job_id)
+        _RENDER_LOCAL.voice_fallback_notice = ""
         generate_payload = phase1_studio.GenerateInput(
             topic=payload.topic, video_format=payload.video_format, language=payload.language,
             tone=f"{payload.tone}; target duration {payload.target_duration_minutes} minutes", mode="CREATE", provider=payload.provider,
@@ -2004,6 +2049,7 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
         project_id = project_result["id"]
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(project_id=project_id, progress=25, message="Research sources मिले; original script और scene prompts सेव हुए।")
+        _persist_auto_film_job(job_id)
         _RENDER_LOCAL.job_id = job_id
         _RENDER_LOCAL.progress_base = 25
         _RENDER_LOCAL.progress_span = 30
@@ -2015,6 +2061,7 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
                 visual_style=payload.visual_style,
             ), fake_request,
         )
+        auto_result["voice_fallback_notice"] = getattr(_RENDER_LOCAL, "voice_fallback_notice", "")
         _check_auto_film_cancelled(job_id)
         rejected_images = []
         for item in auto_result.get("images", []):
@@ -2037,6 +2084,7 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
             )
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(progress=55, message="Voice, SRT और उपलब्ध zero-cost scene images तैयार। अब FFmpeg render शुरू।")
+        _persist_auto_film_job(job_id)
         _RENDER_LOCAL.job_id = job_id
         _RENDER_LOCAL.progress_base = 60
         _RENDER_LOCAL.progress_span = 35
@@ -2049,7 +2097,12 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
             _RENDER_JOBS[job_id]["completed_steps"] = 0
         _check_auto_film_cancelled(job_id)
         rendered = render_final_video(
-            project_id, RenderVideoRequest(aspect=payload.aspect), fake_request
+            project_id, RenderVideoRequest(
+                aspect=payload.aspect, watermark_text=payload.watermark_text,
+                watermark_position=payload.watermark_position,
+                watermark_opacity=payload.watermark_opacity,
+                watermark_logo_data=payload.watermark_logo_data,
+            ), fake_request
         )
         _check_auto_film_cancelled(job_id)
         result = {
@@ -2080,6 +2133,7 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
                     message="Complete Auto Film pipeline finished; MP4 passed FFprobe validation.",
                     result=result,
                 )
+        _persist_auto_film_job(job_id)
     except HTTPException as exc:
         with _RENDER_JOBS_LOCK:
             cancelled = exc.status_code == 409 or bool(_RENDER_JOBS.get(job_id, {}).get("cancel_requested"))
@@ -2088,9 +2142,11 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
                 message="Owner ने Auto Film job cancel किया।" if cancelled else str(exc.detail),
                 error=None if cancelled else str(exc.detail),
             )
+        _persist_auto_film_job(job_id)
     except Exception as exc:
         with _RENDER_JOBS_LOCK:
             _RENDER_JOBS[job_id].update(status="failed", progress=100, message=f"Auto Film failed ({type(exc).__name__}).", error=f"{type(exc).__name__}: {str(exc)[:300]}")
+        _persist_auto_film_job(job_id)
     finally:
         _RENDER_LOCAL.job_id = None
         _RENDER_LOCAL.total = 0
@@ -2104,10 +2160,12 @@ def start_auto_film(payload: AutoFilmRequest, request: Request):
     with _RENDER_JOBS_LOCK:
         _RENDER_JOBS[job_id] = {
             "job_id": job_id, "project_id": None, "owner": owner,
-            "status": "queued", "progress": 0,
+            "status": "queued", "progress": 0, "cancel_requested": False,
+            "payload": payload.model_dump(),
             "message": "Complete Auto Film queue में जोड़ा गया।",
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
+    _persist_auto_film_job(job_id)
     _RENDER_EXECUTOR.submit(_run_auto_film_job, job_id, payload, owner)
     return {"job_id": job_id, "status": "queued", "progress": 0, "message": "Complete Auto Film background job शुरू हुआ।"}
 
@@ -2126,18 +2184,25 @@ def cancel_auto_film_job(job_id: str, request: Request):
         job["cancel_requested"] = True
         job["status"] = "cancelling"
         job["message"] = "Owner cancellation requested; current safe processing step will stop."
-        return {"job_id": job_id, "status": "cancelling", "cancelled": True}
+    _persist_auto_film_job(job_id)
+    return {"job_id": job_id, "status": "cancelling", "cancelled": True}
 
 
 @router.get("/auto-film/{job_id}")
 def get_auto_film_job(job_id: str, request: Request):
     if not re.fullmatch(r"[a-f0-9]{32}", job_id):
         raise HTTPException(status_code=400, detail="Invalid Auto Film job ID.")
+    owner = _owner(request)
     with _RENDER_JOBS_LOCK:
         job = _RENDER_JOBS.get(job_id)
-        if not job or job.get("owner") != _owner(request):
-            raise HTTPException(status_code=404, detail="Auto Film job नहीं मिला।")
-        return {key: value for key, value in job.items() if key not in {"owner", "cancel_requested", "progress_base", "progress_span", "total_steps", "completed_steps"}}
+    if not job:
+        job = durable_render_queue.get_auto_film_job(owner, job_id)
+        if job:
+            with _RENDER_JOBS_LOCK:
+                _RENDER_JOBS[job_id] = dict(job)
+    if not job or job.get("owner") != owner:
+        raise HTTPException(status_code=404, detail="Auto Film job नहीं मिला।")
+    return {key: value for key, value in job.items() if key not in {"owner", "cancel_requested", "progress_base", "progress_span", "total_steps", "completed_steps", "payload"}}
 
 
 @router.get("/library/videos")
