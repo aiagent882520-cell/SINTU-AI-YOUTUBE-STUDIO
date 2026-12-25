@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
-  const state = { mode: "chat", busy: false, health: null, session: null, preferences: null, selectedFile: null, recognition: null };
+  const state = { mode: "chat", busy: false, health: null, session: null, preferences: null, selectedFile: null, recognition: null, activePlan: null, activeJob: null };
   const log = (role, value) => {
     const node = document.createElement("div");
     node.className = "chat-message " + role;
@@ -37,6 +37,7 @@
       const result = await request("/api/studio-flow/guide/chat", {
         method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({message, mode:state.mode})
       });
+      if (result.plan && Object.keys(result.plan).length) state.activePlan = result.plan;
       log("assistant", result.output || "SINTU AI returned an empty response.");
       $("chatStatus").textContent = "Provider · " + (result.provider || "Free AI") + " · ₹0";
       if (result.plan_ready && result.plan) {
@@ -51,10 +52,9 @@
               body:JSON.stringify({message:"OK START", mode:"task"})
             });
             log("assistant", approved.output || "Owner approval response received.");
-            if (approved.action === "start_autofilm") {
-              log("assistant", "Approval accepted. The current Auto Film start adapter must confirm job submission before claiming a render has started.");
-            }
-          } catch (error) { log("assistant", "Start approval failed: " + error.message); start.disabled = false; }
+            if (approved.action !== "start_autofilm") throw new Error("Owner approval was not accepted by the server.");
+            await startApprovedFilm(approved.plan || state.activePlan || result.plan);
+          } catch (error) { log("assistant", "Auto Film start failed: " + error.message); start.disabled = false; }
         });
         $("chatLog").append(start);
       }
@@ -66,6 +66,69 @@
       state.busy = false; $("sendButton").disabled = false;
     }
   }
+
+  async function startApprovedFilm(plan) {
+    const p = plan || {};
+    const supported = ["youtube-long","youtube-shorts","instagram-reels","documentary","nature-documentary","investigative-documentary","science-documentary","biography","mystery-documentary","travel-documentary","crime-documentary","cinematic-movie","short-film","historical-film"];
+    const pref = state.preferences || {};
+    const formatId = p.format_id || (pref.format === "youtube-short" ? "youtube-shorts" : pref.format === "instagram-reel" ? "instagram-reels" : "youtube-long");
+    if (!supported.includes(formatId)) throw new Error("This format is not enabled in the verified Auto Film pipeline: " + formatId);
+    const topic = String(p.topic || "").trim();
+    if (topic.length < 3) throw new Error("A valid topic is required before starting.");
+    const voiceValue = String(p.voice || pref.voice || "Pratham").toLowerCase();
+    if (voiceValue === "none") throw new Error("Choose Pratham or Priyamvada for this Auto Film pipeline.");
+    const languageValue = String(pref.language || "Hindi").toLowerCase();
+    if (languageValue === "bilingual") throw new Error("Auto Film currently accepts Hindi or English separately, not Bilingual.");
+    const videoFormat = ["youtube-shorts","instagram-reels"].includes(formatId) ? "short" : formatId === "youtube-long" ? "long" : ["cinematic-movie","short-film"].includes(formatId) ? "film" : "documentary";
+    const aspectValue = p.aspect_ratio || (videoFormat === "short" ? "9:16" : "16:9");
+    const aspect = aspectValue === "9:16" ? "portrait" : "landscape";
+    const logoFile = $("watermarkPng").files && $("watermarkPng").files[0];
+    let logoData = "";
+    if (logoFile) {
+      if (logoFile.type !== "image/png" || logoFile.size > 5 * 1024 * 1024) throw new Error("Watermark PNG must be 5 MB or smaller.");
+      logoData = await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("Could not read watermark PNG."));reader.readAsDataURL(logoFile);});
+    }
+    $("chatStatus").textContent = "Owner approval accepted · queueing the real Auto Film pipeline…";
+    const response = await request("/api/phase2/auto-film", {
+      method:"POST",
+      headers:{"Content-Type":"application/json","X-SINTU-Owner-Zero-Cost-Confirm":"yes"},
+      body:JSON.stringify({
+        topic, video_format:videoFormat, target_duration_minutes:Math.max(1,Math.min(180,Number(p.duration_minutes||5))),
+        language:languageValue==="english"?"english":"hindi", tone:"cinematic documentary", provider:"auto",
+        visual_style:String(p.visual_style||"2d").toLowerCase(), voice:voiceValue==="priyamvada"?"priyamvada":"pratham",
+        rate:"+0%", aspect, watermark_text:$("watermarkText").value.trim()||"SINTU AI",
+        watermark_position:$("watermarkCorner").value, watermark_opacity:Number($("watermarkOpacity").value)/100,
+        watermark_logo_data:logoData
+      })
+    });
+    if (!response.job_id) throw new Error("Server did not return an Auto Film job ID.");
+    state.activeJob = response.job_id;
+    await request("/api/studio-flow/guide/job",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({job_id:response.job_id})});
+    log("assistant","Real Auto Film job queued. Job ID: "+response.job_id+". Paid APIs remain locked; no MP4 is claimed until the server reports a verified render.");
+    pollJob(response.job_id);
+  }
+  async function pollJob(jobId) {
+    if (state.activeJob !== jobId) return;
+    try {
+      const job = await request("/api/phase2/auto-film/"+encodeURIComponent(jobId));
+      const progress = Math.max(0,Math.min(100,Number(job.progress||0)));
+      $("chatStatus").textContent = "Auto Film · "+String(job.status||"running").toUpperCase()+" · "+progress+"% · "+String(job.message||"");
+      if (job.status === "completed") {
+        state.activeJob = null;
+        const video = job.result && job.result.video;
+        if (video && video.url) log("assistant","Verified MP4 ready: "+video.url);
+        else log("assistant","Job completed, but no verified MP4 URL was returned.");
+        return;
+      }
+      if (job.status === "failed" || job.status === "cancelled") {
+        state.activeJob = null; log("assistant","Auto Film "+job.status+": "+String(job.error||job.message||"No details")); return;
+      }
+    } catch(error) {
+      $("chatStatus").textContent = "Auto Film status check failed: "+error.message;
+    }
+    window.setTimeout(()=>pollJob(jobId),4000);
+  }
+
   function showProfile() {
     $("profileBackdrop").hidden = false;
     loadProfile();
