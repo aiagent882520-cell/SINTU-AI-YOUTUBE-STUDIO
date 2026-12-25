@@ -6,32 +6,15 @@
   panel.setAttribute("aria-label", "SINTU Guide Agent");
   panel.innerHTML = `
     <header class="sgTopbar">
-      <button type="button" id="sgMenu" aria-label="Open menu">≡</button>
-      <button type="button" id="sgProvider" aria-label="Provider and plan">SINTU AI ▾ <small>Groq ₹0</small></button>
-      <span class="sgFreePill">Free ₹0 / Pro 🔒</span>
-      <button type="button" id="sgNew" aria-label="New chat">＋</button>
-      <span class="sgAvatar" aria-label="Owner">S</span>
-      <button type="button" id="sgClose" aria-label="Close">✕</button>
+      <button type="button" id="sgMenu" aria-label="Open menu">=</button>
+      <button type="button" id="sgProvider" aria-label="Provider and plan">SINTU AI ▾ <small>Groq ₹0</small></button><button type="button" id="sgNew" aria-label="New chat">✎</button><button type="button" id="sgUpgrade" class="sgFreePill">₹0 Free</button><span class="sgAvatar" aria-label="Owner">S</span>
     </header>
     <nav id="sgSidebar" hidden aria-label="SINTU navigation">
-      <strong>Workspace</strong>
-      <button type="button" id="sgHistory">Chat History</button>
-      <a href="/studio-flow">Studio Flow</a><a href="/photos">Photo Studio</a>
-      <button type="button" id="sgLibrary">My Video Library</button>
-      <button type="button" id="sgAgents">Agent 1 (21) / Agent 2 (61)</button>
-      <button type="button" id="sgOwnerSettings">Owner Settings</button>
+      <strong>SINTU AI · Workspace</strong><a href="/">New Chat</a><button type="button" id="sgHistory">Chat History</button><a href="/">Dashboard</a><a href="/phase1">Phase 1 · Research & Script</a><a href="/studio-flow">Studio Flow</a><a href="/photos">Photo Studio</a><button type="button" id="sgLibrary">My Video Library</button><a href="/phase2">Video Studio · Phase 2</a><button type="button" id="sgAgents">Agent 1 (21) / Agent 2 (61)</button><button type="button" id="sgOwnerSettings">Owner Settings</button>
       <p>₹0 mode active · Paid APIs locked</p>
     </nav>
     <section class="sgHero" id="sgHero">
-      <div class="sgSpark">✦</div><h1>SINTU AI</h1>
-      <p>Hi Sintu, what's on your mind?</p>
-      <div class="sgSuggestions">
-        <button type="button" data-sg-suggest="Create a 3D Ship Documentary Short">✦ Create a 3D Ship Documentary Short</button>
-        <button type="button" data-sg-suggest="Design a YouTube Thumbnail Idea">▧ Design a YouTube Thumbnail Idea</button>
-        <button type="button" data-sg-suggest="Write a Viral Hindi Script">✎ Write a Viral Hindi Script</button>
-        <button type="button" data-sg-suggest="Check Latest Video Status">◷ Check Latest Video Status</button>
-      </div>
-      <details class="sgMoreIdeas"><summary>More ideas ⌄</summary><p>Research a topic · Improve a script · Plan a documentary · Review an uploaded video</p></details>
+      <div class="sgSpark" aria-hidden="true"><svg viewBox="0 0 64 64"><defs><linearGradient id="sgStarGradient"><stop stop-color="#42d9ff"/><stop offset=".55" stop-color="#638cff"/><stop offset="1" stop-color="#f5c96a"/></linearGradient></defs><path d="M32 3 38 25 61 32 38 39 32 61 25 39 3 32 25 25Z" fill="url(#sgStarGradient)"/><path d="M48 4 50 12 58 14 50 16 48 24 46 16 38 14 46 12Z" fill="#f5d98b"/></svg></div><h1>Hi Sintu, what's on your mind?</h1><div class="sgSuggestions"><button type="button" data-sg-suggest="Create a 3D Ship Documentary Short"><span>✧</span>Create a 3D Ship Documentary Short</button><button type="button" data-sg-suggest="Write a viral Hindi YouTube script"><span>✎</span>Write a viral Hindi YouTube script</button><button type="button" data-sg-suggest="Check latest video render status"><span>◷</span>Check latest video render status</button></div><details class="sgMoreIdeas"><summary>⌄ &nbsp; More ideas</summary><div><button type="button" data-sg-suggest="Create a YouTube thumbnail concept">Create a YouTube thumbnail concept</button><button type="button" data-sg-suggest="Improve my Photo Studio image">Improve a Photo Studio image</button><button type="button" data-sg-suggest="Add my SINTU AI watermark to a video">Add my SINTU AI watermark</button></div></details>
     </section>
     <div id="sgLog" role="log" aria-live="polite"></div>
     <p id="sgThinking" hidden aria-live="polite">Thinking… · Groq ₹0</p>
@@ -73,51 +56,60 @@
     <p id="sgStatus" role="status"></p>`;
   const style = document.createElement("style");
   style.textContent = `
-    #sintuGuideDrawer[hidden]{display:none!important}
-    #sintuGuideDrawer{position:fixed;inset:0;z-index:10000;width:100vw;height:100dvh;max-width:100vw;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px calc(12px + env(safe-area-inset-bottom));color:#f8fafc;background:radial-gradient(ellipse at 50% 5%,#14213a 0%,#080d19 48%,#03050a 100%);border:0}
-    #sintuGuideDrawer *{box-sizing:border-box;min-width:0}
-    #sintuGuideDrawer .sgTopbar{display:flex;align-items:center;gap:8px;flex-shrink:0}
-    #sintuGuideDrawer button,#sintuGuideDrawer a{color:#f8d982;background:#172238;border:1px solid #44516a;border-radius:999px;padding:9px 12px;font:inherit;text-decoration:none;cursor:pointer}
-    #sintuGuideDrawer button:disabled{opacity:.4}
-    #sintuGuideDrawer .sgTopbar #sgProvider{flex:1;text-align:left;font-weight:800;color:#fff}
-    #sintuGuideDrawer .sgTopbar small{display:block;color:#8ee8e5;font-size:10px}
-    #sintuGuideDrawer .sgFreePill{font-size:10px;color:#b8f4ce;border:1px solid #37654f;border-radius:20px;padding:6px}
-    #sintuGuideDrawer .sgAvatar{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#facc15;color:#101827;font-weight:900}
-    #sintuGuideDrawer #sgSidebar{position:absolute;z-index:5;left:10px;top:62px;width:min(280px,85vw);padding:16px;border:1px solid #78653e;border-radius:18px;background:#0d1729;box-shadow:0 18px 48px #000b;display:grid;gap:10px}
-    #sintuGuideDrawer #sgSidebar[hidden]{display:none}
-    #sintuGuideDrawer #sgSidebar a,#sintuGuideDrawer #sgSidebar button{text-align:left}
-    #sintuGuideDrawer .sgHero{text-align:center;margin:auto 0 4px;padding:8px 0;flex-shrink:0}
-    #sintuGuideDrawer .sgSpark{font-size:44px;color:#facc15;text-shadow:0 0 18px #3dd8df,0 0 34px #facc15}
-    #sintuGuideDrawer .sgHero h1{font-size:27px;letter-spacing:.16em;margin:0;color:#f8dc91}
-    #sintuGuideDrawer .sgHero>p{font-size:16px;color:#dce8fa;margin:8px 0 14px}
-    #sintuGuideDrawer .sgSuggestions{display:grid;gap:8px;max-width:470px;margin:auto}
-    #sintuGuideDrawer .sgSuggestions button{text-align:left;background:#101b2d;border-color:#273d59;border-radius:14px;font-size:13px;padding:11px}
-    #sintuGuideDrawer .sgMoreIdeas{font-size:12px;color:#b8c8dd;margin-top:8px}
-    #sintuGuideDrawer #sgLog{flex:1;min-height:60px;overflow:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;padding:4px 0}
-    #sintuGuideDrawer #sgLog p{max-width:94%;padding:11px 13px;border-radius:16px;background:#17243a;margin:7px 0}
-    #sintuGuideDrawer #sgLog p:nth-child(even){margin-left:auto;background:#263348}
-    #sintuGuideDrawer #sgThinking{flex-shrink:0;color:#facc15;font-size:12px;animation:sgThink 1s ease-in-out infinite alternate}
-    @keyframes sgThink{to{opacity:.35}}
-    #sintuGuideDrawer .sgModeSwitch{display:flex;align-self:center;gap:3px;padding:3px;border:1px solid #394b62;border-radius:99px;background:#0a1322}
-    #sintuGuideDrawer .sgModeSwitch button{min-width:90px;border:0;background:transparent}
-    #sintuGuideDrawer .sgModeSwitch button[aria-pressed=true]{background:#e8c66e;color:#101827;font-weight:800}
-    #sintuGuideDrawer .sgComposer{display:flex;align-items:center;gap:7px;padding:8px;border:1px solid #58657a;border-radius:28px;background:#101a2a;box-shadow:0 8px 28px #0008;flex-shrink:0}
-    #sintuGuideDrawer .sgComposer textarea{flex:1;resize:none;max-height:112px;min-height:40px;background:transparent;border:0;outline:0;color:#fff;padding:9px 3px;font:inherit}
-    #sintuGuideDrawer .sgComposer button{width:40px;height:40px;padding:0;display:grid;place-items:center;flex-shrink:0}
-    #sintuGuideDrawer #sgSend{background:#facc15;color:#111827;border-color:#facc15;font-size:20px;font-weight:900}
-    #sintuGuideDrawer .sgSettings{max-height:36vh;overflow:auto;flex-shrink:0;border:1px solid #36465e;border-radius:12px;padding:8px}
-    #sintuGuideDrawer .sgSettings label{display:grid;gap:4px;margin:8px 0;font-size:12px}
-    #sintuGuideDrawer input,#sintuGuideDrawer select{max-width:100%;background:#17243a;color:white;border:1px solid #56657c;border-radius:8px;padding:8px}
-    #sintuGuideDrawer .sgPlanCard{border:1px solid #bd9447;border-radius:12px;padding:10px;background:#111d30}
-    #sintuGuideDrawer .sgStartVideo{display:block;width:100%;background:#facc15!important;color:#111827!important;font-weight:900}
-    #sintuGuideDrawer .sgHiddenLegacy{display:none}
-    #sintuGuideDrawer .sgHiddenLegacy[open]{display:block;max-height:180px;overflow:auto}
-    #sintuGuideDrawer #sgStatus,#sintuGuideDrawer #sgAutoStatus,#sintuGuideDrawer #sgMicHint{font-size:11px;color:#b7c6d9;flex-shrink:0}
-    #sintuGuideDrawer #sgFileName{font-size:11px;color:#c7d2e3;flex-shrink:0}
-    #sintuGuideDrawer #sgAttachmentPreview img{max-width:110px;max-height:90px;border-radius:8px}
-    #sintuGuideDrawer .sgQuickActions{display:flex;flex-wrap:wrap;gap:5px}
-    @media(min-width:700px){#sintuGuideDrawer{padding-left:max(18px,calc((100vw - 620px)/2));padding-right:max(18px,calc((100vw - 620px)/2))}}
-  `;
+#sintuGuideDrawer[hidden]{display:none!important}
+#sintuGuideDrawer{position:fixed;inset:0;z-index:10000;width:100%;height:100dvh;max-width:100%;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;gap:0;padding:env(safe-area-inset-top) 16px calc(12px + env(safe-area-inset-bottom));color:#f7f8fb;background:radial-gradient(ellipse 90% 48% at 50% 100%,#0a1a4f 0%,#09143d 32%,transparent 76%),linear-gradient(180deg,#000 0%,#000 55%,#030817 100%);border:0}
+#sintuGuideDrawer *{box-sizing:border-box;min-width:0}
+#sintuGuideDrawer .sgTopbar{height:56px;min-height:56px;display:flex;align-items:center;gap:9px;flex-shrink:0}
+#sintuGuideDrawer button,#sintuGuideDrawer a{color:#eef1f8;background:transparent;border:0;border-radius:999px;padding:9px 10px;font:inherit;text-decoration:none;cursor:pointer}
+#sintuGuideDrawer .sgTopbar #sgMenu{font-size:23px;width:28px;padding:0;text-align:left}
+#sintuGuideDrawer .sgTopbar #sgProvider{flex:1;text-align:left;font-size:15px;font-weight:650;padding:5px 0}
+#sintuGuideDrawer .sgTopbar small{display:inline;color:#9ca8bb;font-size:10px;margin-left:4px;font-weight:400}
+#sintuGuideDrawer .sgTopbar #sgNew{font-size:20px;padding:7px}
+#sintuGuideDrawer .sgFreePill{font-size:11px!important;font-weight:700;background:#1e3b8a!important;color:#fff!important;padding:7px 11px!important;white-space:nowrap}
+#sintuGuideDrawer .sgAvatar{display:grid;place-items:center;width:30px;height:30px;flex:0 0 30px;border-radius:50%;background:#bd7954;color:#fff;font-weight:800}
+#sintuGuideDrawer #sgSidebar{position:absolute;z-index:50;left:0;top:0;bottom:0;width:min(300px,86vw);padding:calc(18px + env(safe-area-inset-top)) 16px 20px;border:0;border-right:1px solid #252b3b;border-radius:0 20px 20px 0;background:#090d18;box-shadow:18px 0 48px #000b;display:grid;align-content:start;gap:7px;overflow:auto}
+#sintuGuideDrawer #sgSidebar[hidden]{display:none}
+#sintuGuideDrawer #sgSidebar strong{padding:8px 10px 14px}
+#sintuGuideDrawer #sgSidebar a,#sintuGuideDrawer #sgSidebar button{text-align:left;background:transparent;border:0;border-radius:10px;padding:12px;color:#d5d9e3}
+#sintuGuideDrawer #sgSidebar p{color:#9aa6ba;font-size:12px;padding:8px 10px}
+#sintuGuideDrawer .sgHero{text-align:center;margin:auto 0 0;padding:10px 0 14px;flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;min-height:0}
+#sintuGuideDrawer .sgSpark{height:76px;display:grid;place-items:center;margin-bottom:12px}
+#sintuGuideDrawer .sgSpark svg{width:58px;height:58px;filter:drop-shadow(0 0 18px #2e8dff66)}
+#sintuGuideDrawer .sgHero h1{font-size:clamp(27px,7vw,32px);font-weight:450;letter-spacing:-1.1px;line-height:1.16;margin:0 auto 28px;max-width:340px;color:#fff}
+#sintuGuideDrawer .sgSuggestions{display:grid;gap:5px;width:100%;max-width:430px;margin:0 auto;text-align:left}
+#sintuGuideDrawer .sgSuggestions button{display:flex;align-items:center;gap:15px;text-align:left;background:transparent;border:0;border-radius:10px;font-size:15px;padding:12px 4px;color:#e8ebf2;min-height:44px}
+#sintuGuideDrawer .sgSuggestions button span{width:22px;flex:0 0 22px;text-align:center;color:#c5d0e3;font-size:19px}
+#sintuGuideDrawer .sgMoreIdeas{width:100%;max-width:430px;text-align:left;font-size:13px;color:#b4b8c5;margin-top:8px}
+#sintuGuideDrawer .sgMoreIdeas summary{padding:8px 4px;cursor:pointer;list-style:none}
+#sintuGuideDrawer .sgMoreIdeas div{display:grid;gap:2px}
+#sintuGuideDrawer .sgMoreIdeas button{text-align:left;color:#d4d9e4;padding:9px 5px;font-size:13px}
+#sintuGuideDrawer #sgLog{flex:0 1 auto;min-height:0;max-height:45%;overflow:auto;overflow-x:hidden;white-space:pre-wrap;overflow-wrap:anywhere;padding:4px 0}
+#sintuGuideDrawer #sgLog p{max-width:94%;padding:11px 13px;border-radius:16px;background:#17243a;margin:7px 0}
+#sintuGuideDrawer #sgLog p:nth-child(even){margin-left:auto;background:#263348}
+#sintuGuideDrawer #sgThinking{flex-shrink:0;color:#9ebcff;font-size:12px}
+#sintuGuideDrawer .sgModeSwitch{display:flex;align-self:center;gap:2px;padding:3px;margin:0 auto 14px;border:0;border-radius:99px;background:transparent;flex-shrink:0}
+#sintuGuideDrawer .sgModeSwitch button{min-width:78px;border:0;background:transparent;color:#b4b8c5;padding:9px 17px}
+#sintuGuideDrawer .sgModeSwitch button[aria-pressed=true]{background:#1e1f24;color:#fff;font-weight:600}
+#sintuGuideDrawer .sgComposer{display:flex;align-items:center;gap:8px;padding:8px 10px;border:0;border-radius:999px;background:#1b1d22;box-shadow:none;flex-shrink:0;min-height:60px;margin:0 auto;width:100%;max-width:640px}
+#sintuGuideDrawer .sgComposer textarea{flex:1;resize:none;max-height:96px;min-height:40px;background:transparent;border:0;outline:0;color:#fff;padding:10px 2px;font:inherit;font-size:15px}
+#sintuGuideDrawer .sgComposer textarea::placeholder{color:#9299a8}
+#sintuGuideDrawer .sgComposer button{width:40px;height:40px;padding:0;display:grid;place-items:center;flex-shrink:0;color:#d7dce6;font-size:21px}
+#sintuGuideDrawer #sgSend{width:44px;height:44px;background:linear-gradient(145deg,#2846a8,#1e3b8a);color:#fff;border:0;font-size:20px;font-weight:800}
+#sintuGuideDrawer #sgStop{display:none}
+#sintuGuideDrawer .sgSettings{max-height:35vh;overflow:auto;flex-shrink:0;border:1px solid #36465e;border-radius:12px;padding:8px;margin:8px auto;width:100%;max-width:640px}
+#sintuGuideDrawer .sgSettings label{display:grid;gap:4px;margin:8px 0;font-size:12px}
+#sintuGuideDrawer input,#sintuGuideDrawer select{max-width:100%;background:#17243a;color:white;border:1px solid #56657c;border-radius:8px;padding:8px}
+#sintuGuideDrawer .sgPlanCard{border:1px solid #bd9447;border-radius:12px;padding:10px;background:#111d30}
+#sintuGuideDrawer .sgStartVideo{display:block;width:100%;background:#1e3b8a!important;color:#fff!important;font-weight:800}
+#sintuGuideDrawer .sgHiddenLegacy{display:none}
+#sintuGuideDrawer .sgHiddenLegacy[open]{display:block;max-height:180px;overflow:auto}
+#sintuGuideDrawer #sgStatus,#sintuGuideDrawer #sgAutoStatus,#sintuGuideDrawer #sgMicHint,#sintuGuideDrawer #sgFileName{font-size:11px;color:#aebbd0;flex-shrink:0;margin:4px auto;max-width:640px;width:100%}
+#sintuGuideDrawer #sgAttachmentPreview{max-width:640px;width:100%;margin:4px auto}
+#sintuGuideDrawer #sgAttachmentPreview img{max-width:110px;max-height:90px;border-radius:8px}
+#sintuGuideDrawer .sgQuickActions{display:flex;flex-wrap:wrap;gap:5px}
+#sintuGuideDrawer #sgThinking[hidden],#sintuGuideDrawer #sgStatus:empty,#sintuGuideDrawer #sgMicHint:empty,#sintuGuideDrawer #sgFileName:empty{display:none}
+@media(max-width:430px){#sintuGuideDrawer{padding-left:14px;padding-right:14px}#sintuGuideDrawer .sgTopbar{gap:7px}#sintuGuideDrawer .sgTopbar small{display:none}#sintuGuideDrawer .sgHero h1{max-width:320px}}
+  `;;
   const $ = id => document.getElementById(id);
   let controller = null, conversation = null, busy = false;
   let guideHistory = [], planReady = false, activePlan = {}, shouldRunConfirmedStart = false;
@@ -130,7 +122,7 @@
   };
   const status = msg => $("sgStatus").textContent=msg;
   const welcome = () => { guideHistory=[]; planReady=false; $("sgLog").replaceChildren();log("Agent","Welcome to Sintu AI YouTube Studio Agent. बताइए, आज क्या बनाना चाहते हैं? मैं पहले आपकी जरूरत समझूँगा, एक-एक सवाल पूछूँगा और पूरा Production Plan दिखाने के बाद ही आपके OK START पर काम शुरू होगा."); };
-  const open = () => {panel.hidden=false;if(!$("sgLog").children.length)welcome();loadPreferences();$("sgInput").focus();};
+  const open = () => {panel.hidden=false;document.body.style.overflow="hidden";if(!$("sgLog").children.length)welcome();loadPreferences();$("sgInput").focus();};
   async function loadPreferences(){
     try{
       const d=await request("/api/guide/preferences");
@@ -165,7 +157,7 @@
   $("sgChatMode").onclick=()=>{guideMode="chat";$("sgMode").value="content";$("sgChatMode").setAttribute("aria-pressed","true");$("sgTaskMode").setAttribute("aria-pressed","false");$("sgInput").placeholder="Ask SINTU AI...";$("sgPreferences").open=false;};
   $("sgTaskMode").onclick=()=>{guideMode="task";$("sgMode").value="long-video";$("sgChatMode").setAttribute("aria-pressed","false");$("sgTaskMode").setAttribute("aria-pressed","true");$("sgInput").placeholder="Describe video task...";};
   $("sgAttach").onclick=()=>$("sgFile").click();
-  $("sgProvider").onclick=()=>status("Active free provider is shown by the response badge. Pro remains locked; no paid API is called.");
+  $("sgProvider").onclick=()=>status("Active provider: Groq ₹0 · Gemini Free fallback · Pro 🔒 Locked. Paid APIs are disabled.");$("sgUpgrade").onclick=()=>status("Free ₹0 is active. Pro is Paid Locked; no charge or paid API request can be made here.");
   $("sgOwnerSettings").onclick=()=>{$("sgSidebar").hidden=true;$("sgPreferences").open=true;};
   $("sgAgents").onclick=()=>{$("sgSidebar").hidden=true;$("sgEngine").closest("details").open=true;};
   $("sgHistory").onclick=async()=>{ $("sgSidebar").hidden=true; try{const saved=await request("/api/studio-flow/guide/history");$("sgLog").replaceChildren();(saved.messages||[]).forEach(item=>log(item.role==="user"?"आप":"SINTU",item.content||""));if(!(saved.messages||[]).length)log("SINTU","अभी कोई saved chat history नहीं है।");status("SQLite Owner chat history loaded.");}catch(error){status("Chat history load नहीं हुई: "+error.message);}};
@@ -386,9 +378,10 @@
     $("sgInput").value=prompts[value]||value;send();
   }));
   $("sgLibrary").onclick=async()=>{try{const data=await request("/api/phase2/library/videos");log("My Video Library",data.videos&&data.videos.length?data.videos.map(v=>v.topic+" · "+v.duration_seconds+" sec · "+v.url).join("\n"):"अभी कोई saved video नहीं है।");}catch(e){status("Library unavailable: "+e.message);}};
-  $("sgSend").onclick=send;
+  $("sgSend").onclick=send;$("sgInput").addEventListener("input",()=>{$("sgSend").textContent=$("sgInput").value.trim()?"➤":"〰";});
   $("sgInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send();}});
   const trigger=document.createElement("button");trigger.type="button";trigger.textContent="🤖 Guide Agent";trigger.id="sintuGuideOpen";trigger.onclick=open;
   const host=document.querySelector(".premium-top .actions")||document.querySelector("header")||document.body;host.append(trigger);
   document.querySelectorAll('[data-open-guide-agent]').forEach(el=>el.addEventListener("click",open));
+  if(location.pathname==="/"||location.pathname==="/index.html"){trigger.hidden=true;open();}
 })();
