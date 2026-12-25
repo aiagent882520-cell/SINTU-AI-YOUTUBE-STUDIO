@@ -157,7 +157,7 @@
         const startOptions=post({topic,video_format:videoFormat,target_duration_minutes:durationMinutes,language,tone:"cinematic documentary",provider:"auto",visual_style:visualStyle,voice,rate:"+0%",aspect,watermark_text:$("sgPrefWatermarkText").value.trim()||"SINTU AI",watermark_position:$("sgPrefWatermarkPosition").value,watermark_opacity:Number($("sgPrefWatermarkOpacity").value),watermark_logo_data:logoData});
         startOptions.headers["X-SINTU-Owner-Zero-Cost-Confirm"]="yes";
         const started=await request("/api/phase2/auto-film",startOptions);
-        autoRun=started.job_id;autoKind="auto-film";await request("/api/studio-flow/guide/job",post({job_id:autoRun}));log("Guide Director","Real Auto Film job queue हुआ। Job ID: "+autoRun+" · "+videoFormat+" · "+visualStyle.toUpperCase()+" · "+aspect+". Existing Phase 1/2 pipeline चलाएगा; verified MP4 से पहले completion claim नहीं होगा। Publishing अलग Owner approval के बिना बंद है।");
+        autoRun=started.job_id;autoKind="auto-film";await request("/api/studio-flow/guide/job",post({job_id:autoRun}));log("Guide Director","Real Auto Film job queue हुआ। Job ID: "+autoRun+" · "+videoFormat+" · "+visualStyle.toUpperCase()+" · "+aspect+". Existing Phase 1/2 pipeline चलाएगा; fake MP4 नहीं बनेगा और verified MP4 से पहले completion claim नहीं होगा। Publishing अलग Owner approval के बिना बंद है।");
         planReady=false;pollAutoFilm(autoRun);status("Approved Auto Film pipeline running · "+autoRun);
       }catch(error){autoBusy=false;$("sgAuto").disabled=false;$("sgCancel").disabled=true;$("sgCancel").textContent="Stop run";autoStatus("Start failed: "+error.message);status("Production शुरू नहीं हुई।");}
       return;
@@ -266,7 +266,7 @@
       }
       if(result.provider){$("sgThinking").textContent="Provider · "+result.provider+" · ₹0";$("sgThinking").style.animation="none";$("sgThinking").hidden=false;}
       $("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";
-      status(planReady?"Plan ready · आपकी मंजूरी का इंतज़ार है":"");
+      status(planReady?"Plan ready · आपकी मंजूरी का इंतज़ार है":"Requirements interview · production अभी शुरू नहीं हुई");
     }catch(e){status(e.name==="AbortError"?"Request stopped locally; server may still finish.":e.message);$("sgThinking").textContent="Free AI request unavailable · "+e.message;$("sgThinking").style.animation="none";$("sgThinking").hidden=false;}
     finally{busy=false;controller=null;$("sgSend").disabled=false;$("sgStop").disabled=true;$("sgNew").disabled=false;}
     if(shouldRunConfirmedStart){shouldRunConfirmedStart=false;$("sgInput").value="OK START";send();}

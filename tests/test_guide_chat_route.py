@@ -13,12 +13,15 @@ class FakeRequest:
         return self._payload
 
 
-def test_guide_chat_loads_preferences_for_authenticated_owner(monkeypatch):
+def test_guide_chat_loads_preferences_for_authenticated_owner(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
     observed = {}
 
     monkeypatch.setattr(main, "_studio_owner", lambda request: "owner")
     monkeypatch.setattr(main, "_conversation_owner_id", lambda request: 27)
     monkeypatch.setattr(main, "guide_knowledge_prompt", lambda: "studio knowledge")
+    monkeypatch.setattr(main, "get_guide_preferences", lambda owner_id: {"voice": "Pratham"})
+    monkeypatch.setattr(main, "resolve_runtime_providers", lambda: {"text": {"provider": "groq", "ready": True}})
     monkeypatch.setattr(
         main,
         "preferences_prompt",
@@ -27,11 +30,14 @@ def test_guide_chat_loads_preferences_for_authenticated_owner(monkeypatch):
     monkeypatch.setattr(
         main,
         "generate_text",
-        lambda prompt, category: {
-            "output": "नमस्ते। आपका विषय क्या है?",
-            "provider": "groq",
-            "model": "test-model",
-        },
+        lambda prompt, category, provider: (
+            observed.update(prompt=prompt, provider_arg=provider)
+            or {
+                "output": "नमस्ते। आपका विषय क्या है?",
+                "provider": "groq",
+                "model": "test-model",
+            }
+        ),
     )
 
     result = asyncio.run(main.studio_guide_chat(FakeRequest({
@@ -43,4 +49,6 @@ def test_guide_chat_loads_preferences_for_authenticated_owner(monkeypatch):
     assert result["output"] == "नमस्ते। आपका विषय क्या है?"
     assert result["provider"] == "groq"
     assert result["executed"] is False
-    assert set(result) == {"output", "provider", "executed"}
+    assert result["intent"] == "GENERAL_CHAT"
+    assert observed["provider_arg"] == "groq"
+    assert "recent_conversation" in observed["prompt"]
