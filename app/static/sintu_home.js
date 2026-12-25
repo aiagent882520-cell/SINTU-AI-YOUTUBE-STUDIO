@@ -171,7 +171,7 @@
       $("providerLabel").textContent = (health.providers?.text?.provider || "Free AI") + " ₹0";
       paintReadiness(health);
       $("watermarkText").value = state.preferences.watermark_text || "SINTU AI";
-      $("watermarkCorner").value = state.preferences.watermark_corner || "bottom-right";
+      $("watermarkCorner").value = String(state.preferences.watermark_corner || "bottom_right").replaceAll("-", "_");
       $("watermarkOpacity").value = String(Math.round(Number(state.preferences.watermark_opacity ?? 0.8) * 100));
       $("opacityValue").textContent = $("watermarkOpacity").value + "%";
       $("watermarkPngStatus").textContent = state.preferences.watermark_png_path ? "Saved PNG watermark is configured." : "No custom PNG watermark uploaded.";
