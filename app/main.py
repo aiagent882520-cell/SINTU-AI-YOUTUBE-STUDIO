@@ -852,7 +852,7 @@ def admin_logout(request: Request):
 
 @app.get("/api/auth/session")
 def admin_session(request: Request):
-    user = _session_user(request.cookies.get(SESSION_COOKIE))
+    user = _session_user(request.cookies.get(SESSION_COOKIE)) if _auth_required() else (getattr(request.state, "user", None) or {})
     return {
         "authenticated": bool(user),
         "username": user["username"] if user else None,
