@@ -204,3 +204,93 @@ def test_failed_autofilm_job_keeps_progress_below_100_and_deduplicates_error():
     assert 'Auto Film · FAILED · ' in drawer
     assert 'all.indexOf(value)===index' in drawer
     assert 'failed?Math.min(99,progress):progress' in drawer
+
+
+
+def test_guide_v2_natural_confirmation_phrases_require_a_complete_saved_plan():
+    from app import guide_memory
+
+    plan = {
+        "topic": "भारत की अर्थव्यवस्था", "format_id": "youtube-long",
+        "visual_style": "2d", "aspect_ratio": "16:9",
+        "duration_minutes": 8, "voice": "pratham",
+    }
+    for phrase in ("Start ok", "Approve ok start", "shuru karo", "OK START"):
+        assert guide_memory.classify_intent(phrase, plan) == "CONFIRM_START"
+    assert guide_memory.classify_intent("OK START", {}) != "CONFIRM_START"
+
+
+def test_guide_v2_modify_plan_preserves_every_unchanged_field():
+    from app import guide_memory
+
+    original = {
+        "topic": "भारत की अर्थव्यवस्था", "format_id": "youtube-long",
+        "visual_style": "3d", "aspect_ratio": "16:9",
+        "duration_minutes": 12, "voice": "pratham", "audience": "students",
+    }
+    updated, changes = guide_memory.modify_plan(original, "9:16 karo")
+    assert updated["aspect_ratio"] == "9:16"
+    for key in ("topic", "format_id", "visual_style", "duration_minutes", "voice", "audience"):
+        assert updated[key] == original[key]
+    assert changes == ["Aspect ratio → 9:16"]
+
+    short_plan, short_changes = guide_memory.modify_plan(original, "Short 9:16")
+    assert short_plan["format_id"] == "youtube-shorts"
+    assert short_plan["aspect_ratio"] == "9:16"
+    assert short_plan["topic"] == original["topic"]
+    assert "Format → YouTube Short" in short_changes
+
+
+def test_guide_v2_general_chat_is_not_routed_to_production_plan():
+    from app import guide_memory
+    from pathlib import Path
+
+    assert guide_memory.classify_intent("Explain inflation in simple Hindi", {}) == "GENERAL_CHAT"
+    source = Path("app/main.py").read_text(encoding="utf-8")
+    assert 'task = "Answer the user\'s actual question naturally and concisely. Do not invent a video plan or emit production markers."' in source
+    assert 'if intent == "NEW_VIDEO_PLAN":' in source
+
+
+def test_guide_v2_sqlite_memory_persists_plan_preferences_history_and_job(tmp_path, monkeypatch):
+    from app import guide_memory, durable_render_queue
+
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    job_id = "d" * 32
+    durable_render_queue.save_auto_film_job({
+        "job_id": job_id, "owner": "owner-v2", "status": "completed",
+        "progress": 100, "message": "verified", "cancel_requested": False,
+        "payload": {"topic": "भारत"}, "result": {"video": {
+            "asset_id": "asset-v2", "url": "/api/phase2/assets/asset-v2", "size_bytes": 2048,
+        }},
+    })
+    plan = {
+        "topic": "भारत", "format_id": "youtube-long", "visual_style": "2d",
+        "aspect_ratio": "16:9", "duration_minutes": 5, "voice": "pratham",
+    }
+    guide_memory.save_turn(
+        "owner-v2", "भारत पर video बनाओ", "Plan तैयार", intent="NEW_VIDEO_PLAN",
+        provider="groq", active_plan=plan, preferences={"voice": "Pratham"}, last_job_id=job_id,
+    )
+    session = guide_memory.load_session("owner-v2")
+    assert session["active_plan"] == plan
+    assert session["preferences"] == {"voice": "Pratham"}
+    assert session["last_job_id"] == job_id
+    assert [item["role"] for item in session["history"]] == ["user", "assistant"]
+    saved_job = durable_render_queue.get_auto_film_job("owner-v2", job_id)
+    assert saved_job["status"] == "completed"
+    assert saved_job["verified_mp4"]["asset_id"] == "asset-v2"
+
+
+def test_guide_v2_owner_zero_cost_gate_and_no_external_handoff_are_preserved():
+    from pathlib import Path
+
+    main = Path("app/main.py").read_text(encoding="utf-8")
+    drawer = Path("app/static/guide_agent_drawer.js").read_text(encoding="utf-8")
+    assert 'if not actor.get("is_owner")' in main
+    assert "zero_cost_owner_autofilm_allowed" in main
+    assert "durable_render_queue.get_auto_film_job(owner_key, last_job_id)" in main
+    assert 'action = "cancel_autofilm"' in main
+    assert "production_actions_allowed()" in main
+    assert 'for free_provider in ("groq", "gemini", "local")' in main
+    assert "chatgpt.com" not in drawer
+    assert "Google Flow" not in drawer
