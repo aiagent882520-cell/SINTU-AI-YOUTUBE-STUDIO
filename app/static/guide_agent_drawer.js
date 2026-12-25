@@ -96,7 +96,7 @@
 #sintuGuideDrawer .sgComposer button{width:40px;height:40px;padding:0;display:grid;place-items:center;flex-shrink:0;color:#d7dce6;font-size:21px}
 #sintuGuideDrawer #sgSend{width:44px;height:44px;background:linear-gradient(145deg,#2846a8,#1e3b8a);color:#fff;border:0;font-size:20px;font-weight:800}
 #sintuGuideDrawer #sgStop{display:none}
-#sintuGuideDrawer .sgSettings{max-height:35vh;overflow:auto;flex-shrink:0;border:1px solid #36465e;border-radius:12px;padding:8px;margin:8px auto;width:100%;max-width:640px}
+#sintuGuideDrawer .sgSettings{display:none;max-height:35vh;overflow:auto;flex-shrink:0;border:1px solid #36465e;border-radius:12px;padding:8px;margin:8px auto;width:100%;max-width:640px}
 #sintuGuideDrawer .sgSettings label{display:grid;gap:4px;margin:8px 0;font-size:12px}
 #sintuGuideDrawer input,#sintuGuideDrawer select{max-width:100%;background:#17243a;color:white;border:1px solid #56657c;border-radius:8px;padding:8px}
 #sintuGuideDrawer .sgPlanCard{border:1px solid #bd9447;border-radius:12px;padding:10px;background:#111d30}
@@ -121,7 +121,7 @@
     const p=document.createElement("p");p.textContent=rendered;$("sgLog").append(p);$("sgLog").scrollTop=$("sgLog").scrollHeight;return p;
   };
   const status = msg => $("sgStatus").textContent=msg;
-  const welcome = () => { guideHistory=[]; planReady=false; $("sgLog").replaceChildren();log("Agent","Welcome to Sintu AI YouTube Studio Agent. बताइए, आज क्या बनाना चाहते हैं? मैं पहले आपकी जरूरत समझूँगा, एक-एक सवाल पूछूँगा और पूरा Production Plan दिखाने के बाद ही आपके OK START पर काम शुरू होगा."); };
+  const welcome = () => { guideHistory=[]; planReady=false; $("sgLog").replaceChildren(); };
   const open = () => {panel.hidden=false;document.body.style.overflow="hidden";if(!$("sgLog").children.length)welcome();loadPreferences();$("sgInput").focus();};
   async function loadPreferences(){
     try{
@@ -154,8 +154,8 @@
 
   let guideMode = "chat";
   $("sgMenu").onclick=()=>{$("sgSidebar").hidden=!$("sgSidebar").hidden;};
-  $("sgChatMode").onclick=()=>{guideMode="chat";$("sgMode").value="content";$("sgChatMode").setAttribute("aria-pressed","true");$("sgTaskMode").setAttribute("aria-pressed","false");$("sgInput").placeholder="Ask SINTU AI...";$("sgPreferences").open=false;};
-  $("sgTaskMode").onclick=()=>{guideMode="task";$("sgMode").value="long-video";$("sgChatMode").setAttribute("aria-pressed","false");$("sgTaskMode").setAttribute("aria-pressed","true");$("sgInput").placeholder="Describe video task...";};
+  $("sgChatMode").onclick=()=>{guideMode="chat";$("sgMode").value="content";$("sgChatMode").setAttribute("aria-pressed","true");$("sgTaskMode").setAttribute("aria-pressed","false");$("sgInput").placeholder="Ask SINTU AI...";$("sgPreferences").open=false;$("sgPreferences").style.display="none";};
+  $("sgTaskMode").onclick=()=>{guideMode="task";$("sgMode").value="long-video";$("sgChatMode").setAttribute("aria-pressed","false");$("sgTaskMode").setAttribute("aria-pressed","true");$("sgInput").placeholder="Describe video task...";$("sgPreferences").style.display="block";};
   $("sgAttach").onclick=()=>$("sgFile").click();
   $("sgProvider").onclick=()=>status("Active provider: Groq ₹0 · Gemini Free fallback · Pro 🔒 Locked. Paid APIs are disabled.");$("sgUpgrade").onclick=()=>status("Free ₹0 is active. Pro is Paid Locked; no charge or paid API request can be made here.");
   $("sgOwnerSettings").onclick=()=>{$("sgSidebar").hidden=true;$("sgPreferences").open=true;};
@@ -176,7 +176,7 @@
     if(file&&file.type.startsWith("image/")){const image=document.createElement("img");image.alt="Attached image preview";image.src=URL.createObjectURL(file);preview.append(image);const note=document.createElement("small");note.textContent="Image attached. Visual AI inspection is not yet exposed by the current free-provider API; describe what you want SINTU to examine.";preview.append(note);}
   };
 
-  $("sgClose").onclick=()=>{panel.hidden=true;};
+  if($("sgClose"))$("sgClose").onclick=()=>{panel.hidden=true;document.body.style.overflow="";};
   $("sgNew").onclick=async()=>{if(busy||autoBusy)return;try{await request("/api/studio-flow/guide/reset",{method:"POST"});}catch(error){status("New chat reset failed: "+error.message);return;}conversation=null;guideHistory=[];planReady=false;activePlan={};$("sgInput").value="";$("sgFile").value="";$("sgFileName").textContent="";status("");welcome();};
 
   const request = async (url, options={}) => {const r=await fetch(url,{credentials:"same-origin",...options});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof data.detail==="string"?data.detail:"Request failed ("+r.status+")");return data;};
