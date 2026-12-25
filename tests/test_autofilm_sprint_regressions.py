@@ -333,7 +333,7 @@ def test_unified_sintu_ai_mobile_chat_task_composer_and_navigation():
     assert 'id="sgSend"' in drawer and 'id="sgStop"' in drawer
     assert 'id="sgSidebar"' in drawer
     assert 'href="/photos"' in drawer and 'href="/studio-flow"' in drawer
-    assert 'guide_agent_drawer.js?v=20261225-7' in index
+    assert 'guide_agent_drawer.js?v=20261225-8' in index
     assert 'mode:guideMode' in drawer and 'mode == "task"' in main
     assert '/api/studio-flow/guide/history' in main and 'sgHistory' in drawer
     assert "chatgpt.com" not in drawer and "Google Flow" not in drawer
