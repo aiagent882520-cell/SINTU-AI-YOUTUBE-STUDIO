@@ -137,3 +137,70 @@ def test_guide_director_prompt_requires_clean_final_plan_ready_marker():
     assert "CRITICAL OUTPUT CONTRACT" in source
     assert r"PLAN_READY: YES\n" in source
     assert "PLAN_READY: YES. " not in source
+
+
+def test_missing_piper_binary_falls_back_to_espeak_for_pratham(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    output = tmp_path / "voice.mp3"
+
+    def missing_piper(*args):
+        raise FileNotFoundError(2, "No such file or directory", "piper")
+
+    def fake_run(command, **kwargs):
+        if command[1:2] == ["--voices=hi"]:
+            return type("Result", (), {
+                "returncode": 0,
+                "stdout": "Pty Language Age/Gender VoiceName\n 5 hi M default Hindi\n",
+                "stderr": "",
+            })()
+        if "-w" in command:
+            Path(command[command.index("-w") + 1]).write_bytes(b"RIFF-wav")
+        elif command[0] == "ffmpeg":
+            Path(command[-1]).write_bytes(b"\xff\xfb" + b"audio" * 40)
+        return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(phase2_studio, "_generate_piper_mp3", missing_piper)
+    monkeypatch.setattr(phase2_studio.shutil, "which", lambda name: "/usr/bin/espeak-ng" if name == "espeak-ng" else None)
+    monkeypatch.setattr(phase2_studio.subprocess, "run", fake_run)
+
+    size, boundaries = phase2_studio._generate_local_voice_fallback(
+        "भारत की अर्थव्यवस्था", phase2_studio.VOICE_MAP["pratham"], "+0%", output, "Edge websocket failed"
+    )
+
+    assert size == output.stat().st_size
+    assert size >= 128
+    assert boundaries == []
+    assert "eSpeak NG" in phase2_studio._RENDER_LOCAL.voice_fallback_notice
+    assert "Pratham neural voice नहीं है" in phase2_studio._RENDER_LOCAL.voice_fallback_notice
+
+
+def test_missing_piper_binary_never_swaps_priyamvada_to_espeak(monkeypatch, tmp_path):
+    def missing_piper(*args):
+        raise FileNotFoundError(2, "No such file or directory", "piper")
+
+    monkeypatch.setattr(phase2_studio, "_generate_piper_mp3", missing_piper)
+    monkeypatch.setattr(phase2_studio.shutil, "which", lambda name: "/usr/bin/espeak-ng" if name == "espeak-ng" else None)
+
+    try:
+        phase2_studio._generate_local_voice_fallback(
+            "भारत की अर्थव्यवस्था", phase2_studio.VOICE_MAP["priyamvada"], "+0%",
+            tmp_path / "voice.mp3", "Edge websocket failed",
+        )
+    except HTTPException as exc:
+        assert "Priyamvada" in exc.detail
+        assert "speaker बदलना सुरक्षित नहीं होगा" in exc.detail
+    else:
+        raise AssertionError("Priyamvada must never be silently replaced by eSpeak male voice")
+
+
+def test_failed_autofilm_job_keeps_progress_below_100_and_deduplicates_error():
+    from pathlib import Path
+
+    source = Path("app/phase2_studio.py").read_text(encoding="utf-8")
+    drawer = Path("app/static/guide_agent_drawer.js").read_text(encoding="utf-8")
+    assert 'status="failed", progress=min(99, current_progress)' in source
+    assert 'status="cancelled" if cancelled else "failed"' in source
+    assert 'Auto Film · FAILED · ' in drawer
+    assert 'all.indexOf(value)===index' in drawer
+    assert 'failed?Math.min(99,progress):progress' in drawer

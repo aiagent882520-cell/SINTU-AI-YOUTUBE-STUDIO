@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Lock, local
 from types import SimpleNamespace
 import json
+import logging
 import math
 import os
 import re
@@ -34,6 +35,7 @@ from .render_verifier import verify_render
 from . import comfyui_client, image_generator, video_generator
 
 router = APIRouter(prefix="/api/phase2", tags=["Phase 2 Visuals Voice Audio"])
+logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
 AUDIO_DIR = DATA_DIR / "generated_audio" / "phase2"
@@ -580,18 +582,42 @@ def _generate_piper_mp3(text: str, voice: str, rate: str, output: Path) -> tuple
         raw.unlink(missing_ok=True)
 
 
-def _generate_local_voice_fallback(text: str, voice: str, rate: str, output: Path, edge_error: str) -> tuple[int, list[dict]]:
-    """Use matching Hindi Piper first; eSpeak NG is only a clearly labelled Pratham fallback."""
-    try:
-        result = _generate_piper_mp3(text, voice, rate, output)
-        _RENDER_LOCAL.voice_fallback_notice = "Edge TTS असफल हुआ; matching Hindi Piper voice से offline narration बनाई गई।"
-        return result
-    except HTTPException as piper_error:
-        if voice != VOICE_MAP["pratham"]:
-            raise HTTPException(status_code=503, detail=f"Edge TTS और Priyamvada के matching Piper model दोनों असफल/अनुपलब्ध हैं। eSpeak fallback से speaker बदलना सुरक्षित नहीं होगा। Edge: {edge_error[:160]} · Piper: {str(piper_error.detail)[:160]}") from None
+def _generate_local_voice_fallback(
+    text: str, voice: str, rate: str, output: Path, edge_error: str,
+    piper_failure: Exception | None = None,
+) -> tuple[int, list[dict]]:
+    """Use matching Hindi Piper first; eSpeak NG is a disclosed Pratham-only fallback."""
+    piper_error = ""
+    if piper_failure is None:
+        try:
+            result = _generate_piper_mp3(text, voice, rate, output)
+            _RENDER_LOCAL.voice_fallback_notice = "Edge TTS असफल हुआ; matching Hindi Piper voice से offline narration बनाई गई।"
+            return result
+        except (HTTPException, FileNotFoundError, OSError) as exc:
+            piper_failure = exc
+
+    if piper_failure is not None:
+        detail = piper_failure.detail if isinstance(piper_failure, HTTPException) else str(piper_failure)
+        piper_error = f"{type(piper_failure).__name__}: {str(detail).strip()[:180]}"
+        output.unlink(missing_ok=True)
+        logger.warning("Piper Hindi unavailable for %s; evaluating speaker-safe fallback: %s", voice, piper_error)
+
+    if voice != VOICE_MAP["pratham"]:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Edge TTS और Priyamvada के matching Piper model दोनों असफल/अनुपलब्ध हैं। "
+                "Priyamvada के लिए speaker बदलना सुरक्षित नहीं होगा; eSpeak की male voice से replace नहीं किया गया। "
+                f"Edge: {edge_error[:160]} · Piper: {piper_error[:160]}"
+            ),
+        ) from None
+
     executable = shutil.which("espeak-ng") or shutil.which("espeak")
     if not executable:
-        raise HTTPException(status_code=502, detail=f"Edge TTS और Piper असफल हुए; eSpeak NG भी उपलब्ध नहीं है। {edge_error[:180]}") from None
+        raise HTTPException(
+            status_code=502,
+            detail=f"Edge TTS और Piper असफल हुए; Pratham के लिए eSpeak NG भी उपलब्ध नहीं है। Edge: {edge_error[:160]} · Piper: {piper_error[:120]}",
+        ) from None
     wav = output.with_suffix(".espeak.wav")
     try:
         probe = subprocess.run([executable, "--voices=hi"], capture_output=True, text=True, timeout=10, check=False)
@@ -603,7 +629,12 @@ def _generate_local_voice_fallback(text: str, voice: str, rate: str, output: Pat
                        capture_output=True, timeout=90, check=True)
         if not output.is_file() or output.stat().st_size < 128:
             raise ValueError("empty eSpeak MP3")
-        _RENDER_LOCAL.voice_fallback_notice = "Edge TTS और Piper उपलब्ध नहीं हुए; eSpeak NG की synthetic Hindi male voice उपयोग हुई। आवाज़ Pratham neural voice नहीं है; सुनकर जाँचें।"
+        _RENDER_LOCAL.voice_fallback_notice = (
+            "Edge TTS असफल हुआ और Piper binary/model उपलब्ध नहीं है; Pratham के लिए eSpeak NG की "
+            "synthetic Hindi male voice उपयोग हुई। यह Pratham neural voice नहीं है; publishing से पहले audio सुनकर जाँचें।"
+        )
+        logger.warning("Pratham voice used disclosed eSpeak NG fallback after Edge/Piper failure. Edge: %s · Piper: %s",
+                       edge_error[:160], piper_error[:160])
         return output.stat().st_size, []
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         output.unlink(missing_ok=True)
@@ -613,12 +644,21 @@ def _generate_local_voice_fallback(text: str, voice: str, rate: str, output: Pat
 
 
 def _generate_edge_mp3_with_boundaries(text: str, voice: str, rate: str, output: Path) -> tuple[int, list[dict]]:
-    if os.getenv("SINTU_TTS_ENGINE", "edge").strip().lower() == "piper":
-        return _generate_piper_mp3(text, voice, rate, output)
     """Stream Edge TTS MP3 and WordBoundary events together for accurate subtitle timing."""
+    if os.getenv("SINTU_TTS_ENGINE", "edge").strip().lower() == "piper":
+        try:
+            return _generate_piper_mp3(text, voice, rate, output)
+        except (HTTPException, FileNotFoundError, OSError) as exc:
+            logger.warning("Configured Piper Hindi engine failed (%s); using speaker-safe local fallback: %s",
+                           type(exc).__name__, str(exc)[:180])
+            return _generate_local_voice_fallback(
+                text, voice, rate, output, "Edge TTS bypassed by explicit Piper engine selection",
+                piper_failure=exc,
+            )
     try:
         import edge_tts
-    except ImportError:
+    except ImportError as exc:
+        logger.warning("Edge TTS package unavailable on this runtime (%s): %s", type(exc).__name__, str(exc)[:180])
         return _generate_local_voice_fallback(text, voice, rate, output, "edge_tts module missing")
 
     boundaries = []
@@ -643,24 +683,28 @@ def _generate_edge_mp3_with_boundaries(text: str, voice: str, rate: str, output:
                             "end_seconds": start + max(span, 0.08),
                         })
 
-    # Edge TTS can transiently close its websocket or stall on mobile networks.
-    # Retry each scene independently; each attempt has a hard wall-clock timeout.
+    # Mobile networks can reset Edge's websocket. Retry with bounded exponential
+    # backoff and log each sanitized failure before choosing a local fallback.
+    import time
     for attempt in range(1, 4):
         boundaries.clear()
         output.unlink(missing_ok=True)
         try:
-            asyncio.run(asyncio.wait_for(run(), timeout=75))
+            asyncio.run(asyncio.wait_for(run(), timeout=90))
             last_error = None
             break
         except Exception as exc:
             last_error = exc
             output.unlink(missing_ok=True)
+            reason = " ".join(str(exc).split())[:240] or type(exc).__name__
+            logger.warning("Edge TTS attempt %s/3 failed (%s): %s", attempt, type(exc).__name__, reason)
             if attempt < 3:
-                import time
-                time.sleep(1.0 * attempt)
+                time.sleep(2 ** (attempt - 1))
 
     if last_error is not None:
-        reason = str(last_error).strip().replace("\\\\n", " ")[:240] or type(last_error).__name__
+        reason = " ".join(str(last_error).split())[:240] or type(last_error).__name__
+        logger.error("Edge TTS exhausted retries; starting speaker-safe fallback (%s): %s",
+                     type(last_error).__name__, reason)
         return _generate_local_voice_fallback(text, voice, rate, output, reason)
 
     try:
@@ -2144,15 +2188,22 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
     except HTTPException as exc:
         with _RENDER_JOBS_LOCK:
             cancelled = exc.status_code == 409 or bool(_RENDER_JOBS.get(job_id, {}).get("cancel_requested"))
+            current_progress = int(_RENDER_JOBS[job_id].get("progress", 0))
             _RENDER_JOBS[job_id].update(
-                status="cancelled" if cancelled else "failed", progress=100,
-                message="Owner ने Auto Film job cancel किया।" if cancelled else str(exc.detail),
+                status="cancelled" if cancelled else "failed",
+                progress=100 if cancelled else min(99, current_progress),
+                message="Owner ने Auto Film job cancel किया।" if cancelled else "Auto Film failed.",
                 error=None if cancelled else str(exc.detail),
             )
         _persist_auto_film_job(job_id)
     except Exception as exc:
         with _RENDER_JOBS_LOCK:
-            _RENDER_JOBS[job_id].update(status="failed", progress=100, message=f"Auto Film failed ({type(exc).__name__}).", error=f"{type(exc).__name__}: {str(exc)[:300]}")
+            current_progress = int(_RENDER_JOBS[job_id].get("progress", 0))
+            _RENDER_JOBS[job_id].update(
+                status="failed", progress=min(99, current_progress),
+                message="Auto Film failed.",
+                error=f"{type(exc).__name__}: {str(exc)[:300]}",
+            )
         _persist_auto_film_job(job_id)
     finally:
         _RENDER_LOCAL.job_id = None
