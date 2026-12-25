@@ -22,7 +22,7 @@ def test_guide_chat_loads_preferences_for_authenticated_owner(monkeypatch):
     monkeypatch.setattr(
         main,
         "preferences_prompt",
-        lambda owner_id: observed.setdefault("owner_id", owner_id) or "owner preferences",
+        lambda owner_id: (observed.update(owner_id=owner_id) or "owner preferences"),
     )
     monkeypatch.setattr(
         main,
