@@ -4101,7 +4101,8 @@ def test_strict_csp_pages_load_only_external_scripts(tmp_path, monkeypatch):
     import re
     client = client_for_test(tmp_path, monkeypatch)
     for path, script in [
-        ("/", "/static/app.js"),
+        ("/", "/static/sintu_home.js"),
+        ("/dashboard", "/static/app.js"),
         ("/login", "/static/login.js"),
         ("/earnings", "/static/earnings.js"),
     ]:
