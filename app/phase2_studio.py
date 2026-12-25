@@ -51,7 +51,7 @@ _RENDER_LOCAL = local()
 def _persist_auto_film_job(job_id: str) -> None:
     with _RENDER_JOBS_LOCK:
         snapshot = dict(_RENDER_JOBS.get(job_id) or {})
-    if snapshot:
+    if snapshot and isinstance(snapshot.get("payload"), dict):
         durable_render_queue.save_auto_film_job(snapshot)
 
 
