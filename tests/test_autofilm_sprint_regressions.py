@@ -123,7 +123,7 @@ def test_guide_and_studio_scripts_have_static_cache_busting():
     from pathlib import Path
     import re
 
-    dashboard = Path("app/static/index.html").read_text(encoding="utf-8")
+    dashboard = Path("app/static/dashboard.html").read_text(encoding="utf-8")
     studio = Path("app/static/studio_flow.html").read_text(encoding="utf-8")
     assert re.search(r'<script\s+src="/static/guide_agent_drawer\.js\?v=[^"]+"', dashboard)
     assert re.search(r'<script\s+src="/static/studio_flow\.js\?v=[^"]+"', studio)
@@ -325,7 +325,7 @@ def test_unified_sintu_ai_mobile_chat_task_composer_and_navigation():
     from pathlib import Path
 
     drawer = Path("app/static/guide_agent_drawer.js").read_text(encoding="utf-8")
-    index = Path("app/static/index.html").read_text(encoding="utf-8")
+    index = Path("app/static/dashboard.html").read_text(encoding="utf-8")
     main = Path("app/main.py").read_text(encoding="utf-8")
     assert 'id="sgChatMode"' in drawer and 'id="sgTaskMode"' in drawer
     assert 'class="sgComposer"' in drawer
