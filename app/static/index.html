@@ -16,7 +16,7 @@
 <body>
   <header class="topbar">
     <button class="icon-button menu-button" id="menuButton" aria-label="Open navigation" aria-expanded="false">=</button>
-    <button class="brand-provider" id="providerButton" type="button" aria-label="Provider and plan"><strong>SINTU AI</strong><span>▾</span><small id="providerLabel">Groq ₹0</small></button>
+    <div class="provider-wrap"><button class="brand-provider" id="providerButton" type="button" aria-label="Provider and plan" aria-expanded="false"><strong>SINTU AI</strong><span>▾</span><small id="providerLabel">Groq ₹0</small></button><div id="providerMenu" class="provider-menu" hidden><button type="button" data-provider-choice="groq">Groq · ₹0</button><button type="button" data-provider-choice="gemini">Gemini Free</button><button type="button" data-provider-choice="pro">Pro 🔒 · Paid locked</button><p>Free provider routing is controlled by the live server configuration.</p></div></div>
     <span class="top-spacer"></span>
     <button class="new-chat" id="newChatButton" type="button" aria-label="New chat" title="New chat">＋</button>
     <span class="free-pill">Free ₹0 <span aria-hidden="true">·</span> <button id="upgradeButton" type="button">Upgrade</button></span>
