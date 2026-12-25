@@ -208,7 +208,8 @@
   async function send(){
     if(busy)return;
     const input=$("sgInput").value.trim(), file=$("sgFile").files[0];
-    if(!input&&!file){status("पहले message लिखें।");return;}\n    if(guideMode==="task"&&!input&&file){status("Task के लिए बताएं कि attachment पर क्या action चाहिए।");return;}
+    if(!input&&!file){status("पहले message लिखें।");return;}
+    if(guideMode==="task"&&!input&&file){status("Task के लिए बताएं कि attachment पर क्या action चाहिए।");return;}
     const explicitStart=isStartConfirmation(input);
     if(explicitStart&&planReady&&!file){
       if(autoBusy){status("Production run पहले से चल रहा है।");return;}
