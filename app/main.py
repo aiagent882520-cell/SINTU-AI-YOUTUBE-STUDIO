@@ -6737,7 +6737,7 @@ async def studio_guide_chat(request: Request):
         "Use only exact format IDs from the SINTU supported format catalog. Common mappings: YouTube long=youtube-long, "
         "YouTube Shorts=youtube-shorts, Instagram Reel=instagram-reels, documentary=documentary, "
         "3D long film=cinematic-movie with VISUAL_STYLE: 3d, and 2D/3D documentary=documentary with the matching visual style. "
-        "Do not invent format IDs. End the complete plan with exactly these machine markers, each on its own final line "
+        "Do not invent format IDs. CRITICAL OUTPUT CONTRACT: whenever you present a complete Production Plan, you MUST emit all four structured fields and the literal PLAN_READY: YES marker; never omit it, paraphrase it, or bury it in prose. The final five lines must be exactly these machine markers, each on its own line, with PLAN_READY: YES as the final line. End the complete plan with exactly these machine markers, each on its own final line "
         "and in this order: TOPIC: <short specific production topic>\nFORMAT_ID: <exact supported format id>\n"
         "VISUAL_STYLE: 2d or 3d\nDURATION_MINUTES: <integer>\nPLAN_READY: YES. "
         "The current 3D Auto Film route makes 3D-look AI still imagery with FFmpeg camera motion; it is not rigged/mesh-based 3D animation. "

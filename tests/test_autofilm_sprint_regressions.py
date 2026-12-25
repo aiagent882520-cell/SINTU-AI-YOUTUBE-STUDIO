@@ -89,3 +89,41 @@ def test_primary_workflow_external_handoffs_are_removed():
     assert "https://chatgpt.com/" not in guide
     assert "Google AI Studio — app" not in index
     assert "window.open(\"https://chatgpt.com/\"" not in phase2
+
+
+
+def test_guide_director_complete_structured_plan_enables_start_without_ready_marker():
+    from pathlib import Path
+
+    source = Path("app/static/guide_agent_drawer.js").read_text(encoding="utf-8")
+    helper = source.split("const isProductionPlanReady =", 1)[1].split("const latestApprovedPlan", 1)[0]
+    assert "TOPIC" in helper
+    assert "FORMAT_ID" in helper
+    assert "VISUAL_STYLE" in helper
+    assert "DURATION_MINUTES" in helper
+    assert "Production Plan तैयार है" in helper
+    assert "const approvedPlan=latestApprovedPlan()" in source
+    assert "planReady=isProductionPlanReady(result.output)" in source
+    assert 'startButton.textContent="शुरू करें · Start Video (₹0)"' in source
+    assert 'startButton.addEventListener("click",()=>{if(autoBusy||busy)return;$("sgInput").value="OK START";send();})' in source
+    assert 'startOptions.headers["X-SINTU-Owner-Zero-Cost-Confirm"]="yes"' in source
+
+
+def test_guide_chatgpt_handoffs_absent_from_primary_drawer_and_studio_flow():
+    from pathlib import Path
+
+    for path in (Path("app/static/guide_agent_drawer.js"), Path("app/static/studio_flow.js")):
+        source = path.read_text(encoding="utf-8")
+        assert "ChatGPT खोलें" not in source
+        assert "Open ChatGPT" not in source
+        assert "chatgpt.com" not in source
+
+
+def test_guide_and_studio_scripts_have_static_cache_busting():
+    from pathlib import Path
+    import re
+
+    dashboard = Path("app/static/index.html").read_text(encoding="utf-8")
+    studio = Path("app/static/studio_flow.html").read_text(encoding="utf-8")
+    assert re.search(r'<script\s+src="/static/guide_agent_drawer\.js\?v=[^"]+"', dashboard)
+    assert re.search(r'<script\s+src="/static/studio_flow\.js\?v=[^"]+"', studio)

@@ -91,6 +91,18 @@
   const fileAsDataUrl = file => new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("Watermark PNG पढ़ा नहीं जा सका।"));reader.readAsDataURL(file);});
   const startConfirmations = new Set(["बनाएं","बनाएँ","बनाओ","banao","banaye","banado","start","ok","ok start","yes","ha","haan","shuru","shuru karo","go","create"]);
   const isStartConfirmation = value => startConfirmations.has(String(value||"").normalize("NFKC").toLocaleLowerCase("hi-IN").trim().replace(/[.!?।]+$/u,"").replace(/\s+/g," "));
+  const isProductionPlanReady = value => {
+    const text = String(value || "");
+    const hasCompleteFields = /^TOPIC\s*:\s*.+$/im.test(text)
+      && /^FORMAT_ID\s*:\s*[a-z0-9-]+\s*$/im.test(text)
+      && /^VISUAL_STYLE\s*:\s*(?:2d|3d)\s*$/im.test(text)
+      && /^DURATION_MINUTES\s*:\s*\d+\s*$/im.test(text);
+    return hasCompleteFields || /PLAN_READY\s*:\s*YES/i.test(text)
+      || /Production Plan तैयार है/i.test(text);
+  };
+  const latestApprovedPlan = () => guideHistory.slice().reverse().find(
+    item => item.role === "assistant" && isProductionPlanReady(item.text)
+  );
   $("sgStop").onclick=()=>{if(controller){controller.abort();status("Request stopped locally; server may still finish.");}};
   async function send(){
     if(busy)return;
@@ -99,16 +111,21 @@
     const explicitStart=isStartConfirmation(input);
     if(explicitStart&&planReady&&!file){
       if(autoBusy){status("Production run पहले से चल रहा है।");return;}
-      const approvedPlan=guideHistory.slice().reverse().find(item=>item.role==="assistant"&&/PLAN_READY\s*:\s*YES/i.test(item.text));
+      const approvedPlan=latestApprovedPlan();
       const formatMatch=approvedPlan&&approvedPlan.text.match(/^FORMAT_ID\s*:\s*([a-z0-9-]+)\s*$/im);
       const styleMatch=approvedPlan&&approvedPlan.text.match(/^VISUAL_STYLE\s*:\s*(2d|3d)\s*$/im);
       const durationMatch=approvedPlan&&approvedPlan.text.match(/^DURATION_MINUTES\s*:\s*(\d+)\s*$/im);
-      const approvedFormat=formatMatch?formatMatch[1]:"";
+      const preferredFormat = $("sgPrefFormat").value;
+      const fallbackFormat = preferredFormat === "youtube-short" ? "youtube-shorts"
+        : preferredFormat === "instagram-reel" ? "instagram-reels"
+        : preferredFormat === "youtube-long" ? "youtube-long" : "youtube-long";
+      const approvedFormat=formatMatch?formatMatch[1]:fallbackFormat;
       const topicMatch=approvedPlan&&approvedPlan.text.match(/^TOPIC\s*:\s*(.+?)\s*$/im);
-      const topic=String(topicMatch&&topicMatch[1]||"").trim().slice(0,4000);
+      const latestUserMessage=guideHistory.slice().reverse().find(item=>item.role==="user");
+      const topic=String(topicMatch&&topicMatch[1]||latestUserMessage&&latestUserMessage.text||"").trim().slice(0,4000);
       const supportedFormats=["youtube-long","youtube-shorts","instagram-reels","documentary","nature-documentary","investigative-documentary","science-documentary","biography","mystery-documentary","travel-documentary","crime-documentary","cinematic-movie","short-film","historical-film"];
       const videoFormat=approvedFormat==="youtube-shorts"||approvedFormat==="instagram-reels"?"short":approvedFormat==="youtube-long"?"long":["cinematic-movie","short-film"].includes(approvedFormat)?"film":"documentary";
-      const visualStyle=styleMatch?styleMatch[1]:"2d";
+      const visualStyle=styleMatch?styleMatch[1]:(/\b3d\b/i.test(approvedPlan&&approvedPlan.text||"")?"3d":"2d");
       const durationMinutes=Math.max(1,Math.min(180,Number(durationMatch&&durationMatch[1]||5)));
       const aspect=videoFormat==="short"?"portrait":"landscape";
       if(!supportedFormats.includes(approvedFormat)||topic.length<3){status("यह format अभी verified Auto Film pipeline में supported नहीं है, या topic missing है। Plan में supported format चुनें; कोई run शुरू नहीं हुआ।");return;}
@@ -204,7 +221,7 @@
         history:guideHistory.slice(-12)
       },signal));
       guideHistory.push({role:"user",text:message},{role:"assistant",text:String(result.output||"")});
-      planReady=/PLAN_READY\s*:\s*YES/i.test(String(result.output||""));
+      planReady=isProductionPlanReady(result.output);
       const visibleReply=String(result.output||"").replace(/\s*PLAN_READY\s*:\s*(?:YES|NO)\s*$/i,"").trim();
       $("sgLog").querySelectorAll(".sgStartVideo").forEach(button=>button.remove());
       const replyNode=log("Guide Director",visibleReply+(planReady?"\n\nProduction Plan तैयार है। इसे ध्यान से देखें। नीचे दिए गए button को दबाकर ₹0 में video शुरू करें, या बनाओ / start / ok लिखें।":""));
