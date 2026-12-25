@@ -349,3 +349,65 @@ def test_unified_sintu_ai_chat_task_mode_and_mic_permissions():
     assert 'window.SpeechRecognition||window.webkitSpeechRecognition' in drawer
     assert 'event.error==="not-allowed"' in drawer
     assert 'Visual inspection is not available through the current configured free-provider route' in drawer
+
+
+def test_root_is_native_sintu_ai_chat_home_without_dashboard_overlay():
+    from pathlib import Path
+
+    index = Path("app/static/index.html").read_text(encoding="utf-8")
+    assert 'id="menuButton"' in index
+    assert 'SINTU AI' in index and 'Groq ₹0' in index
+    assert "Hi Sintu, what's on your mind?" in index
+    assert 'id="chatMode"' in index and 'id="taskMode"' in index
+    assert 'id="composer"' in index and 'placeholder="Ask SINTU AI..."' in index
+    assert 'sintu_home.css?v=20261225-9' in index
+    assert 'sintu_home.js?v=20261225-9' in index
+    assert "premium-dashboard" not in index
+    assert "premium-bottom-nav" not in index
+    assert "guide_agent_drawer.js" not in index
+
+
+def test_profile_sheet_has_live_health_session_watermark_and_logout_controls():
+    from pathlib import Path
+
+    index = Path("app/static/index.html").read_text(encoding="utf-8")
+    script = Path("app/static/sintu_home.js").read_text(encoding="utf-8")
+    preferences = Path("app/guide_preferences.py").read_text(encoding="utf-8")
+    assert 'id="profileTitle"' in index and 'id="providerReadiness"' in index
+    assert 'id="watermarkText"' in index and 'id="watermarkCorner"' in index
+    assert 'id="watermarkOpacity"' in index and 'id="watermarkPng"' in index
+    assert 'id="clearCacheButton"' in index and 'id="logoutButton"' in index
+    assert 'request("/api/health")' in script
+    assert 'request("/api/auth/session")' in script
+    assert 'request("/api/guide/preferences")' in script
+    assert 'request("/api/guide/preferences/watermark-png?' in script
+    assert "watermark_text" in preferences and "watermark_corner" in preferences
+    assert "watermark_opacity" in preferences and "watermark_png_path" in preferences
+
+
+def test_service_worker_invalidates_old_caches_and_never_caches_html():
+    from pathlib import Path
+
+    sw = Path("app/static/sw.js").read_text(encoding="utf-8")
+    register = Path("app/static/register-sw.js").read_text(encoding="utf-8")
+    main = Path("app/main.py").read_text(encoding="utf-8")
+    assert 'CACHE_NAME = "sintu-studio-shell-v21"' in sw
+    assert "keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))" in sw
+    assert 'url.pathname === "/index.html"' in sw
+    assert 'fetch(new Request(request, { cache: "no-store" }))' in sw
+    assert 'updateViaCache: "none"' in register
+    assert 'Cache-Control' in main and 'no-store, no-cache, must-revalidate, max-age=0' in main
+    assert 'def legacy_dashboard()' in main and 'STATIC / "dashboard.html"' in main
+
+
+def test_native_home_preserves_zero_cost_paid_lock_and_no_external_ai_handoff():
+    from pathlib import Path
+
+    index = Path("app/static/index.html").read_text(encoding="utf-8")
+    script = Path("app/static/sintu_home.js").read_text(encoding="utf-8")
+    main = Path("app/main.py").read_text(encoding="utf-8")
+    assert "Free ₹0" in index and "Paid APIs Locked" in index
+    assert "Paid APIs remain disabled" in script
+    assert "zero_cost_owner_autofilm_allowed" in main
+    assert "chatgpt.com" not in index + script
+    assert "Google Flow" not in index + script
