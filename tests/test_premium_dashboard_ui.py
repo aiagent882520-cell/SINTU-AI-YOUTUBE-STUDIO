@@ -5,7 +5,7 @@ STATIC = ROOT / "app" / "static"
 
 
 def test_premium_home_has_reference_actions_and_four_mobile_tabs():
-    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    html = (STATIC / "dashboard.html").read_text(encoding="utf-8")
     for label in ("Research", "Script", "Video Creator", "Editor", "Upload", "Analytics"):
         assert f">{label}</b>" in html
     for tab in ("home", "tools", "projects", "profile"):
@@ -45,13 +45,13 @@ def test_premium_category_visuals_are_bundled_svg_artwork():
         filename = {"news": "world_news", "transport": "travel_transport", "wildlife": "wildlife_env", "government": "law_govt"}[category]
         asset = STATIC / "categories" / f"{filename}.svg"
         assert asset.is_file()
-        assert f"/static/categories/{filename}.svg" in (STATIC / "index.html").read_text(encoding="utf-8")
+        assert f"/static/categories/{filename}.svg" in (STATIC / "dashboard.html").read_text(encoding="utf-8")
 
 
 
 def test_android_touch_phone_uses_reference_mobile_shell_even_in_desktop_site_mode():
     css = (STATIC / "premium_dashboard.css").read_text(encoding="utf-8")
-    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    html = (STATIC / "dashboard.html").read_text(encoding="utf-8")
     assert "@media(max-width:767px)" in css
     assert "grid-template-columns:repeat(4,minmax(0,1fr))" in css
     assert "main> :not(.premium-dashboard):not(.premium-bottom-nav){display:none!important}" in css
