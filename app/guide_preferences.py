@@ -92,6 +92,11 @@ def _owner_id(request: Request) -> int:
         owner_id = int(user.get("id") or 0)
     except (TypeError, ValueError):
         owner_id = 0
+    # Local zero-auth mode still exposes the configured local Owner session.
+    # Give that single local Owner a stable preference key instead of rejecting
+    # id=0; authenticated accounts always retain their real database user ID.
+    if owner_id <= 0 and user.get("is_owner"):
+        owner_id = 1
     if owner_id <= 0:
         raise HTTPException(status_code=401, detail="Valid account session required.")
     return owner_id
