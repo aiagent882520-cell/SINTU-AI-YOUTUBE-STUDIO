@@ -87,6 +87,11 @@
     if (logoFile) {
       if (logoFile.type !== "image/png" || logoFile.size > 5 * 1024 * 1024) throw new Error("Watermark PNG must be 5 MB or smaller.");
       logoData = await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("Could not read watermark PNG."));reader.readAsDataURL(logoFile);});
+    } else if (pref.watermark_png_path) {
+      const savedLogo = await fetch(pref.watermark_png_path, {credentials:"same-origin"});
+      if (!savedLogo.ok) throw new Error("Saved PNG watermark could not be loaded.");
+      const blob = await savedLogo.blob();
+      logoData = await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("Could not read saved PNG watermark."));reader.readAsDataURL(blob);});
     }
     $("chatStatus").textContent = "Owner approval accepted · queueing the real Auto Film pipeline…";
     const response = await request("/api/phase2/auto-film", {
