@@ -38,7 +38,7 @@ def _connect():
             voice TEXT NOT NULL DEFAULT 'Pratham',
             watermark TEXT NOT NULL DEFAULT 'sintu-configured',
             watermark_text TEXT NOT NULL DEFAULT 'SINTU AI',
-            watermark_corner TEXT NOT NULL DEFAULT 'bottom-right',
+            watermark_corner TEXT NOT NULL DEFAULT 'bottom_right',
             watermark_opacity REAL NOT NULL DEFAULT 0.8,
             watermark_png_path TEXT,
             copyright_mode TEXT NOT NULL DEFAULT 'original-and-rights-cleared',
@@ -51,7 +51,7 @@ def _connect():
     existing = {row[1] for row in connection.execute("PRAGMA table_info(guide_preferences)")}
     migrations = {
         "watermark_text": "ALTER TABLE guide_preferences ADD COLUMN watermark_text TEXT NOT NULL DEFAULT 'SINTU AI'",
-        "watermark_corner": "ALTER TABLE guide_preferences ADD COLUMN watermark_corner TEXT NOT NULL DEFAULT 'bottom-right'",
+        "watermark_corner": "ALTER TABLE guide_preferences ADD COLUMN watermark_corner TEXT NOT NULL DEFAULT 'bottom_right'",
         "watermark_opacity": "ALTER TABLE guide_preferences ADD COLUMN watermark_opacity REAL NOT NULL DEFAULT 0.8",
         "watermark_png_path": "ALTER TABLE guide_preferences ADD COLUMN watermark_png_path TEXT",
     }
@@ -80,7 +80,7 @@ class GuidePreferencesInput(BaseModel):
     revenue_priority: str = Field(default="high", pattern=r"^(high|balanced|low)$")
     auto_publish: bool = False
     watermark_text: str = Field(default="SINTU AI", min_length=1, max_length=64)
-    watermark_corner: str = Field(default="bottom-right", pattern=r"^(bottom-right|bottom-left|top-right|top-left)$")
+    watermark_corner: str = Field(default="bottom_right", pattern=r"^(bottom_right|bottom_left|top_right|top_left)$")
     watermark_opacity: float = Field(default=0.8, ge=0.1, le=1.0)
 
 
