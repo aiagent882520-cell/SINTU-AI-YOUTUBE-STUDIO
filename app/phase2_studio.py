@@ -591,7 +591,7 @@ def _generate_local_voice_fallback(text: str, voice: str, rate: str, output: Pat
             raise HTTPException(status_code=503, detail=f"Edge TTS और Priyamvada के matching Piper model दोनों असफल/अनुपलब्ध हैं। eSpeak fallback से speaker बदलना सुरक्षित नहीं होगा। Edge: {edge_error[:160]} · Piper: {str(piper_error.detail)[:160]}") from None
     executable = shutil.which("espeak-ng") or shutil.which("espeak")
     if not executable:
-        raise HTTPException(status_code=503, detail=f"Edge TTS और Piper असफल हुए; eSpeak NG भी उपलब्ध नहीं है। {edge_error[:180]}") from None
+        raise HTTPException(status_code=502, detail=f"Edge TTS और Piper असफल हुए; eSpeak NG भी उपलब्ध नहीं है। {edge_error[:180]}") from None
     wav = output.with_suffix(".espeak.wav")
     try:
         probe = subprocess.run([executable, "--voices=hi"], capture_output=True, text=True, timeout=10, check=False)
