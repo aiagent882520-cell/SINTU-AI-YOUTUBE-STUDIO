@@ -360,8 +360,8 @@ def test_root_is_native_sintu_ai_chat_home_without_dashboard_overlay():
     assert "Hi Sintu, what's on your mind?" in index
     assert 'id="chatMode"' in index and 'id="taskMode"' in index
     assert 'id="composer"' in index and 'placeholder="Ask SINTU AI..."' in index
-    assert 'sintu_home.css?v=20261225-9' in index
-    assert 'sintu_home.js?v=20261225-9' in index
+    assert 'sintu_home.css?v=20261226-10' in index
+    assert 'sintu_home.js?v=20261226-10' in index
     assert "premium-dashboard" not in index
     assert "premium-bottom-nav" not in index
     assert "guide_agent_drawer.js" not in index
@@ -391,7 +391,7 @@ def test_service_worker_invalidates_old_caches_and_never_caches_html():
     sw = Path("app/static/sw.js").read_text(encoding="utf-8")
     register = Path("app/static/register-sw.js").read_text(encoding="utf-8")
     main = Path("app/main.py").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "sintu-studio-shell-v21"' in sw
+    assert 'CACHE_NAME = "sintu-studio-shell-v22"' in sw
     assert "keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))" in sw
     assert 'url.pathname === "/index.html"' in sw
     assert 'fetch(new Request(request, { cache: "no-store" }))' in sw
