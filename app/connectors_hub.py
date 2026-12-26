@@ -470,6 +470,11 @@ def latest_media(request: Request, kind: str = "video"):
                 item.update(verification)
             except HTTPException:
                 item["ffprobe_verified"] = False
+        elif path.suffix.lower() in {".srt",".md",".txt"}:
+            try:
+                item["preview_text"] = path.read_text(encoding="utf-8",errors="replace")[:12000]
+            except OSError:
+                item["preview_text"] = ""
         attachments.append(item)
     return {"attachments":attachments,"count":len(attachments)}
 
