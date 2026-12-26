@@ -237,7 +237,7 @@
     approve.disabled=!item.ffprobe_verified || item.status!=="awaiting_approval" || !platforms.length;
     approve.addEventListener("click",async()=>{
       if(!account.value.trim()){account.focus();return;}
-      const summary=[platform.value,account.value,title.value,caption.value,privacy.value].join("\n");
+      const summary=[platform.value,account.value,title.value,caption.value,"Tags: "+tags.value,privacy.value].join("\n");
       if(!window.confirm("Review this exact publish approval:\n\n"+summary+"\n\nThis records approval only; it does not publish."))return;
       approve.disabled=true;
       try{
