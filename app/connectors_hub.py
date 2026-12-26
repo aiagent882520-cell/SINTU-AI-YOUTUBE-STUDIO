@@ -151,7 +151,16 @@ def _connector_snapshot(conn, owner_id: int) -> list[dict]:
     for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'"):
         pass
     if _table_exists(conn, "youtube_connection") and conn.execute("SELECT 1 FROM youtube_connection LIMIT 1").fetchone():
-        rows["youtube"] = {"status":"approval_required","account_label":"YouTube channel token record exists","scopes":"[]"}
+        try:
+            from . import main as main_app
+            youtube_status = main_app.youtube_admin_status()
+            if youtube_status.get("connected"):
+                channel = (youtube_status.get("channel") or {}).get("title") or "YouTube channel linked"
+                rows["youtube"] = {"status":"connected","account_label":str(channel)[:160],"scopes":"[]"}
+            else:
+                rows["youtube"] = {"status":"approval_required","account_label":"YouTube OAuth record exists; live status is not connected","scopes":"[]"}
+        except Exception:
+            rows["youtube"] = {"status":"approval_required","account_label":"YouTube OAuth record exists; status check unavailable","scopes":"[]"}
     if _table_exists(conn, "meta_connection") and conn.execute("SELECT 1 FROM meta_connection LIMIT 1").fetchone():
         meta = conn.execute("SELECT page_name,instagram_username FROM meta_connection LIMIT 1").fetchone()
         rows["facebook"] = {"status":"approval_required","account_label":meta["page_name"],"scopes":"[]"}
