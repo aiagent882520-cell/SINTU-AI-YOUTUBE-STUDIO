@@ -138,12 +138,12 @@ def _connector_snapshot(conn, owner_id: int) -> list[dict]:
     for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'"):
         pass
     if _table_exists(conn, "youtube_connection") and conn.execute("SELECT 1 FROM youtube_connection LIMIT 1").fetchone():
-        rows["youtube"] = {"status":"connected","account_label":"YouTube channel linked","scopes":"[]"}
+        rows["youtube"] = {"status":"approval_required","account_label":"YouTube channel token record exists","scopes":"[]"}
     if _table_exists(conn, "meta_connection") and conn.execute("SELECT 1 FROM meta_connection LIMIT 1").fetchone():
         meta = conn.execute("SELECT page_name,instagram_username FROM meta_connection LIMIT 1").fetchone()
-        rows["facebook"] = {"status":"connected","account_label":meta["page_name"],"scopes":"[]"}
+        rows["facebook"] = {"status":"approval_required","account_label":meta["page_name"],"scopes":"[]"}
         if meta["instagram_username"]:
-            rows["instagram"] = {"status":"connected","account_label":meta["instagram_username"],"scopes":"[]"}
+            rows["instagram"] = {"status":"approval_required","account_label":meta["instagram_username"],"scopes":"[]"}
     if _table_exists(conn, "tiktok_connection") and conn.execute("SELECT 1 FROM tiktok_connection LIMIT 1").fetchone():
         rows["tiktok"] = {"status":"region_restricted","account_label":"","scopes":"[]"}
     result = []
