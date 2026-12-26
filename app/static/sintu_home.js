@@ -426,5 +426,9 @@
     $("chatStatus").textContent="Free AI · ₹0 mode · Paid APIs locked"; state.selectedFile=null;
   }
   setMode("chat");
+  request("/api/studio-flow/guide/history").then(history=>{
+    (history.messages || []).forEach(item=>logRich(item.role==="user"?"user":"assistant",item.content,item.attachments||[]));
+    if ((history.messages || []).length) $("hero").hidden=true;
+  }).catch(()=>{});
   request("/api/health").then(health=>{state.health=health;$("providerLabel").textContent=(health.providers?.text?.provider||"Groq")+" ₹0";}).catch(()=>{$("providerLabel").textContent="Free AI";});
 })();
