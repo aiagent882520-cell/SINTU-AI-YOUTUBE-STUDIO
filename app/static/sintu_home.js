@@ -181,38 +181,29 @@
     $("chatLog").append(node); node.scrollIntoView({block:"nearest",behavior:"smooth"});
   }
   async function loadConnectedApps() {
-    const host = $("connectedAppsList"); host.replaceChildren();
+    const host=$("connectedAppsList");host.replaceChildren();
     try {
-      const result = await request("/api/connectors");
-      (result.connectors || []).forEach(connector => {
-        const card = document.createElement("div"); card.className = "connector-card";
-        const heading = document.createElement("div"); heading.className = "connector-heading";
-        const name = document.createElement("strong"); name.textContent = connector.name;
-        const status = document.createElement("span"); status.className = "connector-status " + connector.status;
-        status.textContent = connector.status.replaceAll("_"," ");
-        heading.append(name,status); card.append(heading);
-        const detail = document.createElement("p"); detail.textContent = connector.account_label ? connector.account_label + " · " + connector.detail : connector.detail;
-        card.append(detail);
-        const guide=document.createElement("details");const guideTitle=document.createElement("summary");guideTitle.textContent="Setup Guide";
-        const guideText=document.createElement("p");guideText.textContent=({
-          youtube:"Use the existing YouTube OAuth setup in the Publishing section. Keep the channel private until a separate publish approval.",
-          instagram:"Requires a Meta Business/Creator Instagram account linked to a Facebook Page and approved Meta Graph API permissions.",
-          facebook:"Requires a Facebook Page and Meta Graph API permissions. Personal profile publishing is not supported here.",
-          tiktok:"TikTok publishing is region-restricted for India in this setup. Draft metadata can be prepared, but no connection is claimed.",
-          cloudflare_workers_ai:"Configure the Workers AI account ID and API token on the SINTU server only. Never paste credentials into chat or browser storage.",
-          groq_free:"Configure the Groq Free API key in the server environment. Paid providers remain locked by ₹0 mode.",
-          gemini_free_vision:"Configure an eligible Gemini Free key on the server. Quotas and access must be verified separately.",
-          comfyui_gpu:"Set COMFYUI_BASE_URL to a reachable self-hosted GPU PC endpoint. This phone does not pretend to be a GPU server.",
-          google_drive:"Google Drive backup requires a separate server-side OAuth consent flow; it is not connected by this status card."
-        })[connector.connector_id] || "Follow the provider's official setup steps and configure secrets only on the SINTU server.";
-        guide.append(guideTitle,guideText);card.append(guide);
-        const check = document.createElement("button"); check.type="button"; check.textContent="Check";
-        check.addEventListener("click",async()=>{check.disabled=true;try{const r=await request("/api/connectors/"+encodeURIComponent(connector.connector_id)+"/check",{method:"POST"});status.textContent=r.connector.status.replaceAll("_"," ");}catch(e){detail.textContent=e.message;}finally{check.disabled=false;}});
-        card.append(check);
-        if(connector.status==="connected"){const disconnect=document.createElement("button");disconnect.type="button";disconnect.textContent="Disconnect";disconnect.addEventListener("click",async()=>{if(!window.confirm("Disconnect "+connector.name+"?"))return;try{await request("/api/connectors/"+encodeURIComponent(connector.connector_id)+"/disconnect",{method:"POST"});loadConnectedApps();}catch(e){detail.textContent=e.message;}});card.append(disconnect);}
-        host.append(card);
+      const result=await request("/api/connectors"),items=result.connectors||[];
+      const title=document.createElement("p");title.className="connector-section-title";title.textContent="My Social Accounts";host.append(title);
+      items.filter(x=>x.category==="social").forEach(connector=>{
+        const card=document.createElement("div");card.className="connector-card";
+        const heading=document.createElement("div");heading.className="connector-heading";
+        const name=document.createElement("strong");name.textContent=connector.name;
+        const badge=document.createElement("span");badge.className="connector-status "+connector.status;badge.textContent=connector.status.replaceAll("_"," ");
+        heading.append(name,badge);card.append(heading);
+        const detail=document.createElement("p");detail.textContent=connector.account_label?connector.account_label+" · "+connector.detail:connector.detail;card.append(detail);
+        const actions=document.createElement("div");actions.className="connector-actions";
+        const setup=document.createElement("button");setup.type="button";setup.textContent=connector.account_label?"Update account":"Connect / Setup";
+        setup.addEventListener("click",async()=>{const label=window.prompt("Enter the account or Page name. This saves a label only; official authorization is still required.",connector.account_label||"");if(!label||!label.trim())return;try{const r=await request("/api/connectors/"+encodeURIComponent(connector.connector_id)+"/configure",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account_label:label.trim()})});badge.textContent=r.status.replaceAll("_"," ");detail.textContent=r.note;loadConnectedApps();}catch(e){detail.textContent=e.message;}});
+        const check=document.createElement("button");check.type="button";check.textContent="Check";check.addEventListener("click",async()=>{try{const r=await request("/api/connectors/"+encodeURIComponent(connector.connector_id)+"/check",{method:"POST"});badge.textContent=r.connector.status.replaceAll("_"," ");detail.textContent=r.connector.detail;}catch(e){detail.textContent=e.message;}});
+        const disconnect=document.createElement("button");disconnect.type="button";disconnect.textContent="Disconnect";disconnect.disabled=!connector.account_label;disconnect.addEventListener("click",async()=>{if(!window.confirm("Remove this social account label from your account?"))return;try{await request("/api/connectors/"+encodeURIComponent(connector.connector_id)+"/disconnect",{method:"POST"});loadConnectedApps();}catch(e){detail.textContent=e.message;}});
+        actions.append(setup,check,disconnect);card.append(actions);host.append(card);
       });
-    } catch(error) { host.textContent = "Connected Apps requires an authenticated Owner session: " + error.message; }
+      const infra=items.filter(x=>x.category!=="social");
+      if(infra.length){const diag=document.createElement("p");diag.className="connector-section-title";diag.textContent="Owner-only Infrastructure Diagnostics";host.append(diag);
+        infra.forEach(x=>{const card=document.createElement("div");card.className="connector-card";const row=document.createElement("div");row.className="connector-heading";const name=document.createElement("strong");name.textContent=x.name;const badge=document.createElement("span");badge.className="connector-status "+x.status;badge.textContent=x.status.replaceAll("_"," ");row.append(name,badge);card.append(row);const detail=document.createElement("p");detail.textContent=x.detail;card.append(detail);const check=document.createElement("button");check.type="button";check.textContent="Check";check.addEventListener("click",async()=>{try{const r=await request("/api/connectors/"+encodeURIComponent(x.connector_id)+"/check",{method:"POST"});badge.textContent=r.connector.status.replaceAll("_"," ");}catch(e){detail.textContent=e.message;}});card.append(check);host.append(card);});
+      }
+    }catch(e){host.textContent="Please sign in to view your social accounts: "+e.message;}
   }
   async function saveTaskTurn(message, output, attachments=[]) {
     try { await request("/api/studio-flow/guide/attachments",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message,output,attachments})}); }
@@ -319,14 +310,10 @@
     $("providerReadiness").append(row);
   }
   function paintReadiness(health) {
-    $("providerReadiness").replaceChildren();
-    const p = health && health.providers || {};
-    const text = p.text || {}, image = p.image || {}, voice = p.voice || {}, renderer = p.renderer || {};
-    readiness("Groq", !!text.groq_configured && text.groq_model_allowlisted !== false && text.ready !== false, text.provider || "");
-    readiness("Cloudflare FLUX", !!image.cloudflare_configured && image.cloudflare_quota_verified === true, image.provider || "Quota verification is reported separately");
-    readiness("edge-tts", !!voice.edge_tts_ready, voice.provider || "");
-    readiness("eSpeak NG", !!voice.espeak_ng_ready, "Local voice fallback");
-    readiness("FFmpeg", !!renderer.ready, renderer.provider || "");
+    $("providerReadiness").replaceChildren();const p=health&&health.providers||{},t=p.text||{},i=p.image||{},v=p.voice||{},r=p.renderer||{};
+    readiness("Groq",!!t.groq_configured&&t.groq_model_allowlisted!==false&&t.ready!==false,t.provider||"");
+    readiness("Cloudflare FLUX",!!i.cloudflare_configured&&i.cloudflare_quota_verified===true,i.provider||"Quota verification is reported separately");
+    readiness("edge-tts",!!v.edge_tts_ready,v.provider||"");readiness("eSpeak NG",!!v.espeak_ng_ready,"Local voice fallback");readiness("FFmpeg",!!r.ready,r.provider||"");
   }
   async function loadProfile() {
     $("ownerName").textContent = "Loading account…";
@@ -334,17 +321,17 @@
     $("providerReadiness").textContent = "Loading live /api/health data…";
     $("profileStatus").textContent = "";
     try {
-      const [health, session] = await Promise.all([
-        request("/api/health"), request("/api/auth/session")
-      ]);
+      const session = await request("/api/auth/session");
+      const isOwner = !!session.is_owner || String(session.role || "").toLowerCase() === "owner";
+      $("ownerDiagnostics").hidden = !isOwner;
+      const health = isOwner ? await request("/api/health") : {};
       let prefsResult = {};
       try { prefsResult = await request("/api/guide/preferences"); }
       catch (preferencesError) { $("profileStatus").textContent = "Watermark preferences could not be loaded: " + preferencesError.message; }
       state.health = health; state.session = session; state.preferences = prefsResult.preferences || {};
       $("ownerName").textContent = session.is_owner ? "Sintu Kumar" : (session.username || "Signed-in user");
       $("ownerRole").textContent = (session.role || "Unknown role") + (session.authenticated ? " · Authenticated" : " · Local session");
-      $("providerLabel").textContent = (health.providers?.text?.provider || "Free AI") + " ₹0";
-      paintReadiness(health);
+      if (isOwner) paintReadiness(health);
       $("watermarkText").value = state.preferences.watermark_text || "SINTU AI";
       $("watermarkCorner").value = String(state.preferences.watermark_corner || "bottom_right").replaceAll("-", "_");
       $("watermarkOpacity").value = String(Math.round(Number(state.preferences.watermark_opacity ?? 0.8) * 100));
@@ -408,16 +395,6 @@
   $("logoutButton").addEventListener("click", async () => {
     try { await request("/api/auth/logout",{method:"POST"}); } finally { location.replace("/login"); }
   });
-  $("providerButton").addEventListener("click",()=>{
-    const menu=$("providerMenu"); menu.hidden=!menu.hidden;
-    $("providerButton").setAttribute("aria-expanded",String(!menu.hidden));
-  });
-  $("providerMenu").addEventListener("click",e=>{
-    const choice=e.target.closest("[data-provider-choice]"); if(!choice)return;
-    $("providerMenu").hidden=true; $("providerButton").setAttribute("aria-expanded","false");
-    if(choice.dataset.providerChoice==="pro") $("chatStatus").textContent="Pro is locked. Paid APIs remain disabled until the Owner explicitly enables paid upgrades after revenue confirmation.";
-    else $("chatStatus").textContent="Free provider route selected for display: "+choice.textContent+". The server controls the actual configured provider and fallback.";
-  });
   $("upgradeButton").addEventListener("click",()=>{$("chatStatus").textContent="Pro is locked. Paid APIs remain disabled until the Owner explicitly enables paid upgrades after revenue confirmation.";});
   $("micButton").addEventListener("click",()=>{
     const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -437,5 +414,5 @@
     (history.messages || []).forEach(item=>logRich(item.role==="user"?"user":"assistant",item.content,item.attachments||[]));
     if ((history.messages || []).length) $("hero").hidden=true;
   }).catch(()=>{});
-  request("/api/health").then(health=>{state.health=health;$("providerLabel").textContent=(health.providers?.text?.provider||"Groq")+" ₹0";}).catch(()=>{$("providerLabel").textContent="Free AI";});
+  request("/api/health").then(health=>{state.health=health;}).catch(()=>{});
 })();

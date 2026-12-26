@@ -45,32 +45,63 @@ def _db():
 
 def ensure_schema() -> None:
     with _db() as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(connected_apps)")}
+        if columns and "user_id" not in columns: conn.execute("ALTER TABLE connected_apps RENAME TO connected_apps_legacy_owner")
         conn.execute("""CREATE TABLE IF NOT EXISTS connected_apps (
-            owner_user_id INTEGER NOT NULL, connector_id TEXT NOT NULL,
-            category TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN
-            ('connected','needs_setup','approval_required','region_restricted','locked')),
-            account_label TEXT NOT NULL DEFAULT '', scopes TEXT NOT NULL DEFAULT '[]',
-            config_public_json TEXT NOT NULL DEFAULT '{}', last_checked_at TEXT,
-            last_error TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL,
-            PRIMARY KEY(owner_user_id,connector_id))""")
+            user_id INTEGER NOT NULL, connector_id TEXT NOT NULL, category TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('connected','needs_setup','approval_required','region_restricted','locked')),
+            account_label TEXT NOT NULL DEFAULT '', scopes TEXT NOT NULL DEFAULT '[]', config_public_json TEXT NOT NULL DEFAULT '{}',
+            last_checked_at TEXT, last_error TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL, PRIMARY KEY(user_id,connector_id))""")
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='connected_apps_legacy_owner'").fetchone():
+            conn.execute("""INSERT OR IGNORE INTO connected_apps
+                (user_id,connector_id,category,status,account_label,scopes,config_public_json,last_checked_at,last_error,updated_at)
+                SELECT owner_user_id,connector_id,category,status,account_label,scopes,config_public_json,last_checked_at,last_error,updated_at FROM connected_apps_legacy_owner""")
+        qcols={row["name"] for row in conn.execute("PRAGMA table_info(publish_approval_queue)")}
+        if qcols and "user_id" not in qcols: conn.execute("ALTER TABLE publish_approval_queue RENAME TO publish_approval_queue_legacy_owner")
         conn.execute("""CREATE TABLE IF NOT EXISTS publish_approval_queue (
-            id TEXT PRIMARY KEY, owner_user_id INTEGER NOT NULL, status TEXT NOT NULL,
-            platforms_json TEXT NOT NULL, payload_json TEXT NOT NULL,
-            media_path TEXT NOT NULL, media_sha256 TEXT NOT NULL,
+            id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, status TEXT NOT NULL, platforms_json TEXT NOT NULL,
+            payload_json TEXT NOT NULL, media_path TEXT NOT NULL, media_sha256 TEXT NOT NULL,
             created_at TEXT NOT NULL, approved_at TEXT, approved_by TEXT NOT NULL DEFAULT '')""")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_publish_queue_owner ON publish_approval_queue(owner_user_id,created_at DESC)")
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='publish_approval_queue_legacy_owner'").fetchone():
+            conn.execute("""INSERT OR IGNORE INTO publish_approval_queue
+                (id,user_id,status,platforms_json,payload_json,media_path,media_sha256,created_at,approved_at,approved_by)
+                SELECT id,user_id,status,platforms_json,payload_json,media_path,media_sha256,created_at,approved_at,approved_by FROM publish_approval_queue_legacy_owner""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_publish_queue_user ON publish_approval_queue(user_id,created_at DESC)")
         conn.execute("""CREATE TABLE IF NOT EXISTS sintu_library_assets (
-            id TEXT PRIMARY KEY, owner_user_id INTEGER NOT NULL, file_path TEXT NOT NULL,
-            filename TEXT NOT NULL, mime_type TEXT NOT NULL, sha256 TEXT NOT NULL,
-            saved_at TEXT NOT NULL)""")
+            id TEXT PRIMARY KEY, owner_user_id INTEGER NOT NULL, file_path TEXT NOT NULL, filename TEXT NOT NULL,
+            mime_type TEXT NOT NULL, sha256 TEXT NOT NULL, saved_at TEXT NOT NULL)""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_library_owner_saved ON sintu_library_assets(owner_user_id,saved_at DESC)")
+
+def _user(request: Request) -> dict:
+    user = getattr(request.state, "user", None) or {}
+    if not user or not user.get("id"): raise HTTPException(status_code=401, detail="Sign-in required.")
+    return user
 
 
 def _owner(request: Request) -> dict:
-    user = getattr(request.state, "user", None) or {}
-    if not user.get("is_owner"):
-        raise HTTPException(status_code=403, detail="Owner-only Connected Apps and publishing controls.")
+    user = _user(request)
+    if not user.get("is_owner") and str(user.get("role", "")).lower() != "owner":
+        raise HTTPException(status_code=403, detail="Owner-only diagnostics.")
     return user
+
+
+SOCIAL_SPECS = (
+    ("youtube", "YouTube", "OAuth authorization is required; no account connection is claimed."),
+    ("facebook", "Facebook", "A Facebook Page and approved account authorization are required."),
+    ("instagram", "Instagram", "A Business/Creator account and approved account authorization are required."),
+    ("tiktok", "TikTok", "Publishing is region-restricted in India; optional linking is not enabled here."),
+)
+INFRA_SPECS = (
+    ("cloudflare_workers_ai","ai","Cloudflare Workers AI","needs_setup","Server-side image service readiness."),
+    ("groq_free","ai","Groq Free","needs_setup","Server-side text service readiness."),
+    ("gemini_free_vision","ai","Gemini Free Vision","needs_setup","Server-side review service readiness."),
+    ("comfyui_gpu","render_gpu","Self-Hosted GPU PC / ComfyUI","needs_setup","Optional self-hosted rendering endpoint."),
+    ("google_drive","storage","Google Drive Backup","needs_setup","Optional server-side OAuth backup."),
+)
+
+
+class SocialConnectorConfig(BaseModel):
+    account_label: str = Field(min_length=1, max_length=160)
 
 
 def _table_exists(conn, table: str) -> bool:
@@ -117,84 +148,31 @@ def _mp4_info(value: str) -> tuple[Path, dict]:
                   "codec": video.get("codec_name", "unknown"), "ffprobe_verified": True}
 
 
-def _connector_snapshot(conn, owner_id: int) -> list[dict]:
-    now = _now()
-    rows = {row["connector_id"]: dict(row) for row in conn.execute(
-        "SELECT * FROM connected_apps WHERE owner_user_id=?", (owner_id,))}
-    specs = [
-        ("youtube","social","YouTube","needs_setup","OAuth connection is not configured."),
-        ("instagram","social","Instagram","needs_setup","Meta Business/Creator account and Graph API permissions required."),
-        ("facebook","social","Facebook","needs_setup","Meta Page connection and Graph API permissions required."),
-        ("tiktok","social","TikTok","region_restricted","TikTok publishing is region-restricted for India; no connection is claimed."),
-        ("cloudflare_workers_ai","ai","Cloudflare Workers AI","needs_setup","Live Cloudflare account configuration is checked below."),
-        ("groq_free","ai","Groq Free","needs_setup","Live Groq server configuration is checked below."),
-        ("gemini_free_vision","ai","Gemini Free Vision","needs_setup","Live Gemini server configuration is checked below."),
-        ("comfyui_gpu","render_gpu","Self-Hosted GPU PC / ComfyUI","needs_setup","A reachable configured ComfyUI endpoint is required."),
-        ("google_drive","storage","Google Drive Backup","needs_setup","Optional Google OAuth backup is not configured."),
-    ]
-    try:
-        from .ai_brain import resolve_runtime_providers
-        runtime = resolve_runtime_providers()
-    except Exception:
-        runtime = {}
-    configured = {
-        "cloudflare_workers_ai": bool((runtime.get("image") or {}).get("cloudflare_configured")),
-        "groq_free": bool((runtime.get("text") or {}).get("groq_configured")
-                         and (runtime.get("text") or {}).get("groq_model_allowlisted")),
-        "gemini_free_vision": bool((runtime.get("video") or {}).get("sampled_frame_review", {}).get("ready")),
-    }
-    if (runtime.get("image") or {}).get("comfyui_ready"):
-        rows["comfyui_gpu"] = {"status":"connected","account_label":"Configured ComfyUI endpoint","scopes":"[]"}
-
-    for key, value in configured.items():
-        if value:
-            specs = [(i,c,n,("approval_required" if i == key else s),("Server-side credentials configured; provider call/quota is not verified." if i == key else d)) for i,c,n,s,d in specs]
-    for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'"):
-        pass
-    if _table_exists(conn, "youtube_connection") and conn.execute("SELECT 1 FROM youtube_connection LIMIT 1").fetchone():
+def _connector_snapshot(conn, user: dict, include_infra: bool = False) -> list[dict]:
+    user_id=int(user["id"]); rows={row["connector_id"]:dict(row) for row in conn.execute("SELECT * FROM connected_apps WHERE user_id=?",(user_id,))}
+    result=[]
+    for key,label,detail in SOCIAL_SPECS:
+        saved=rows.get(key,{}); status=saved.get("status","needs_setup")
+        if key=="tiktok": status="region_restricted"
+        result.append({"connector_id":key,"category":"social","name":label,"status":status,"account_label":saved.get("account_label",""),"detail":detail,"last_checked_at":saved.get("last_checked_at"),"last_error":""})
+    if include_infra:
         try:
-            from . import main as main_app
-            youtube_status = main_app.youtube_admin_status()
-            if youtube_status.get("connected"):
-                channel = (youtube_status.get("channel") or {}).get("title") or "YouTube channel linked"
-                rows["youtube"] = {"status":"connected","account_label":str(channel)[:160],"scopes":"[]"}
-            else:
-                rows["youtube"] = {"status":"approval_required","account_label":"YouTube OAuth record exists; live status is not connected","scopes":"[]"}
-        except Exception:
-            rows["youtube"] = {"status":"approval_required","account_label":"YouTube OAuth record exists; status check unavailable","scopes":"[]"}
-    if _table_exists(conn, "meta_connection") and conn.execute("SELECT 1 FROM meta_connection LIMIT 1").fetchone():
-        meta = conn.execute("SELECT page_name,instagram_username FROM meta_connection LIMIT 1").fetchone()
-        rows["facebook"] = {"status":"approval_required","account_label":meta["page_name"],"scopes":"[]"}
-        if meta["instagram_username"]:
-            rows["instagram"] = {"status":"approval_required","account_label":meta["instagram_username"],"scopes":"[]"}
-    if _table_exists(conn, "tiktok_connection") and conn.execute("SELECT 1 FROM tiktok_connection LIMIT 1").fetchone():
-        rows["tiktok"] = {"status":"region_restricted","account_label":"","scopes":"[]"}
-    result = []
-    for key, category, label, fallback, detail in specs:
-        saved = rows.get(key, {})
-        status = saved.get("status", fallback)
-        if key in configured and configured[key] and status == "needs_setup":
-            status = "approval_required"
-        if key == "tiktok" and fallback == "region_restricted":
-            status = "region_restricted"
-        if key == "comfyui_gpu":
-            base = os.getenv("COMFYUI_BASE_URL", "").strip()
-            if (runtime.get("image") or {}).get("comfyui_ready"):
-                status = "connected"
-                detail = "ComfyUI endpoint passed the live image workflow readiness check."
-            elif base:
-                status = "approval_required"
-                detail = "COMFYUI_BASE_URL configured; live reachability/readiness check did not pass."
-        result.append({"connector_id":key,"category":category,"name":label,"status":status,
-            "account_label":saved.get("account_label",""),"scopes":json.loads(saved.get("scopes","[]") or "[]"),
-            "detail":detail,"last_checked_at":saved.get("last_checked_at"),"last_error":"Connection check reported an error; inspect the server-side diagnostic." if saved.get("last_error") else ""})
-        conn.execute("""INSERT INTO connected_apps(owner_user_id,connector_id,category,status,account_label,
-            scopes,config_public_json,last_checked_at,last_error,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(owner_user_id,connector_id) DO UPDATE SET status=excluded.status,
-            account_label=excluded.account_label,last_checked_at=excluded.last_checked_at,
-            last_error=excluded.last_error,updated_at=excluded.updated_at""",
-            (owner_id,key,category,status,saved.get("account_label",""),saved.get("scopes","[]"),
-             "{}",now,saved.get("last_error",""),now))
+            from .ai_brain import resolve_runtime_providers
+            runtime=resolve_runtime_providers()
+        except Exception: runtime={}
+        configured={"cloudflare_workers_ai":bool((runtime.get("image") or {}).get("cloudflare_configured")),
+            "groq_free":bool((runtime.get("text") or {}).get("groq_configured") and (runtime.get("text") or {}).get("groq_model_allowlisted")),
+            "gemini_free_vision":bool((runtime.get("video") or {}).get("sampled_frame_review",{}).get("ready")),
+            "comfyui_gpu":bool((runtime.get("image") or {}).get("comfyui_ready")),"google_drive":False}
+        for key,category,label,fallback,detail in INFRA_SPECS:
+            result.append({"connector_id":key,"category":category,"name":label,"status":"approval_required" if configured.get(key) else fallback,
+                "account_label":"Server configuration detected" if configured.get(key) else "","detail":detail,"last_checked_at":None,"last_error":""})
+    now=_now()
+    for item in result:
+        if item["category"]=="social":
+            conn.execute("""INSERT INTO connected_apps(user_id,connector_id,category,status,account_label,scopes,config_public_json,last_checked_at,last_error,updated_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,connector_id) DO UPDATE SET status=excluded.status,last_checked_at=excluded.last_checked_at,updated_at=excluded.updated_at""",
+                (user_id,item["connector_id"],"social",item["status"],item["account_label"],"[]","{}",now,"",now))
     return result
 
 
@@ -225,55 +203,47 @@ class PublishApproveInput(BaseModel):
 
 @router.get("/api/connectors")
 def list_connectors(request: Request):
-    owner = _owner(request)
-    ensure_schema()
+    user=_user(request); owner=bool(user.get("is_owner") or str(user.get("role","")).lower()=="owner"); ensure_schema()
+    with _db() as conn: items=_connector_snapshot(conn,user,include_infra=owner)
+    return {"connectors":items,"zero_cost_mode":os.getenv("SINTU_ZERO_COST_MODE","true").lower()=="true","paid_upgrades_allowed":False}
+
+
+@router.post("/api/connectors/{connector_id}/configure")
+def configure_social_connector(connector_id: str, payload: SocialConnectorConfig, request: Request):
+    user=_user(request)
+    if connector_id not in {x[0] for x in SOCIAL_SPECS}: raise HTTPException(status_code=404,detail="Unknown social account.")
+    ensure_schema(); status="region_restricted" if connector_id=="tiktok" else "approval_required"; label=payload.account_label.strip()
     with _db() as conn:
-        return {"connectors":_connector_snapshot(conn,int(owner["id"])),
-                "zero_cost_mode":os.getenv("SINTU_ZERO_COST_MODE","true").lower()=="true",
-                "paid_upgrades_allowed":os.getenv("ALLOW_PAID_UPGRADES","false").lower()=="true"}
+        conn.execute("""INSERT INTO connected_apps(user_id,connector_id,category,status,account_label,scopes,config_public_json,last_checked_at,last_error,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,connector_id) DO UPDATE SET status=excluded.status,account_label=excluded.account_label,updated_at=excluded.updated_at""",
+            (int(user["id"]),connector_id,"social",status,label,"[]","{}",None,"",_now()))
+    return {"connector_id":connector_id,"status":status,"account_label":label,"authorization_required":True,"connected":False,"note":"Account label saved for this signed-in user. Official OAuth authorization is required before a connection can be verified."}
 
 
 @router.post("/api/connectors/{connector_id}/check")
 def check_connector(connector_id: str, request: Request):
-    owner = _owner(request)
+    user=_user(request); owner=bool(user.get("is_owner") or str(user.get("role","")).lower()=="owner")
+    social={x[0] for x in SOCIAL_SPECS}; infra={x[0] for x in INFRA_SPECS}
+    if connector_id not in social and (connector_id not in infra or not owner): raise HTTPException(status_code=404,detail="Unknown connector.")
     ensure_schema()
-    allowed = {"youtube","instagram","facebook","tiktok","cloudflare_workers_ai","groq_free","gemini_free_vision","comfyui_gpu","google_drive"}
-    if connector_id not in allowed:
-        raise HTTPException(status_code=404, detail="Unknown connector.")
-    with _db() as conn:
-        items = _connector_snapshot(conn,int(owner["id"]))
-        item = next(entry for entry in items if entry["connector_id"] == connector_id)
-    return {"connector":item,"verified":item["status"]=="connected",
-            "note":"Configuration status only; no token or secret is exposed."}
+    with _db() as conn: item=next(x for x in _connector_snapshot(conn,user,include_infra=owner) if x["connector_id"]==connector_id)
+    return {"connector":item,"verified":item["status"]=="connected","note":"No credential is exposed."}
 
 
 @router.post("/api/connectors/{connector_id}/disconnect")
 def disconnect_connector(connector_id: str, request: Request):
-    owner = _owner(request)
+    user=_user(request); owner=bool(user.get("is_owner") or str(user.get("role","")).lower()=="owner")
+    social={x[0] for x in SOCIAL_SPECS}; infra={x[0] for x in INFRA_SPECS}
+    if connector_id not in social and (connector_id not in infra or not owner): raise HTTPException(status_code=404,detail="Unknown connector.")
+    if connector_id in infra: raise HTTPException(status_code=400,detail="Infrastructure credentials are managed in Owner Diagnostics.")
     ensure_schema()
-    tables = {"youtube":"youtube_connection","instagram":"meta_connection","facebook":"meta_connection",
-              "tiktok":"tiktok_connection","google_drive":"google_drive_connection"}
-    table = tables.get(connector_id)
-    if not table:
-        raise HTTPException(status_code=400, detail="This connector has no stored session to disconnect here.")
-    with _db() as conn:
-        if _table_exists(conn,table):
-            if table == "meta_connection":
-                conn.execute("DELETE FROM meta_connection")
-            elif table == "youtube_connection":
-                conn.execute("DELETE FROM youtube_connection")
-            elif table == "tiktok_connection":
-                conn.execute("DELETE FROM tiktok_connection")
-            else:
-                conn.execute("DELETE FROM google_drive_connection")
-        conn.execute("UPDATE connected_apps SET status='needs_setup',account_label='',updated_at=? WHERE owner_user_id=? AND connector_id=?",
-                     (_now(),int(owner["id"]),connector_id))
-    return {"disconnected":True,"connector_id":connector_id,"note":"Stored session row removed; provider-side revocation may still be required."}
+    with _db() as conn: conn.execute("DELETE FROM connected_apps WHERE user_id=? AND connector_id=?",(int(user["id"]),connector_id))
+    return {"disconnected":True,"connector_id":connector_id,"note":"Only this signed-in user's saved account label was removed."}
 
 
 @router.post("/api/publish/prepare")
 def prepare_publish(payload: PublishPrepareInput, request: Request):
-    owner = _owner(request)
+    user = _user(request)
     ensure_schema()
     platforms = sorted(set(payload.platforms))
     if not platforms or set(platforms)-{"youtube","instagram","facebook","tiktok"}:
@@ -287,15 +257,15 @@ def prepare_publish(payload: PublishPrepareInput, request: Request):
         "facebook":{"reel_hook":title,"hashtags":[],"cover":None},
         "tiktok":{"draft_only":True,"caption":title}}
     with _db() as conn:
-        conn.execute("INSERT INTO publish_approval_queue(id,owner_user_id,status,platforms_json,payload_json,media_path,media_sha256,created_at) VALUES(?,?,?,?,?,?,?,?)",
-            (queue_id,int(owner["id"]),"awaiting_approval",json.dumps(platforms),json.dumps(pack,ensure_ascii=False),str(path),_file_hash(path),_now()))
+        conn.execute("INSERT INTO publish_approval_queue(id,user_id,status,platforms_json,payload_json,media_path,media_sha256,created_at) VALUES(?,?,?,?,?,?,?,?)",
+            (queue_id,int(user["id"]),"awaiting_approval",json.dumps(platforms),json.dumps(pack,ensure_ascii=False),str(path),_file_hash(path),_now()))
     return {"queue_id":queue_id,"status":"awaiting_approval","pack":pack,
             "approval_required":True,"publish_performed":False}
 
 
 @router.post("/api/publish/prepare-from-library")
 def prepare_publish_from_library(payload: PublishPrepareAssetInput, request: Request):
-    _owner(request)
+    _user(request)
     path = _find_asset(payload.asset_id)
     if not path or path.suffix.lower() != ".mp4":
         raise HTTPException(status_code=404, detail="Verified MP4 asset not found in generated media.")
@@ -305,11 +275,11 @@ def prepare_publish_from_library(payload: PublishPrepareAssetInput, request: Req
 
 @router.post("/api/publish/approve-and-queue")
 def approve_publish(payload: PublishApproveInput, request: Request):
-    owner = _owner(request)
+    user = _user(request)
     ensure_schema()
     with _db() as conn:
-        row = conn.execute("SELECT * FROM publish_approval_queue WHERE id=? AND owner_user_id=?",
-                           (payload.queue_id,int(owner["id"]))).fetchone()
+        row = conn.execute("SELECT * FROM publish_approval_queue WHERE id=? AND user_id=?",
+                           (payload.queue_id,int(user["id"]))).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Publish approval draft not found.")
         if row["status"] != "awaiting_approval":
@@ -325,18 +295,18 @@ def approve_publish(payload: PublishApproveInput, request: Request):
             "media_sha256":row["media_sha256"],"ffprobe":media}
         # This is an approval-queue record only. No network upload/publish is invoked.
         conn.execute("UPDATE publish_approval_queue SET status='queued',payload_json=?,approved_at=?,approved_by=? WHERE id=?",
-            (json.dumps(approval,ensure_ascii=False),_now(),str(owner.get("username","owner"))[:80],payload.queue_id))
+            (json.dumps(approval,ensure_ascii=False),_now(),str(user.get("username","user"))[:80],payload.queue_id))
     return {"queue_id":payload.queue_id,"status":"queued","publish_performed":False,
             "note":"Explicit approval recorded. Upload/publish is still a separate action and is not performed by this endpoint."}
 
 
 @router.get("/api/publish/queue")
 def list_publish_queue(request: Request):
-    owner = _owner(request)
+    user = _user(request)
     ensure_schema()
     with _db() as conn:
-        rows = conn.execute("SELECT id,status,platforms_json,payload_json,media_path,media_sha256,created_at,approved_at FROM publish_approval_queue WHERE owner_user_id=? ORDER BY created_at DESC LIMIT 100",
-                            (int(owner["id"]),)).fetchall()
+        rows = conn.execute("SELECT id,status,platforms_json,payload_json,media_path,media_sha256,created_at,approved_at FROM publish_approval_queue WHERE user_id=? ORDER BY created_at DESC LIMIT 100",
+                            (int(user["id"]),)).fetchall()
     items = []
     for row in rows:
         status = row["status"]
@@ -364,7 +334,7 @@ class LibrarySaveInput(BaseModel):
 
 @router.post("/api/library/save")
 def save_library_asset(payload: LibrarySaveInput, request: Request):
-    owner = _owner(request)
+    user = _user(request)
     ensure_schema()
     roots = [(_data_dir() / name).resolve() for name in ("generated_videos","generated_images","generated_thumbnails","generated_documents")]
     match = None
@@ -395,17 +365,17 @@ def save_library_asset(payload: LibrarySaveInput, request: Request):
             ".txt":"text/plain"}.get(match.suffix.lower(),"application/octet-stream")
     with _db() as conn:
         conn.execute("INSERT OR REPLACE INTO sintu_library_assets(id,owner_user_id,file_path,filename,mime_type,sha256,saved_at) VALUES(?,?,?,?,?,?,?)",
-            (payload.asset_id,int(owner["id"]),str(match),match.name,mime,payload.asset_id,_now()))
+            (payload.asset_id,int(user["id"]),str(match),match.name,mime,payload.asset_id,_now()))
     return {"saved":True,"asset_id":payload.asset_id,"filename":match.name,"mime_type":mime}
 
 
 @router.get("/api/library/assets/{asset_id}/download")
 def download_library_asset(asset_id: str, request: Request):
-    owner = _owner(request)
+    user = _user(request)
     ensure_schema()
     with _db() as conn:
-        row = conn.execute("SELECT * FROM sintu_library_assets WHERE id=? AND owner_user_id=?",
-                           (asset_id,int(owner["id"]))).fetchone()
+        row = conn.execute("SELECT * FROM sintu_library_assets WHERE id=? AND user_id=?",
+                           (asset_id,int(user["id"]))).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Saved Library asset not found.")
     path = Path(row["file_path"]).resolve()
@@ -435,7 +405,7 @@ def _find_asset(asset_id: str) -> Path | None:
 
 @router.get("/api/media/latest")
 def latest_media(request: Request, kind: str = "video"):
-    owner = _owner(request)
+    user = _user(request)
     if kind not in {"video","image","document"}:
         raise HTTPException(status_code=400, detail="Unsupported media kind.")
     roots = {"video":["generated_videos"],"image":["generated_images","generated_thumbnails"],
@@ -481,7 +451,7 @@ def latest_media(request: Request, kind: str = "video"):
 
 @router.get("/api/media/download/{asset_id}")
 def download_media_asset(asset_id: str, request: Request):
-    _owner(request)
+    _user(request)
     path = _find_asset(asset_id)
     if not path:
         raise HTTPException(status_code=404, detail="Media asset not found.")

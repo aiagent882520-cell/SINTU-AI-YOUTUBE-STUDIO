@@ -1532,8 +1532,12 @@ def service_worker():
     )
 
 @app.get("/api/health")
-def health():
-    return {"status": "ok", "app": "SINTU AI YOUTUBE STUDIO", "version": app.version, "providers": resolve_runtime_providers()}
+def health(request: Request):
+    user = getattr(request.state, "user", None) or {}
+    result = {"status": "ok", "app": "SINTU AI YOUTUBE STUDIO", "version": app.version}
+    if user.get("is_owner") or str(user.get("role", "")).lower() == "owner":
+        result["providers"] = resolve_runtime_providers()
+    return result
 
 @app.get("/api/workflows")
 def workflows():
