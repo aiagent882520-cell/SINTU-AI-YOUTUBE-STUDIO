@@ -169,9 +169,12 @@ def _connector_snapshot(conn, owner_id: int) -> list[dict]:
             status = "region_restricted"
         if key == "comfyui_gpu":
             base = os.getenv("COMFYUI_BASE_URL", "").strip()
-            if base:
+            if (runtime.get("image") or {}).get("comfyui_ready"):
+                status = "connected"
+                detail = "ComfyUI endpoint passed the live image workflow readiness check."
+            elif base:
                 status = "approval_required"
-                detail = "COMFYUI_BASE_URL configured; reachability has not been verified by this read-only status check."
+                detail = "COMFYUI_BASE_URL configured; live reachability/readiness check did not pass."
         result.append({"connector_id":key,"category":category,"name":label,"status":status,
             "account_label":saved.get("account_label",""),"scopes":json.loads(saved.get("scopes","[]") or "[]"),
             "detail":detail,"last_checked_at":saved.get("last_checked_at"),"last_error":"Connection check reported an error; inspect the server-side diagnostic." if saved.get("last_error") else ""})
