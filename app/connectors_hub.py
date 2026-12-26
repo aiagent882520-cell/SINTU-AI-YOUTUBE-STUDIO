@@ -183,6 +183,13 @@ class PublishPrepareInput(BaseModel):
     platforms: list[str] = Field(default_factory=lambda:["youtube","instagram","facebook"], max_length=4)
 
 
+class PublishPrepareAssetInput(BaseModel):
+    asset_id: str = Field(min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$")
+    title: str = Field(min_length=1, max_length=100)
+    topic: str = Field(default="", max_length=500)
+    platforms: list[str] = Field(default_factory=lambda:["youtube","instagram","facebook"], max_length=4)
+
+
 class PublishApproveInput(BaseModel):
     queue_id: str = Field(min_length=20, max_length=40)
     platform: str = Field(pattern=r"^(youtube|instagram|facebook|tiktok)$")
@@ -262,6 +269,16 @@ def prepare_publish(payload: PublishPrepareInput, request: Request):
             (queue_id,int(owner["id"]),"awaiting_approval",json.dumps(platforms),json.dumps(pack,ensure_ascii=False),str(path),_file_hash(path),_now()))
     return {"queue_id":queue_id,"status":"awaiting_approval","pack":pack,
             "approval_required":True,"publish_performed":False}
+
+
+@router.post("/api/publish/prepare-from-library")
+def prepare_publish_from_library(payload: PublishPrepareAssetInput, request: Request):
+    _owner(request)
+    path = _find_asset(payload.asset_id)
+    if not path or path.suffix.lower() != ".mp4":
+        raise HTTPException(status_code=404, detail="Verified MP4 asset not found in generated media.")
+    return prepare_publish(PublishPrepareInput(media_path=str(path),title=payload.title,
+        topic=payload.topic,platforms=payload.platforms),request)
 
 
 @router.post("/api/publish/approve-and-queue")
