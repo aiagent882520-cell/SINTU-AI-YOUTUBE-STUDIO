@@ -1500,7 +1500,7 @@ def test_admin_integrations_reports_truthful_engine_readiness(tmp_path, monkeypa
     assert body["voiceover"]["status"] == "needs_local_voice_model"
     assert body["music_generation"]["status"] == "ready_local"
     assert body["three_d_rendering"]["status"] == "needs_blender"
-    assert body["video_rendering"]["status"] == "needs_ffmpeg"
+    assert body["video_rendering"]["status"] == "needs_video_renderer"
     assert body["tiktok_publishing"]["status"] in {"needs_credentials", "not_connected"}
     assert body["runtime_truth"]["independent_autonomous_agents_running"] == 0
     assert "not 61 continuously running autonomous agents" in body["runtime_truth"]["note"]

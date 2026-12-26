@@ -193,7 +193,7 @@ def brand_provider_label(value: Any) -> str:
 
 def sanitize_public_message(value: Any) -> str:
     message = _WHITE_LABEL_VENDOR_RE.sub("SINTU AI service", str(value or ""))
-    return message.replace("needs_SINTU AI service_model", "needs_local_voice_model")
+    return message.replace("needs_SINTU AI service_model", "needs_local_voice_model").replace("needs_SINTU AI service", "needs_video_renderer")
 
 
 def _sanitize_public_payload(value: Any) -> Any:
@@ -479,7 +479,8 @@ async def admin_access_control(request, call_next):
     request.state.user = user
     raw_diagnostic_paths = {"/api/providers", "/api/admin/provider-settings", "/api/production-factory/health", "/api/production-factory/providers"}
     if path in raw_diagnostic_paths and not _is_owner_role(user):
-        return JSONResponse(status_code=403, content={"detail": "Owner-only diagnostics."}, headers={"Cache-Control": "no-store"})
+        status_code = 401 if _auth_required() and not user else 403
+        return JSONResponse(status_code=status_code, content={"detail": "Owner-only diagnostics."}, headers={"Cache-Control": "no-store"})
     if _auth_required():
         public_paths = {"/login", "/register", "/privacy", "/terms", "/ai-disclosure", "/sw.js", "/api/auth/login", "/api/auth/logout", "/api/auth/session", "/api/access/features", "/api/phase3/register", "/api/health"}
         # Browser page navigations must reach the login screen; API callers retain
