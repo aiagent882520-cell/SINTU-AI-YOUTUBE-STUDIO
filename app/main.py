@@ -216,7 +216,8 @@ def _sanitize_public_payload(value: Any) -> Any:
 
 
 def _is_owner_role(user: dict | None) -> bool:
-    return str((user or {}).get("role", "")).strip().lower() == "owner"
+    actor = user or {}
+    return str(actor.get("role", "")).strip().lower() == "owner" or bool(actor.get("is_owner"))
 
 
 @app.middleware("http")
@@ -4773,7 +4774,15 @@ def _conversation_owner_id(request: Request) -> int:
     user = getattr(request.state, "user", None)
     if not user:
         raise HTTPException(status_code=401, detail="Login required.")
-    return int(user.get("id") or 0)
+    try:
+        owner_id = int(user.get("id") or 0)
+    except (TypeError, ValueError):
+        owner_id = 0
+    # The built-in local Owner identity has id=0. Preferences use a positive
+    # SQLite key, so map that one verified Owner to the stable local key.
+    if owner_id <= 0 and user.get("is_owner"):
+        return 1
+    return owner_id
 
 
 def _owned_conversation(conversation_id: int, owner_id: int):
@@ -7012,15 +7021,25 @@ async def studio_guide_chat(request: Request):
         return await _studio_guide_chat_impl(request)
     except HTTPException:
         raise
-    except Exception:
-        logger.exception("Guide chat request failed; returning a safe ₹0 fallback")
-        return JSONResponse(status_code=200, content={
+    except Exception as exc:
+        exception_class = re.sub(r"[^A-Za-z0-9_]", "", type(exc).__name__)[:64] or "Exception"
+        actor = getattr(request.state, "user", None)
+        owner_diagnostic = _is_owner_role(actor)
+        logger.error(
+            "Guide chat request failed (exception_class=%s); returning safe ₹0 fallback",
+            exception_class,
+            exc_info=True,
+        )
+        content = {
             "output": "माफ़ कीजिए, SINTU Guide Agent में अभी अस्थायी तकनीकी समस्या आई है। आपका संदेश सुरक्षित रूप से इस बार पूरा नहीं हो सका। कृपया थोड़ी देर बाद फिर कोशिश करें। ₹0 mode सक्रिय है और कोई paid API request नहीं की गई।",
             "provider": "SINTU AI", "intent": "SERVICE_UNAVAILABLE", "plan": {},
             "plan_ready": False, "action": None, "attachments": [],
             "job": {"status": "not_checked"}, "executed": False, "brain": "SINTU AI",
             "brain_diagnostics": None, "error_code": "guide_chat_temporarily_unavailable",
-        }, headers={"Cache-Control": "no-store"})
+        }
+        if owner_diagnostic:
+            content["owner_diagnostic"] = {"exception_class": exception_class}
+        return JSONResponse(status_code=200, content=content, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/studio-flow/guide/job")

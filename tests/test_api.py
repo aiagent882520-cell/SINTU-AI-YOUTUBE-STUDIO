@@ -4822,3 +4822,48 @@ def test_native_home_keeps_android_controls_and_fresh_shell_assets(tmp_path, mon
     css = client.get("/static/sintu_home.css?v=20261226-14").text
     assert ".topbar>.avatar-button{display:inline-flex!important" in css
     assert ".composer{display:flex!important" in css
+
+def test_guide_chat_owner_local_identity_and_legacy_memory_database_returns_ai_reply(tmp_path, monkeypatch):
+    """Exercise the real HTTP route with the local Owner and pre-migration Guide SQLite tables."""
+    client = client_for_test(tmp_path, monkeypatch)
+
+    # Simulate the exact legacy schema that predates guide_memory.ensure_schema migrations.
+    legacy_path = tmp_path / "sintu_studio.db"
+    with sqlite3.connect(legacy_path) as conn:
+        conn.execute("CREATE TABLE guide_sessions (owner_key TEXT PRIMARY KEY, updated_at TEXT)")
+        conn.execute(
+            "CREATE TABLE guide_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "owner_key TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL)"
+        )
+
+    monkeypatch.setattr(main, "resolve_runtime_providers", lambda: {"zero_cost_mode": True, "groq": {"ready": True}})
+    monkeypatch.setattr(main, "generate_text", lambda prompt, workflow, provider="groq": {
+        "output": "नमस्ते! मैं SINTU Guide Agent हूँ। बताइए, आज किस विषय पर बात करें?",
+        "provider": "groq", "model": "test-free-model",
+    })
+
+    # The no-login local session is the built-in Owner (id=0, role=admin, is_owner=True).
+    response = client.post("/api/studio-flow/guide/chat", json={"message": "Hii"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["intent"] == "GENERAL_CHAT"
+    assert body["output"].startswith("नमस्ते!")
+    assert body["error_code"] if "error_code" in body else True
+    assert body["brain_diagnostics"]["lane"] == "planner"
+    assert main._conversation_owner_id(type("RequestStub", (), {"state": type("State", (), {
+        "user": {"id": 0, "username": "local", "role": "admin", "is_owner": True}
+    })()})()) == 1
+
+    with sqlite3.connect(legacy_path) as conn:
+        session_columns = {row[1] for row in conn.execute("PRAGMA table_info(guide_sessions)")}
+        message_columns = {row[1] for row in conn.execute("PRAGMA table_info(guide_messages)")}
+        assert {"active_plan_json", "preferences_json", "last_job_id", "updated_at"} <= session_columns
+        assert {"intent", "provider", "attachments_json", "created_at"} <= message_columns
+        assert conn.execute("SELECT COUNT(*) FROM guide_messages WHERE owner_key='local'").fetchone()[0] == 2
+
+
+def test_owner_role_accepts_verified_owner_flag_even_when_role_is_admin():
+    assert main._is_owner_role({"role": "admin", "is_owner": True}) is True
+    assert main._is_owner_role({"role": "admin", "is_owner": False}) is False
+    assert main._is_owner_role({"role": "owner", "is_owner": False}) is True
+
