@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,6 +54,11 @@ def ensure_schema() -> None:
             media_path TEXT NOT NULL, media_sha256 TEXT NOT NULL,
             created_at TEXT NOT NULL, approved_at TEXT, approved_by TEXT NOT NULL DEFAULT '')""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_publish_queue_owner ON publish_approval_queue(owner_user_id,created_at DESC)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS sintu_library_assets (
+            id TEXT PRIMARY KEY, owner_user_id INTEGER NOT NULL, file_path TEXT NOT NULL,
+            filename TEXT NOT NULL, mime_type TEXT NOT NULL, sha256 TEXT NOT NULL,
+            saved_at TEXT NOT NULL)""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_library_owner_saved ON sintu_library_assets(owner_user_id,saved_at DESC)")
 
 
 def _owner(request: Request) -> dict:
@@ -291,3 +297,58 @@ def list_publish_queue(request: Request):
     return {"items":[{"id":row["id"],"status":row["status"],"platforms":json.loads(row["platforms_json"]),
         "payload":json.loads(row["payload_json"]),"media_name":Path(row["media_path"]).name,
         "created_at":row["created_at"],"approved_at":row["approved_at"]} for row in rows]}
+
+
+class LibrarySaveInput(BaseModel):
+    asset_id: str = Field(min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$")
+
+
+@router.post("/api/library/save")
+def save_library_asset(payload: LibrarySaveInput, request: Request):
+    owner = _owner(request)
+    ensure_schema()
+    roots = [(DATA_DIR / name).resolve() for name in ("generated_videos","generated_images","generated_thumbnails","generated_documents")]
+    match = None
+    for root in roots:
+        if not root.exists():
+            continue
+        for path in root.rglob("*"):
+            if not path.is_file() or path.is_symlink():
+                continue
+            try:
+                path.resolve().relative_to(root)
+            except ValueError:
+                continue
+            try:
+                if _file_hash(path) == payload.asset_id:
+                    match = path.resolve()
+                    break
+            except OSError:
+                continue
+        if match:
+            break
+    if not match:
+        raise HTTPException(status_code=404, detail="Verified media asset not found; nothing was saved.")
+    mime = {".mp4":"video/mp4",".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",
+            ".webp":"image/webp",".pdf":"application/pdf",".srt":"text/plain",".md":"text/markdown",
+            ".txt":"text/plain"}.get(match.suffix.lower(),"application/octet-stream")
+    with _db() as conn:
+        conn.execute("INSERT OR REPLACE INTO sintu_library_assets(id,owner_user_id,file_path,filename,mime_type,sha256,saved_at) VALUES(?,?,?,?,?,?,?)",
+            (payload.asset_id,int(owner["id"]),str(match),match.name,mime,payload.asset_id,_now()))
+    return {"saved":True,"asset_id":payload.asset_id,"filename":match.name,"mime_type":mime}
+
+
+@router.get("/api/library/assets/{asset_id}/download")
+def download_library_asset(asset_id: str, request: Request):
+    owner = _owner(request)
+    ensure_schema()
+    with _db() as conn:
+        row = conn.execute("SELECT * FROM sintu_library_assets WHERE id=? AND owner_user_id=?",
+                           (asset_id,int(owner["id"]))).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Saved Library asset not found.")
+    path = Path(row["file_path"]).resolve()
+    if not path.is_file() or _file_hash(path) != row["sha256"]:
+        raise HTTPException(status_code=409, detail="Saved file is missing or changed.")
+    return FileResponse(path, media_type=row["mime_type"],
+                         filename=row["filename"], headers={"Cache-Control":"private, no-store"})
