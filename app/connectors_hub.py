@@ -296,11 +296,27 @@ def list_publish_queue(request: Request):
     owner = _owner(request)
     ensure_schema()
     with _db() as conn:
-        rows = conn.execute("SELECT id,status,platforms_json,payload_json,media_path,created_at,approved_at FROM publish_approval_queue WHERE owner_user_id=? ORDER BY created_at DESC LIMIT 100",
+        rows = conn.execute("SELECT id,status,platforms_json,payload_json,media_path,media_sha256,created_at,approved_at FROM publish_approval_queue WHERE owner_user_id=? ORDER BY created_at DESC LIMIT 100",
                             (int(owner["id"]),)).fetchall()
-    return {"items":[{"id":row["id"],"status":row["status"],"platforms":json.loads(row["platforms_json"]),
-        "payload":json.loads(row["payload_json"]),"media_name":Path(row["media_path"]).name,
-        "created_at":row["created_at"],"approved_at":row["approved_at"]} for row in rows]}
+    items = []
+    for row in rows:
+        status = row["status"]
+        media_url = ""
+        verified = False
+        try:
+            media_path, media_info = _mp4_info(row["media_path"])
+            verified = _file_hash(media_path) == row["media_sha256"]
+            if verified:
+                media_url = "/api/media/download/" + row["media_sha256"]
+            else:
+                status = "blocked"
+        except HTTPException:
+            status = "blocked"
+        items.append({"id":row["id"],"status":status,"platforms":json.loads(row["platforms_json"]),
+            "payload":json.loads(row["payload_json"]),"media_name":Path(row["media_path"]).name,
+            "media_url":media_url,"ffprobe_verified":verified,
+            "created_at":row["created_at"],"approved_at":row["approved_at"]})
+    return {"items":items}
 
 
 class LibrarySaveInput(BaseModel):
