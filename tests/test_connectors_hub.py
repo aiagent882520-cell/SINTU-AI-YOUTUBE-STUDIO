@@ -77,6 +77,6 @@ def test_social_connectors_are_isolated_by_authenticated_user(monkeypatch,tmp_pa
         aa=connectors_hub._connector_snapshot(conn,ua);bb=connectors_hub._connector_snapshot(conn,ub)
         assert [x["connector_id"] for x in aa]==["youtube","facebook","instagram","tiktok"]
         assert all(x["category"]=="social" for x in bb)
-        conn.execute("INSERT INTO connected_apps(user_id,connector_id,category,status,account_label,updated_at) VALUES(?,?,?,?,?,?)",(101,"youtube","social","approval_required","A channel","now"))
+        conn.execute("UPDATE connected_apps SET status=?,account_label=?,updated_at=? WHERE user_id=? AND connector_id=?",("approval_required","A channel","now",101,"youtube"))
         assert conn.execute("SELECT account_label FROM connected_apps WHERE user_id=101 AND connector_id='youtube'").fetchone()[0]=="A channel"
         assert conn.execute("SELECT account_label FROM connected_apps WHERE user_id=202 AND connector_id='youtube'").fetchone()[0]==""
