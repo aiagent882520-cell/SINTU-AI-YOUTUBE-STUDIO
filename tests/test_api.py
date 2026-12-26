@@ -510,7 +510,7 @@ def test_offline_procedural_image_generation_is_available_by_default(tmp_path, m
     capabilities = client.get("/api/images/capabilities").json()
     assert capabilities["available"] is True
     assert capabilities["procedural_fallback_available"] is True
-    assert capabilities["comfyui_available"] is False
+    assert capabilities["service_available"] is False
     response = client.post("/api/images", json={"prompt": "A cinematic mountain", "kind": "scene", "aspect": "portrait"})
     assert response.status_code == 200
     assert response.json()["provider"] == "SINTU Procedural Art (offline)"
@@ -1497,7 +1497,7 @@ def test_admin_integrations_reports_truthful_engine_readiness(tmp_path, monkeypa
     assert body["other_text_providers"]["deepseek"]["configured"] is False
     assert body["image_generation"]["status"] == "needs_local_workflow"
     assert body["video_generation"]["status"] == "needs_local_workflow"
-    assert body["voiceover"]["status"] == "needs_piper_model"
+    assert body["voiceover"]["status"] == "needs_local_voice_model"
     assert body["music_generation"]["status"] == "ready_local"
     assert body["three_d_rendering"]["status"] == "needs_blender"
     assert body["video_rendering"]["status"] == "needs_ffmpeg"
@@ -4767,8 +4767,8 @@ def test_native_sintu_home_and_legacy_dashboard_routes_are_separate_and_uncached
     assert 'id="menuButton"' in home.text
     assert 'id="chatMode"' in home.text and 'id="taskMode"' in home.text
     assert 'id="composer"' in home.text
-    assert "/static/sintu_home.css?v=20261226-11" in home.text
-    assert "/static/sintu_home.js?v=20261226-11" in home.text
+    assert "/static/sintu_home.css?v=20261226-12" in home.text
+    assert "/static/sintu_home.js?v=20261226-12" in home.text
     assert "premium-dashboard" not in home.text
     assert "Home | Tools | Projects | Profile" not in home.text
     assert "guide_agent_drawer.js" not in home.text

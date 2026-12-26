@@ -35,7 +35,7 @@ def test_public_home_hides_provider_picker_and_owner_diagnostics_are_gated():
     assert 'id="ownerDiagnostics" hidden' in page
     assert 'if _is_owner_role(user):' in main
     assert 'const isOwner = String(session.role || "").toLowerCase() === "owner"' in script
-    assert "20261226-11" in page
+    assert "20261226-12" in page
 
 
 def test_mobile_hero_and_service_worker_cache_are_bumped():

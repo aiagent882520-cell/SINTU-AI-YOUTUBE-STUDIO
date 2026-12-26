@@ -192,7 +192,8 @@ def brand_provider_label(value: Any) -> str:
 
 
 def sanitize_public_message(value: Any) -> str:
-    return _WHITE_LABEL_VENDOR_RE.sub("SINTU AI service", str(value or ""))
+    message = _WHITE_LABEL_VENDOR_RE.sub("SINTU AI service", str(value or ""))
+    return message.replace("needs_SINTU AI service_model", "needs_local_voice_model")
 
 
 def _sanitize_public_payload(value: Any) -> Any:
@@ -203,7 +204,7 @@ def _sanitize_public_payload(value: Any) -> Any:
     if isinstance(value, dict):
         sanitized = {}
         for index, (key, item) in enumerate(value.items(), start=1):
-            safe_key = sanitize_public_message(key)
+            safe_key = sanitize_public_message(key).replace("SINTU AI service", "service")
             if safe_key in sanitized:
                 safe_key = f"service_{index}"
             sanitized[safe_key] = _sanitize_public_payload(item)
@@ -422,8 +423,8 @@ def _ensure_bootstrap_admin():
         exists = conn.execute("SELECT id FROM admin_users WHERE username = ?", (username,)).fetchone()
         if not exists:
             conn.execute("INSERT INTO admin_users(username,password_hash,role,is_active,is_owner,created_at) VALUES(?,?,?,?,?,?)",
-                         (username, _hash_password(password), "owner", 1, 1, datetime.now(timezone.utc).isoformat()))
-        conn.execute("UPDATE admin_users SET is_owner=CASE WHEN username=? THEN 1 ELSE 0 END, role=CASE WHEN username=? THEN 'owner' ELSE role END, is_active=CASE WHEN username=? THEN 1 ELSE is_active END", (username, username, username))
+                         (username, _hash_password(password), "admin", 1, 1, datetime.now(timezone.utc).isoformat()))
+        conn.execute("UPDATE admin_users SET is_owner=CASE WHEN username=? THEN 1 ELSE 0 END, role=CASE WHEN username=? THEN 'admin' ELSE role END, is_active=CASE WHEN username=? THEN 1 ELSE is_active END", (username, username, username))
 
 
 def _session_user(token: str | None):
@@ -443,6 +444,8 @@ def _session_user(token: str | None):
             if not row or not row["is_active"] or row["username"] != decoded.get("u"):
                 return None
             user = dict(row)
+            if user.get("is_owner"):
+                user["role"] = "owner"
             user["features"] = access_control.list_user_features(conn, row["id"])
         return user
     except (ValueError, TypeError, json.JSONDecodeError):
