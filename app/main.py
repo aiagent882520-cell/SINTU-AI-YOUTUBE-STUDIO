@@ -44,6 +44,7 @@ from .agents import list_agents
 from .production_catalog import production_catalog
 from .studio_scope import agent_registry, production_plan, scope_summary
 from . import studio_engine, durable_render_queue, render_process, guide_memory
+from . import sintu_dual_brain
 from .policy import paid_upgrades_allowed, production_actions_allowed, external_publishing_allowed, zero_cost_owner_autofilm_allowed
 from .blender_renderer import BLENDER_DIR, blender_status, render_scene, BlenderUnavailable, BlenderRenderFailed
 from .agent_orchestrator import workflow_team, orchestration_summary
@@ -6834,6 +6835,7 @@ async def studio_guide_chat(request: Request):
     preferences = get_guide_preferences(owner_id) if owner_id > 0 else {}
     mode = str(data.get("mode") or "chat").strip().lower()
     intent = guide_memory.classify_intent(message, plan)
+    brain_route = sintu_dual_brain.route_turn(message, intent, has_image=bool(data.get('image_base64')), has_pdf=bool(data.get('document_text') or data.get('pdf_text')), has_video=bool(data.get('video_contact_sheet')))
     if mode == "task" and intent in {"GENERAL_CHAT", "BRAINSTORM"}:
         intent = "NEW_VIDEO_PLAN"
     providers = resolve_runtime_providers()
@@ -6852,6 +6854,7 @@ async def studio_guide_chat(request: Request):
         "verified_mp4": bool((job or {}).get("verified_mp4") or ((job or {}).get("result") or {}).get("video")),
     }
     output, provider, response_plan, action = "", "local-router", plan, None
+    brain_diagnostics = {"lane": brain_route["lane"], "task": brain_route["task"], "reason": brain_route["reason"]}
 
     if intent == "CONFIRM_START":
         actor = getattr(request.state, "user", None) or {}
@@ -6927,16 +6930,35 @@ async def studio_guide_chat(request: Request):
             + "\n\nLatest owner message: " + message + "\n\nTask: " + task
         )
         errors, result = [], None
-        for free_provider in ("groq", "gemini", "local"):
+        if brain_route["lane"] == "multimodal" and data.get("image_base64"):
             try:
-                result = generate_text(prompt, "content", free_provider)
-                break
-            except (ProviderNotConfigured, ProviderRequestError) as exc:
-                errors.append(free_provider + ": " + str(exc)[:160])
+                result, brain_diagnostics = sintu_dual_brain.run_multimodal(
+                    lambda: generate_vision_review(str(data["image_base64"]), str(data.get("review_prompt") or message))
+                )
+                output = str(result.get("review") or "")
+                provider = str(result.get("provider") or "SINTU AI")
+            except (ProviderNotConfigured, ProviderRequestError):
+                raise HTTPException(status_code=503, detail="SINTU AI visual review is unavailable in ₹0 mode.")
+        elif brain_route["lane"] == "multimodal" and (data.get("document_text") or data.get("pdf_text")):
+            document_prompt = "Summarize this extracted document. Use only supplied text and identify missing evidence.\\n\\n" + str(data.get("document_text") or data.get("pdf_text"))[:30000]
+            for selected in ("gemini", "local"):
+                try:
+                    result, brain_diagnostics = sintu_dual_brain.run_multimodal(lambda selected=selected: generate_text(document_prompt, "content", selected))
+                    break
+                except (ProviderNotConfigured, ProviderRequestError) as exc:
+                    errors.append(selected + ": " + str(exc)[:160])
+        else:
+            for selected in ("groq", "gemini", "local"):
+                try:
+                    result, brain_diagnostics = sintu_dual_brain.run_planner(lambda selected=selected: generate_text(prompt, "content", selected))
+                    break
+                except (ProviderNotConfigured, ProviderRequestError) as exc:
+                    errors.append(selected + ": " + str(exc)[:160])
         if result is None:
             raise HTTPException(status_code=503, detail="No configured free AI provider is available. " + " | ".join(errors))
-        output = str(result.get("output") or "").strip()
-        provider = str(result.get("provider") or "free-provider")
+        if result is not None:
+            output = str(result.get("output") or "").strip()
+            provider = str(result.get("provider") or "SINTU AI")
         if intent == "NEW_VIDEO_PLAN":
             extracted = guide_memory.extract_plan(output)
             if extracted:
@@ -6974,7 +6996,8 @@ async def studio_guide_chat(request: Request):
         "output": output, "provider": provider, "intent": intent, "plan": response_plan,
         "plan_ready": guide_memory.is_ready(response_plan),
         "action": action, "attachments": attachments,
-        "job": job_context, "executed": False,
+        "job": job_context, "executed": False, "brain": "SINTU AI",
+        "brain_diagnostics": brain_diagnostics if _is_owner_role(getattr(request.state, "user", None)) else None,
     }
 
 
