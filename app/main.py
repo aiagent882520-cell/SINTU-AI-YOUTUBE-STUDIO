@@ -6870,12 +6870,24 @@ async def studio_guide_chat(request: Request):
                 output = re.sub(r"\s*PLAN_READY\s*:\s*(?:YES|NO)\s*$", "", output, flags=re.I).strip()
                 output += "\n\nएक जरूरी detail और बताइए; फिर compact plan final कर दूँगा।"
 
+    attachments = []
+    video_result = ((job or {}).get("result") or {}).get("video") or {}
+    if isinstance(video_result, dict) and video_result.get("url") and video_result.get("ffprobe_verified") is True:
+        media_url = str(video_result["url"])
+        if media_url.startswith("/") and not media_url.startswith("//"):
+            attachments.append({
+                "name": "Verified final MP4", "filename": "sintu-final.mp4",
+                "mime_type": "video/mp4", "url": media_url,
+                "ffprobe_verified": True,
+                "asset_id": str(video_result.get("sha256") or ""),
+            })
     guide_memory.save_turn(owner_key, message, output, intent=intent, provider=provider,
-                          active_plan=response_plan, preferences=preferences, last_job_id=last_job_id)
+                          active_plan=response_plan, preferences=preferences, last_job_id=last_job_id,
+                          attachments=attachments)
     return {
         "output": output, "provider": provider, "intent": intent, "plan": response_plan,
         "plan_ready": guide_memory.is_ready(response_plan),
-        "action": action,
+        "action": action, "attachments": attachments,
         "job": job_context, "executed": False,
     }
 
@@ -6915,6 +6927,31 @@ def studio_guide_status(request: Request):
         return {"job": None, "job_id": job_id, "message": "Saved job record not found."}
     return {"job": {key: job.get(key) for key in ("job_id", "status", "progress", "message", "error", "verified_mp4", "updated_at")}}
 
+
+
+@app.post("/api/studio-flow/guide/attachments")
+async def studio_guide_save_attachments(request: Request):
+    owner_key = _studio_owner(request)
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Invalid attachment message.")
+    message = str(data.get("message") or "").strip()[:4000]
+    output = str(data.get("output") or "").strip()[:12000]
+    raw = data.get("attachments") if isinstance(data.get("attachments"), list) else []
+    attachments = []
+    for item in raw[:12]:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "")
+        if not url.startswith("/api/media/download/") or url.startswith("//"):
+            continue
+        mime = str(item.get("mime_type") or "")
+        if mime not in {"video/mp4","image/png","image/jpeg","image/webp","application/pdf","text/plain","text/markdown"}:
+            continue
+        attachments.append({key:item.get(key) for key in ("name","filename","mime_type","url","asset_id","ffprobe_verified","size_bytes") if item.get(key) is not None})
+    guide_memory.save_turn(owner_key, message, output, intent="TASK_MEDIA_RESULTS",
+                           provider="local-router", attachments=attachments)
+    return {"saved":True,"attachments":attachments}
 
 
 @app.get("/api/studio-flow/guide/history")
