@@ -34,6 +34,9 @@ def ensure_schema() -> None:
             id INTEGER PRIMARY KEY AUTOINCREMENT, owner_key TEXT NOT NULL,
             role TEXT NOT NULL CHECK(role IN ('user','assistant')),
             content TEXT NOT NULL, intent TEXT, provider TEXT, created_at TEXT NOT NULL)""")
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(guide_messages)")}
+        if "attachments_json" not in columns:
+            conn.execute("ALTER TABLE guide_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_guide_messages_owner_id ON guide_messages(owner_key,id DESC)")
 
 
@@ -42,7 +45,7 @@ def load_session(owner_key: str) -> dict:
     with _connect() as conn:
         row = conn.execute("SELECT * FROM guide_sessions WHERE owner_key=?", (str(owner_key),)).fetchone()
         messages = conn.execute(
-            "SELECT role,content,intent,provider,created_at FROM guide_messages WHERE owner_key=? ORDER BY id DESC LIMIT 16",
+            "SELECT role,content,intent,provider,attachments_json,created_at FROM guide_messages WHERE owner_key=? ORDER BY id DESC LIMIT 16",
             (str(owner_key),),
         ).fetchall()
     if row is None:
@@ -51,13 +54,13 @@ def load_session(owner_key: str) -> dict:
         "active_plan": json.loads(row["active_plan_json"] or "{}"),
         "preferences": json.loads(row["preferences_json"] or "{}"),
         "last_job_id": row["last_job_id"],
-        "history": [dict(item) for item in reversed(messages)],
+        "history": [{**dict(item), "attachments": json.loads(item["attachments_json"] or "[]")} for item in reversed(messages)],
     }
 
 
 def save_turn(owner_key: str, user_text: str, assistant_text: str, *, intent: str,
               provider: str = "", active_plan: dict | None = None,
-              preferences: dict | None = None, last_job_id: str | None = None) -> None:
+              preferences: dict | None = None, last_job_id: str | None = None, attachments: list[dict] | None = None) -> None:
     ensure_schema()
     now = datetime.now(timezone.utc).isoformat()
     with _connect() as conn:
@@ -69,7 +72,7 @@ def save_turn(owner_key: str, user_text: str, assistant_text: str, *, intent: st
             (str(owner_key), json.dumps(active_plan or {}, ensure_ascii=False),
              json.dumps(preferences or {}, ensure_ascii=False), last_job_id, now))
         conn.executemany(
-            "INSERT INTO guide_messages(owner_key,role,content,intent,provider,created_at) VALUES(?,?,?,?,?,?)",
+            "INSERT INTO guide_messages(owner_key,role,content,intent,provider,attachments_json,created_at) VALUES(?,?,?,?,?,?,?)",
             [(str(owner_key), "user", user_text[:4000], intent, "", now),
              (str(owner_key), "assistant", assistant_text[:12000], intent, provider[:80], now)],
         )
