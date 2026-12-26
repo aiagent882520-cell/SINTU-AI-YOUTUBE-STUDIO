@@ -21,7 +21,7 @@ def test_interrupted_chunk_resume_reuses_completed_segments(tmp_path,monkeypatch
  monkeypatch.setenv("SINTU_DATA_DIR",str(tmp_path/"db"));source=tmp_path/"master.mp4";source.write_bytes(b"master");out=tmp_path/"chunks";calls=[]
  def probe(path,ffprobe):
   name=Path(path).name
-  return {"format":{"duration":"5" if name=="chunk-00003.mp4" else "10"},"streams":[{"codec_type":"video","codec_name":"h264"},{"codec_type":"audio","codec_name":"aac"}]}
+  return {"format":{"duration":"25" if name.startswith("assembled-") or name=="sintu-final-chunked.mp4" else ("5" if name=="chunk-00003.mp4" else "10")},"streams":[{"codec_type":"video","codec_name":"h264"},{"codec_type":"audio","codec_name":"aac"}]}
  from pathlib import Path
  def first(command,timeout=600):
   p=Path(command[-1]);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b"clip");calls.append(p.name)

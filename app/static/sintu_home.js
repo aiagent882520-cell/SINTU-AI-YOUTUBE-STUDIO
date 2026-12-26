@@ -118,13 +118,23 @@
     try {
       const job = await request("/api/phase2/auto-film/"+encodeURIComponent(jobId));
       const progress = Math.max(0,Math.min(100,Number(job.progress||0)));
-      $("chatStatus").textContent = "Auto Film · "+String(job.status||"running").toUpperCase()+" · "+progress+"% · "+String(job.message||"");
+      const chunks = Array.isArray(job.chunks) ? job.chunks : [];
+      const completedChunks = chunks.filter(x=>x.status==="completed").length;
+      const chunkLabel = chunks.length ? " · Chunk "+completedChunks+"/"+chunks.length : "";
+      $("chatStatus").textContent = "SINTU AI · Auto Film · "+String(job.status||"running").toUpperCase()+" · "+progress+"%"+chunkLabel+" · "+String(job.message||"");
       if (job.status === "completed") {
         state.activeJob = null;
         const video = job.result && job.result.video;
         if (video && video.url) logRich("assistant","Verified MP4 ready. Preview and download:", [{name:"Final MP4",filename:"sintu-final.mp4",mime_type:"video/mp4",url:video.url,ffprobe_verified:video.ffprobe_verified===true,asset_id:video.asset_id}]);
         else log("assistant","Job completed, but no verified MP4 URL was returned.");
         return;
+      }
+      if (job.status === "interrupted" || job.resume_available) {
+        state.activeJob = null;
+        log("assistant","Auto Film interrupted. Completed chunks are saved; Resume Job reuses verified chunks.");
+        const resume = document.createElement("button"); resume.type="button"; resume.className="primary-button"; resume.textContent="Resume Job";
+        resume.addEventListener("click",async()=>{resume.disabled=true;try{await request("/api/phase2/auto-film/"+encodeURIComponent(jobId)+"/resume",{method:"POST"});state.activeJob=jobId;pollJob(jobId);}catch(error){log("assistant","Resume failed: "+error.message);resume.disabled=false;}});
+        $("chatLog").append(resume); return;
       }
       if (job.status === "failed" || job.status === "cancelled") {
         state.activeJob = null; log("assistant","Auto Film "+job.status+": "+String(job.error||job.message||"No details")); return;
@@ -162,7 +172,7 @@
     }
     const actions = document.createElement("div"); actions.className = "rich-card-actions";
     if (safeUrl) {
-      const download = document.createElement("a"); download.href = safeUrl; download.textContent = "Download";
+      const download = document.createElement("a"); download.href = safeUrl; download.textContent = type === "video/mp4" ? "Download MP4" : "Download";
       download.setAttribute("download", String(attachment.filename || attachment.name || "sintu-output").replace(/[\\/]/g,"_").slice(0,120));
       actions.append(download);
     }
@@ -172,7 +182,13 @@
       try { await request("/api/library/save", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({asset_id:String(attachment.asset_id)})}); save.textContent = "Saved"; }
       catch(error) { $("chatStatus").textContent = "Save failed: " + error.message; }
     });
-    actions.append(save); item.append(actions); host.append(item);
+    actions.append(save);
+    if (type === "video/mp4" && safeUrl && attachment.ffprobe_verified === true) {
+      const publishPack = document.createElement("button"); publishPack.type="button"; publishPack.textContent="Prepare Publish Pack";
+      publishPack.addEventListener("click",()=>runTaskCommand("prepare publish pack").catch(error=>$("chatStatus").textContent="Publish pack preparation failed: "+error.message));
+      actions.append(publishPack);
+    }
+    item.append(actions); host.append(item);
   }
   function publicSafeReply(value) {
     return String(value || "").replace(/\b(groq|cloudflare|flux|edge-tts|piper|espeak|ffmpeg|gemini free|comfyui|ollama|wikimedia)\b/gi, "SINTU AI service");
