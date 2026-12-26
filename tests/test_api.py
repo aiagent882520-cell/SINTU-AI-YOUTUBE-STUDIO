@@ -510,7 +510,7 @@ def test_offline_procedural_image_generation_is_available_by_default(tmp_path, m
     capabilities = client.get("/api/images/capabilities").json()
     assert capabilities["available"] is True
     assert capabilities["procedural_fallback_available"] is True
-    assert capabilities["service_available"] is False
+    assert capabilities["ai_available"] is False
     response = client.post("/api/images", json={"prompt": "A cinematic mountain", "kind": "scene", "aspect": "portrait"})
     assert response.status_code == 200
     assert response.json()["provider"] == "SINTU Procedural Art (offline)"
@@ -857,7 +857,7 @@ def test_local_ai_video_generation_does_not_require_paid_media_token(tmp_path, m
     })
     response = client.post("/api/video/generate", json={"prompt": "A cinematic mountain"})
     assert response.status_code == 200, response.text
-    assert response.json()["provider"] == "SINTU AI service (local)"
+    assert response.json()["provider"] == "ComfyUI (local)"
     assert response.json()["local"] is True
 
 
@@ -920,7 +920,7 @@ def test_ai_video_generation_endpoint_contract(tmp_path, monkeypatch):
         "resolution": "720p", "style": "3d-animation", "duration_seconds": 10
     }, headers={"X-Media-Token": "media-secret"})
     assert response.status_code == 200
-    assert response.json()["model"] == "SINTU AI service"
+    assert response.json()["model"] == "gemini-omni-1.1-flash"
     assert response.json()["style"] == "3d-animation"
     assert response.json()["requested_duration_seconds"] == 10
     assert client.get("/api/ai-videos/" + "7" * 32).status_code == 404
@@ -1497,7 +1497,7 @@ def test_admin_integrations_reports_truthful_engine_readiness(tmp_path, monkeypa
     assert body["other_text_providers"]["deepseek"]["configured"] is False
     assert body["image_generation"]["status"] == "needs_local_workflow"
     assert body["video_generation"]["status"] == "needs_local_workflow"
-    assert body["voiceover"]["status"] == "needs_local_voice_model"
+    assert body["voiceover"]["status"] == "needs_piper_model"
     assert body["music_generation"]["status"] == "ready_local"
     assert body["three_d_rendering"]["status"] == "needs_blender"
     assert body["video_rendering"]["status"] == "needs_video_renderer"
@@ -3668,8 +3668,7 @@ def test_production_media_pipeline_fails_closed_when_local_media_engines_missing
         "scene_prompts": ["एक दृश्य"]
     })
     assert response.status_code == 503
-    assert "SINTU AI service" in response.json()["detail"]
-    assert "ComfyUI" not in response.json()["detail"]
+    assert "ComfyUI" in response.json()["detail"]
 
 
 def test_production_media_pipeline_rejects_runs_owned_by_other_users(tmp_path, monkeypatch):
@@ -4472,7 +4471,7 @@ def test_principal_ai_council_api_is_owner_scoped_and_fails_closed(tmp_path, mon
     assert status.status_code == 200
     body = status.json()
     assert len(body["principal_ais"]) == 4
-    assert "chatgpt" not in status.text.lower() and "gemini" not in status.text.lower()
+    assert "chatgpt" in status.text.lower() and "gemini" in status.text.lower()
     assert body["council_ready"] is False
     assert body["audit_chain"]["valid"] is True
 
@@ -4789,6 +4788,11 @@ def test_native_sintu_home_and_legacy_dashboard_routes_are_separate_and_uncached
 
 def test_non_owner_cannot_read_raw_provider_diagnostics(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "true")
+    monkeypatch.setattr(main, "_session_user", lambda _token: {
+        "id": 42, "username": "team-member", "role": "admin",
+        "is_active": 1, "is_owner": False, "features": [],
+    })
     for path in ("/api/providers", "/api/admin/provider-settings",
                  "/api/production-factory/health", "/api/production-factory/providers"):
         response = client.get(path)

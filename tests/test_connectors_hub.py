@@ -128,11 +128,13 @@ def test_public_white_label_sanitizes_all_configured_vendor_names():
 
 def test_health_raw_diagnostics_are_exact_owner_only():
     from app.main import health
-    admin = SimpleNamespace(state=SimpleNamespace(user={"id": 2, "role": "admin", "is_owner": True}))
-    user = SimpleNamespace(state=SimpleNamespace(user={"id": 3, "role": "user", "is_owner": True}))
+    admin = SimpleNamespace(state=SimpleNamespace(user={"id": 2, "role": "admin", "is_owner": False}))
+    user = SimpleNamespace(state=SimpleNamespace(user={"id": 3, "role": "user", "is_owner": False}))
+    flagged_owner = SimpleNamespace(state=SimpleNamespace(user={"id": 4, "role": "admin", "is_owner": True}))
     owner = SimpleNamespace(state=SimpleNamespace(user={"id": 1, "role": "owner", "is_owner": False}))
     assert "providers" not in health(admin)
     assert "providers" not in health(user)
+    assert "providers" in health(flagged_owner)
     assert "providers" in health(owner)
 
 
