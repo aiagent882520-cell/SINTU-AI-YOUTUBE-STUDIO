@@ -265,6 +265,13 @@
       const queue=await request("/api/publish/queue");(queue.items||[]).filter(x=>x.id===prepared.queue_id).forEach(renderApprovalCard);
       return true;
     }
+    if (/(pdf|launch pack|script|srt|subtitle).*(show|dikhao|दिखाओ|open)|(?:show|dikhao|दिखाओ).*(pdf|launch pack|script|srt)/.test(text)) {
+      const data=await request("/api/media/latest?kind=document");
+      const output=data.count ? "Latest saved documents, scripts and subtitles:" : "No generated document or launch-pack file was found.";
+      await saveTaskTurn(message,output,data.attachments||[]);
+      logRich("assistant",output,data.attachments||[]);
+      return true;
+    }
     if (/(latest video|last video|वीडियो दिखाओ|latest mp4)/.test(text)) {
       const data = await request("/api/media/latest?kind=video");
       const output = data.count ? "Latest generated media · FFprobe status is shown per file:" : "No generated MP4 file was found.";
