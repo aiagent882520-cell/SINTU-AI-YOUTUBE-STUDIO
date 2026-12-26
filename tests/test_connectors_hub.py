@@ -49,3 +49,21 @@ def test_publish_approval_schema_is_owner_scoped(monkeypatch, tmp_path):
     with connectors_hub._db() as conn:
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(publish_approval_queue)")}
     assert {"owner_user_id", "status", "media_sha256", "approved_at", "approved_by"} <= columns
+
+
+def test_publish_approval_requires_explicit_confirmation():
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        connectors_hub.PublishApproveInput(
+            queue_id="a" * 32, platform="youtube", account="My channel",
+            title="A video", caption="Review me", privacy="private"
+        )
+
+
+def test_publish_prepare_rejects_unverified_file_before_queue(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    outside = tmp_path / "not-a-generated-video.mp4"
+    outside.write_bytes(b"x" * 2048)
+    with pytest.raises(HTTPException) as error:
+        connectors_hub._mp4_info(str(outside))
+    assert error.value.status_code == 400
