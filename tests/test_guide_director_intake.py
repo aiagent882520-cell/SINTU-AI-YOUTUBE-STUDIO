@@ -40,7 +40,7 @@ def test_new_chat_resets_intake_and_plan_approval_state():
 
 def test_server_enforces_guide_director_interview_and_safety_policy():
     source = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
-    route = source.split('@app.post("/api/studio-flow/guide/chat")', 1)[1].split("\n\n@", 1)[0]
+    route = source.split("async def _studio_guide_chat_impl", 1)[1].split('\n\n@app.post("/api/studio-flow/guide/job")', 1)[0]
     assert "You are SINTU Guide Director" in route
     assert "exactly ONE concise, high-value question" in route
     assert "Do not start any production, enqueue agents" in route
