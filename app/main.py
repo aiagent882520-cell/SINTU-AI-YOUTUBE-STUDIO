@@ -423,6 +423,8 @@ async def admin_access_control(request, call_next):
     path = request.url.path
     user = _session_user(request.cookies.get(SESSION_COOKIE)) if _auth_required() else {"id": 0, "username": "local", "role": "admin", "is_active": 1, "is_owner": 1, "features": [item["key"] for item in access_control.FEATURES]}
     request.state.user = user
+    if path.startswith("/api/providers") and (not user or (not user.get("is_owner") and str(user.get("role", "")).lower() != "owner")):
+        return JSONResponse(status_code=404, content={"detail": "Not found."}, headers={"Cache-Control": "no-store"})
     if _auth_required():
         public_paths = {"/login", "/register", "/privacy", "/terms", "/ai-disclosure", "/sw.js", "/api/auth/login", "/api/auth/logout", "/api/auth/session", "/api/access/features", "/api/phase3/register", "/api/health"}
         # Browser page navigations must reach the login screen; API callers retain
