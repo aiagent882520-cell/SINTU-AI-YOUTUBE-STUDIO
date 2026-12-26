@@ -44,5 +44,3 @@ def test_mobile_hero_and_service_worker_cache_are_bumped():
     sw=(root/"app"/"static"/"sw.js").read_text(encoding="utf-8")
     assert "font-size:clamp(26px,7vw,30px)" in css
     assert "sintu-studio-shell-v23" in sw
-
-// test additions complete
