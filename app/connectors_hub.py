@@ -352,3 +352,73 @@ def download_library_asset(asset_id: str, request: Request):
         raise HTTPException(status_code=409, detail="Saved file is missing or changed.")
     return FileResponse(path, media_type=row["mime_type"],
                          filename=row["filename"], headers={"Cache-Control":"private, no-store"})
+
+
+def _find_asset(asset_id: str) -> Path | None:
+    if not re.fullmatch(r"[a-f0-9]{64}", asset_id or ""):
+        return None
+    for name in ("generated_videos","generated_images","generated_thumbnails","generated_documents"):
+        root = (DATA_DIR / name).resolve()
+        if not root.exists():
+            continue
+        for candidate in root.rglob("*"):
+            if candidate.is_file() and not candidate.is_symlink():
+                try:
+                    candidate.resolve().relative_to(root)
+                    if _file_hash(candidate) == asset_id:
+                        return candidate.resolve()
+                except (OSError, ValueError):
+                    continue
+    return None
+
+
+@router.get("/api/media/latest")
+def latest_media(request: Request, kind: str = "video"):
+    owner = _owner(request)
+    if kind not in {"video","image","document"}:
+        raise HTTPException(status_code=400, detail="Unsupported media kind.")
+    roots = {"video":["generated_videos"],"image":["generated_images","generated_thumbnails"],
+             "document":["generated_documents"]}[kind]
+    files = []
+    for name in roots:
+        root = (DATA_DIR / name).resolve()
+        if not root.exists():
+            continue
+        for path in root.rglob("*"):
+            if not path.is_file() or path.is_symlink():
+                continue
+            try:
+                path.resolve().relative_to(root)
+                files.append(path.resolve())
+            except ValueError:
+                continue
+    files.sort(key=lambda item:item.stat().st_mtime, reverse=True)
+    attachments = []
+    for path in files[:10]:
+        asset_id = _file_hash(path)
+        mime = {".mp4":"video/mp4",".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",
+                ".webp":"image/webp",".pdf":"application/pdf",".srt":"text/plain",".md":"text/markdown",
+                ".txt":"text/plain"}.get(path.suffix.lower(),"application/octet-stream")
+        item = {"asset_id":asset_id,"name":path.name,"filename":path.name,"mime_type":mime,
+                "url":"/api/media/download/"+asset_id,"size_bytes":path.stat().st_size}
+        if mime == "video/mp4":
+            try:
+                _, verification = _mp4_info(str(path))
+                item.update(verification)
+            except HTTPException:
+                item["ffprobe_verified"] = False
+        attachments.append(item)
+    return {"attachments":attachments,"count":len(attachments),"owner_id":int(owner["id"])}
+
+
+@router.get("/api/media/download/{asset_id}")
+def download_media_asset(asset_id: str, request: Request):
+    _owner(request)
+    path = _find_asset(asset_id)
+    if not path:
+        raise HTTPException(status_code=404, detail="Media asset not found.")
+    mime = {".mp4":"video/mp4",".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",
+            ".webp":"image/webp",".pdf":"application/pdf",".srt":"text/plain",".md":"text/markdown",
+            ".txt":"text/plain"}.get(path.suffix.lower(),"application/octet-stream")
+    return FileResponse(path,media_type=mime,filename=path.name,
+                        headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
