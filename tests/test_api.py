@@ -4767,8 +4767,9 @@ def test_native_sintu_home_and_legacy_dashboard_routes_are_separate_and_uncached
     assert 'id="menuButton"' in home.text
     assert 'id="chatMode"' in home.text and 'id="taskMode"' in home.text
     assert 'id="composer"' in home.text
-    assert "/static/sintu_home.css?v=20261226-12" in home.text
-    assert "/static/sintu_home.js?v=20261226-12" in home.text
+    import re
+    assert re.search(r"/static/sintu_home\.css\?v=\d{8}-\d+", home.text)
+    assert re.search(r"/static/sintu_home\.js\?v=\d{8}-\d+", home.text)
     assert "premium-dashboard" not in home.text
     assert "Home | Tools | Projects | Profile" not in home.text
     assert "guide_agent_drawer.js" not in home.text

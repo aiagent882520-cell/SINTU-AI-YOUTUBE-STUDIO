@@ -948,6 +948,10 @@ def test_auto_film_accepts_only_reusable_license_wikimedia_fallback(monkeypatch)
     monkeypatch.setattr(phase2_studio, "render_final_video", lambda *args: {
         "asset_id": "c" * 32, "url": "/final.mp4",
     })
+    monkeypatch.setattr(phase2_studio, "_chunk_autofilm_master", lambda job, owner, project, rendered, scenes: {
+        "video": rendered, "chunk_source_asset_id": rendered.get("asset_id"), "chunk_count": 0,
+        "chunk_progress": {"completed": 0, "total": 0},
+    })
     job_id = "d" * 32
     owner = "e2e-test-owner"
     jobs[job_id] = {"job_id": job_id, "owner": owner, "status": "queued", "progress": 0}
@@ -995,6 +999,9 @@ def test_complete_auto_film_job_chains_research_media_and_render(monkeypatch, tm
                         lambda pid, payload, request: (calls.append("voice-images") or {"images": [], "audio": []}))
     monkeypatch.setattr(phase2_studio, "render_final_video",
                         lambda pid, payload, request: (calls.append("render") or {"project_id": pid, "url": "/final.mp4"}))
+    monkeypatch.setattr(phase2_studio, "_chunk_autofilm_master", lambda job, owner, project, rendered, scenes: {
+        "video": rendered, "chunk_count": 0, "chunk_progress": {"completed": 0, "total": 0},
+    })
     started = c.post("/api/phase2/auto-film", json={
         "topic": "कुतुब मीनार", "video_format": "film", "target_duration_minutes": 12, "language": "hindi", "tone": "documentary",
         "provider": "local", "visual_style": "3d", "voice": "pratham",

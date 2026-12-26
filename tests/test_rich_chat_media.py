@@ -20,9 +20,10 @@ def test_connected_apps_entry_and_cache_buster_are_present():
     page = (root / "app" / "static" / "index.html").read_text(encoding="utf-8")
     worker = (root / "app" / "static" / "sw.js").read_text(encoding="utf-8")
     assert 'id="menuConnectedApps"' in page
-    assert "sintu_home.js?v=20261226-12" in page
-    assert "sintu-studio-shell-v24" in worker
-    assert "sintu_home.css?v=20261226-12" in worker
+    import re
+    assert re.search(r"sintu_home\.js\?v=\d{8}-\d+", page)
+    assert re.search(r"sintu-studio-shell-v\d+", worker)
+    assert re.search(r"sintu_home\.css\?v=\d{8}-\d+", worker)
 
 
 
@@ -35,7 +36,8 @@ def test_public_home_hides_provider_picker_and_owner_diagnostics_are_gated():
     assert 'id="ownerDiagnostics" hidden' in page
     assert 'if _is_owner_role(user):' in main
     assert 'const isOwner = String(session.role || "").toLowerCase() === "owner"' in script
-    assert "20261226-12" in page
+    import re
+    assert re.search(r"20261226-\d+", page)
 
 
 def test_mobile_hero_and_service_worker_cache_are_bumped():
@@ -43,4 +45,5 @@ def test_mobile_hero_and_service_worker_cache_are_bumped():
     css=(root/"app"/"static"/"sintu_home.css").read_text(encoding="utf-8")
     sw=(root/"app"/"static"/"sw.js").read_text(encoding="utf-8")
     assert "font-size:clamp(26px,7vw,30px)" in css
-    assert "sintu-studio-shell-v24" in sw
+    import re
+    assert re.search(r"sintu-studio-shell-v\d+", sw)

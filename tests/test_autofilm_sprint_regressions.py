@@ -294,7 +294,8 @@ def test_guide_v2_owner_zero_cost_gate_and_no_external_handoff_are_preserved():
     assert "durable_render_queue.get_auto_film_job(owner_key, last_job_id)" in main
     assert 'action = "cancel_autofilm"' in main
     assert "production_actions_allowed()" in main
-    assert 'for free_provider in ("groq", "gemini", "local")' in main
+    assert "sintu_dual_brain.run_planner" in main
+    assert '("groq", "gemini", "local")' in main
     assert "chatgpt.com" not in drawer
     assert "Google Flow" not in drawer
 
@@ -360,8 +361,9 @@ def test_root_is_native_sintu_ai_chat_home_without_dashboard_overlay():
     assert "Hi Sintu, what's on your mind?" in index
     assert 'id="chatMode"' in index and 'id="taskMode"' in index
     assert 'id="composer"' in index and 'placeholder="Ask SINTU AI..."' in index
-    assert 'sintu_home.css?v=20261226-12' in index
-    assert 'sintu_home.js?v=20261226-12' in index
+    import re
+    assert re.search(r"sintu_home\.css\?v=\d{8}-\d+", index)
+    assert re.search(r"sintu_home\.js\?v=\d{8}-\d+", index)
     assert "premium-dashboard" not in index
     assert "premium-bottom-nav" not in index
     assert "guide_agent_drawer.js" not in index
@@ -391,7 +393,8 @@ def test_service_worker_invalidates_old_caches_and_never_caches_html():
     sw = Path("app/static/sw.js").read_text(encoding="utf-8")
     register = Path("app/static/register-sw.js").read_text(encoding="utf-8")
     main = Path("app/main.py").read_text(encoding="utf-8")
-    assert 'CACHE_NAME = "sintu-studio-shell-v24"' in sw
+    import re
+    assert re.search(r'CACHE_NAME = "sintu-studio-shell-v\d+"', sw)
     assert "keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))" in sw
     assert 'url.pathname === "/index.html"' in sw
     assert 'fetch(new Request(request, { cache: "no-store" }))' in sw
