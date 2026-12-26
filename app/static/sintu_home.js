@@ -34,7 +34,8 @@
     log("user", message + (state.selectedFile ? "\nAttachment selected: " + state.selectedFile.name : ""));
     $("messageInput").value = "";
     try {
-      if (state.mode === "task" && await runTaskCommand(message)) { $("chatStatus").textContent = "Task completed using live SINTU API data · ₹0"; return; }\n      const result = await request("/api/studio-flow/guide/chat", {
+      if (state.mode === "task" && await runTaskCommand(message)) { $("chatStatus").textContent = "Task completed using live SINTU API data · ₹0"; return; }
+      const result = await request("/api/studio-flow/guide/chat", {
         method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({message, mode:state.mode})
       });
       if (result.plan && Object.keys(result.plan).length) state.activePlan = result.plan;
@@ -295,7 +296,8 @@
     }
     return false;
   }
-\n  function showProfile() {
+
+  function showProfile() {
     $("profileBackdrop").hidden = false;
     loadProfile();
   }
@@ -355,7 +357,8 @@
   $("menuNewChat").addEventListener("click", () => { $("sideMenu").hidden=true; resetChat(); });
   $("newChatButton").addEventListener("click", resetChat);
   $("profileButton").addEventListener("click", showProfile);
-  $("menuProfile").addEventListener("click", () => { $("sideMenu").hidden=true; showProfile(); });\n  $("menuConnectedApps").addEventListener("click", () => { $("sideMenu").hidden=true; showProfile(); loadConnectedApps(); });
+  $("menuProfile").addEventListener("click", () => { $("sideMenu").hidden=true; showProfile(); });
+  $("menuConnectedApps").addEventListener("click", () => { $("sideMenu").hidden=true; showProfile(); loadConnectedApps(); });
   $("closeProfile").addEventListener("click", () => $("profileBackdrop").hidden=true);
   $("profileBackdrop").addEventListener("click", e => { if(e.target === $("profileBackdrop")) $("profileBackdrop").hidden=true; });
   $("chatMode").addEventListener("click",()=>setMode("chat"));
