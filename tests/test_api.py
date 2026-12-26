@@ -4808,6 +4808,7 @@ def test_guide_chat_returns_safe_non_500_fallback_on_unexpected_exception(tmp_pa
     assert body["error_code"] == "guide_chat_temporarily_unavailable"
     assert "₹0 mode सक्रिय है" in body["output"]
     assert body["executed"] is False
+    assert body["owner_diagnostic"] == {"exception_class": "RuntimeError"}
 
 
 def test_native_home_keeps_android_controls_and_fresh_shell_assets(tmp_path, monkeypatch):
@@ -4848,7 +4849,7 @@ def test_guide_chat_owner_local_identity_and_legacy_memory_database_returns_ai_r
     body = response.json()
     assert body["intent"] == "GENERAL_CHAT"
     assert body["output"].startswith("नमस्ते!")
-    assert body["error_code"] if "error_code" in body else True
+    assert "error_code" not in body
     assert body["brain_diagnostics"]["lane"] == "planner"
     assert main._conversation_owner_id(type("RequestStub", (), {"state": type("State", (), {
         "user": {"id": 0, "username": "local", "role": "admin", "is_owner": True}
