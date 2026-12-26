@@ -5,3 +5,20 @@
 .connector-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}.connector-actions button{min-height:38px;padding:8px 13px}.connector-section-title{margin:8px 2px 2px;color:#d9e5f7;font-size:13px;font-weight:650}
 @media(max-width:430px){.brand-provider strong{font-size:16px}.home-shell{padding-top:58px;padding-bottom:205px}.hero{padding-top:clamp(12px,3vh,30px);margin-top:auto;margin-bottom:auto;transform:translateY(-1.5vh)}.spark{width:76px;height:76px;margin-bottom:22px}.hero h1{font-size:clamp(26px,7vw,30px);line-height:1.2;margin:0 auto 28px;max-width:360px}.suggestions{max-width:600px;width:100%;gap:6px}.suggestions button{min-height:48px;padding:13px 12px;font-size:14px}.more-ideas{width:100%;margin:14px auto 0}.more-ideas summary{padding:12px 14px}.more-ideas div{grid-template-columns:1fr;gap:5px}.more-ideas button{min-height:42px;padding:10px 14px}.composer-dock{padding-left:12px;padding-right:12px}.mode-switch{margin-bottom:14px}.composer{min-height:62px;padding-left:15px}}
 @media(min-height:780px) and (max-width:430px){.hero{padding-top:0;transform:translateY(-3vh)}.spark{width:82px;height:82px}}
+
+@media (max-width:430px){
+  html,body{width:100%;max-width:100%;overflow-x:clip}
+  .home-shell{width:100%;min-width:0;padding-left:14px;padding-right:14px}
+  .hero{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;min-width:0;text-align:center;gap:0}
+  .spark{display:block;flex:0 0 auto;margin:0 auto 18px}
+  .hero h1{width:100%;max-width:360px;margin:0 auto 24px;font-size:clamp(26px,7.2vw,30px);line-height:1.22;text-align:center}
+  .suggestions,.more-ideas,.conversation{width:100%;max-width:100%;min-width:0}
+  .suggestions{gap:7px}
+  .suggestions button{width:100%;min-width:0;min-height:50px;padding:13px 12px;font-size:14px;line-height:1.35}
+  .more-ideas{margin-top:18px}
+  .more-ideas summary{padding:13px 14px}
+  .composer-dock{left:0;right:0;width:100%;padding-left:12px;padding-right:12px}
+  .mode-switch{margin:0 auto 16px}
+  .composer{width:100%;max-width:100%;min-width:0;min-height:64px;gap:7px}
+  .composer input[type=text]{min-width:0;font-size:15px}
+}

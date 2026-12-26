@@ -29,7 +29,7 @@
     if (!message || state.busy) return;
     state.busy = true;
     $("sendButton").disabled = true;
-    $("chatStatus").textContent = "Thinking… · Free AI ₹0";
+    $("chatStatus").textContent = "SINTU AI is preparing your response… · ₹0";
     $("hero").hidden = true;
     log("user", message + (state.selectedFile ? "\nAttachment selected: " + state.selectedFile.name : ""));
     $("messageInput").value = "";
@@ -40,7 +40,7 @@
       });
       if (result.plan && Object.keys(result.plan).length) state.activePlan = result.plan;
       logRich("assistant", result.output || "SINTU AI returned an empty response.", result.attachments || []);
-      $("chatStatus").textContent = "Provider · " + (result.provider || "Free AI") + " · ₹0";
+      $("chatStatus").textContent = "SINTU AI · ₹0";
       if (result.plan_ready && result.plan) {
         const start = document.createElement("button");
         start.type = "button"; start.className = "primary-button";
@@ -62,7 +62,7 @@
       state.selectedFile = null; $("attachment").value = "";
     } catch (error) {
       log("assistant", "अभी free AI request पूरी नहीं हो सकी: " + error.message);
-      $("chatStatus").textContent = "Free AI provider unavailable · ₹0 mode remains active";
+      $("chatStatus").textContent = "SINTU AI service is temporarily unavailable · ₹0 mode remains active";
     } finally {
       state.busy = false; $("sendButton").disabled = false;
     }
@@ -179,7 +179,7 @@
   }
   function logRich(role, value, attachments=[]) {
     const node = document.createElement("div"); node.className = "chat-message " + role;
-    const isOwner = !!(state.session && (state.session.is_owner || String(state.session.role || "").toLowerCase() === "owner"));
+    const isOwner = !!(state.session && String(state.session.role || "").toLowerCase() === "owner");
     const safeValue = role === "assistant" && !isOwner ? publicSafeReply(value) : String(value || "");
     const textNode = document.createElement("p"); textNode.textContent = safeValue; node.append(textNode);
     (Array.isArray(attachments) ? attachments : []).slice(0,12).forEach(a => renderAttachment(a,node));
@@ -316,9 +316,9 @@
   }
   function paintReadiness(health) {
     $("providerReadiness").replaceChildren();const p=health&&health.providers||{},t=p.text||{},i=p.image||{},v=p.voice||{},r=p.renderer||{};
-    readiness("Groq",!!t.groq_configured&&t.groq_model_allowlisted!==false&&t.ready!==false,t.provider||"");
-    readiness("Cloudflare FLUX",!!i.cloudflare_configured&&i.cloudflare_quota_verified===true,i.provider||"Quota verification is reported separately");
-    readiness("edge-tts",!!v.edge_tts_ready,v.provider||"");readiness("eSpeak NG",!!v.espeak_ng_ready,"Local voice fallback");readiness("FFmpeg",!!r.ready,r.provider||"");
+    readiness("Text generation",!!t.groq_configured&&t.groq_model_allowlisted!==false&&t.ready!==false,t.provider||"");
+    readiness("Image generation",!!i.cloudflare_configured&&i.cloudflare_quota_verified===true,i.provider||"Quota verification is reported separately");
+    readiness("Voice generation",!!v.edge_tts_ready,v.provider||"");readiness("Local voice fallback",!!v.espeak_ng_ready,"Local voice fallback");readiness("Video rendering",!!r.ready,r.provider||"");
   }
   async function loadProfile() {
     $("ownerName").textContent = "Loading account…";
@@ -327,7 +327,7 @@
     $("profileStatus").textContent = "";
     try {
       const session = await request("/api/auth/session");
-      const isOwner = !!session.is_owner || String(session.role || "").toLowerCase() === "owner";
+      const isOwner = String(session.role || "").toLowerCase() === "owner";
       $("ownerDiagnostics").hidden = !isOwner;
       const health = isOwner ? await request("/api/health") : {};
       let prefsResult = {};

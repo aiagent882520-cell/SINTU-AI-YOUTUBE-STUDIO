@@ -80,7 +80,7 @@ def _user(request: Request) -> dict:
 
 def _owner(request: Request) -> dict:
     user = _user(request)
-    if not user.get("is_owner") and str(user.get("role", "")).lower() != "owner":
+    if str(user.get("role", "")).strip().lower() != "owner":
         raise HTTPException(status_code=403, detail="Owner-only diagnostics.")
     return user
 
@@ -203,7 +203,7 @@ class PublishApproveInput(BaseModel):
 
 @router.get("/api/connectors")
 def list_connectors(request: Request):
-    user=_user(request); owner=bool(user.get("is_owner") or str(user.get("role","")).lower()=="owner"); ensure_schema()
+    user=_user(request); owner=str(user.get("role","")).strip().lower()=="owner"; ensure_schema()
     with _db() as conn: items=_connector_snapshot(conn,user,include_infra=owner)
     return {"connectors":items,"zero_cost_mode":os.getenv("SINTU_ZERO_COST_MODE","true").lower()=="true","paid_upgrades_allowed":False}
 
@@ -222,7 +222,7 @@ def configure_social_connector(connector_id: str, payload: SocialConnectorConfig
 
 @router.post("/api/connectors/{connector_id}/check")
 def check_connector(connector_id: str, request: Request):
-    user=_user(request); owner=bool(user.get("is_owner") or str(user.get("role","")).lower()=="owner")
+    user=_user(request); owner=str(user.get("role","")).strip().lower()=="owner"
     social={x[0] for x in SOCIAL_SPECS}; infra={x[0] for x in INFRA_SPECS}
     if connector_id not in social and (connector_id not in infra or not owner): raise HTTPException(status_code=404,detail="Unknown connector.")
     ensure_schema()
@@ -232,7 +232,7 @@ def check_connector(connector_id: str, request: Request):
 
 @router.post("/api/connectors/{connector_id}/disconnect")
 def disconnect_connector(connector_id: str, request: Request):
-    user=_user(request); owner=bool(user.get("is_owner") or str(user.get("role","")).lower()=="owner")
+    user=_user(request); owner=str(user.get("role","")).strip().lower()=="owner"
     social={x[0] for x in SOCIAL_SPECS}; infra={x[0] for x in INFRA_SPECS}
     if connector_id not in social and (connector_id not in infra or not owner): raise HTTPException(status_code=404,detail="Unknown connector.")
     if connector_id in infra: raise HTTPException(status_code=400,detail="Infrastructure credentials are managed in Owner Diagnostics.")

@@ -7,7 +7,7 @@
   panel.innerHTML = `
     <header class="sgTopbar">
       <button type="button" id="sgMenu" aria-label="Open menu">=</button>
-      <button type="button" id="sgProvider" aria-label="Provider and plan">SINTU AI ▾ <small>Groq ₹0</small></button><button type="button" id="sgNew" aria-label="New chat">✎</button><button type="button" id="sgUpgrade" class="sgFreePill">₹0 Free</button><span class="sgAvatar" aria-label="Owner">S</span>
+      <button type="button" id="sgProvider" aria-label="Provider and plan">SINTU AI ▾</button><button type="button" id="sgNew" aria-label="New chat">✎</button><button type="button" id="sgUpgrade" class="sgFreePill">₹0 Free</button><span class="sgAvatar" aria-label="Owner">S</span>
     </header>
     <nav id="sgSidebar" hidden aria-label="SINTU navigation">
       <strong>SINTU AI · Workspace</strong><a href="/">New Chat</a><button type="button" id="sgHistory">Chat History</button><a href="/">Dashboard</a><a href="/phase1">Phase 1 · Research & Script</a><a href="/studio-flow">Studio Flow</a><a href="/photos">Photo Studio</a><button type="button" id="sgLibrary">My Video Library</button><a href="/phase2">Video Studio · Phase 2</a><button type="button" id="sgAgents">Agent 1 (21) / Agent 2 (61)</button><button type="button" id="sgOwnerSettings">Owner Settings</button>
@@ -17,7 +17,7 @@
       <div class="sgSpark" aria-hidden="true"><svg viewBox="0 0 64 64"><defs><linearGradient id="sgStarGradient"><stop stop-color="#42d9ff"/><stop offset=".55" stop-color="#638cff"/><stop offset="1" stop-color="#f5c96a"/></linearGradient></defs><path d="M32 3 38 25 61 32 38 39 32 61 25 39 3 32 25 25Z" fill="url(#sgStarGradient)"/><path d="M48 4 50 12 58 14 50 16 48 24 46 16 38 14 46 12Z" fill="#f5d98b"/></svg></div><h1>Hi Sintu, what's on your mind?</h1><div class="sgSuggestions"><button type="button" data-sg-suggest="Create a 3D Ship Documentary Short"><span>✧</span>Create a 3D Ship Documentary Short</button><button type="button" data-sg-suggest="Write a viral Hindi YouTube script"><span>✎</span>Write a viral Hindi YouTube script</button><button type="button" data-sg-suggest="Check latest video render status"><span>◷</span>Check latest video render status</button></div><details class="sgMoreIdeas"><summary>⌄ &nbsp; More ideas</summary><div><button type="button" data-sg-suggest="Create a YouTube thumbnail concept">Create a YouTube thumbnail concept</button><button type="button" data-sg-suggest="Improve my Photo Studio image">Improve a Photo Studio image</button><button type="button" data-sg-suggest="Add my SINTU AI watermark to a video">Add my SINTU AI watermark</button></div></details>
     </section>
     <div id="sgLog" role="log" aria-live="polite"></div>
-    <p id="sgThinking" hidden aria-live="polite">Thinking… · Groq ₹0</p>
+    <p id="sgThinking" hidden aria-live="polite">Thinking…</p>
     <div class="sgModeSwitch" role="group" aria-label="Conversation mode">
       <button type="button" id="sgChatMode" aria-pressed="true">Chat</button>
       <button type="button" id="sgTaskMode" aria-pressed="false">Task</button>
@@ -157,7 +157,7 @@
   $("sgChatMode").onclick=()=>{guideMode="chat";$("sgMode").value="content";$("sgChatMode").setAttribute("aria-pressed","true");$("sgTaskMode").setAttribute("aria-pressed","false");$("sgInput").placeholder="Ask SINTU AI...";$("sgPreferences").open=false;$("sgPreferences").style.display="none";};
   $("sgTaskMode").onclick=()=>{guideMode="task";$("sgMode").value="long-video";$("sgChatMode").setAttribute("aria-pressed","false");$("sgTaskMode").setAttribute("aria-pressed","true");$("sgInput").placeholder="Describe video task...";$("sgPreferences").style.display="block";};
   $("sgAttach").onclick=()=>$("sgFile").click();
-  $("sgProvider").onclick=()=>status("Active provider: Groq ₹0 · Gemini Free fallback · Pro 🔒 Locked. Paid APIs are disabled.");$("sgUpgrade").onclick=()=>status("Free ₹0 is active. Pro is Paid Locked; no charge or paid API request can be made here.");
+  $("sgProvider").onclick=()=>status("SINTU AI · Free ₹0 mode active. Paid services remain locked.");$("sgUpgrade").onclick=()=>status("Free ₹0 is active. Pro is Paid Locked; no charge or paid API request can be made here.");
   $("sgOwnerSettings").onclick=()=>{$("sgSidebar").hidden=true;$("sgPreferences").open=true;};
   $("sgAgents").onclick=()=>{$("sgSidebar").hidden=true;$("sgEngine").closest("details").open=true;};
   $("sgHistory").onclick=async()=>{ $("sgSidebar").hidden=true; try{const saved=await request("/api/studio-flow/guide/history");$("sgLog").replaceChildren();(saved.messages||[]).forEach(item=>log(item.role==="user"?"आप":"SINTU",item.content||""));if(!(saved.messages||[]).length)log("SINTU","अभी कोई saved chat history नहीं है।");status("SQLite Owner chat history loaded.");}catch(error){status("Chat history load नहीं हुई: "+error.message);}};

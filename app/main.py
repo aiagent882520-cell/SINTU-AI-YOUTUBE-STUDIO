@@ -176,6 +176,34 @@ def _is_external_publishing_action(path: str) -> bool:
     )
 
 
+_WHITE_LABEL_VENDOR_RE = re.compile(
+    r"\b(?:Google\s+AI\s+Studio|Google\s+Flow|edge[- ]tts|e[- ]Speak(?:\s+NG)?|Cloudflare(?:\s+Workers\s+AI)?|FLUX(?:\s+Schnell)?|Groq|Piper|FFmpeg|Gemini(?:\s+Free(?:\s+Vision)?)?|ComfyUI|Ollama|Wikimedia(?:\s+Commons)?|OpenAI|ChatGPT|Veo(?:\s+3(?:\.1)?)?|Kling|Runway|HeyGen|D[- ]?ID)\b",
+    re.IGNORECASE,
+)
+
+
+def brand_provider_label(value: Any) -> str:
+    return "SINTU AI service" if _WHITE_LABEL_VENDOR_RE.search(str(value or "")) else str(value or "")
+
+
+def sanitize_public_message(value: Any) -> str:
+    return _WHITE_LABEL_VENDOR_RE.sub("SINTU AI service", str(value or ""))
+
+
+def _sanitize_public_payload(value: Any) -> Any:
+    if isinstance(value, str):
+        return sanitize_public_message(value)
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_public_payload(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _sanitize_public_payload(item) for key, item in value.items()}
+    return value
+
+
+def _is_owner_role(user: dict | None) -> bool:
+    return str((user or {}).get("role", "")).strip().lower() == "owner"
+
+
 @app.middleware("http")
 async def application_firewall(request: Request, call_next):
     path = request.url.path
@@ -253,6 +281,18 @@ async def application_firewall(request: Request, call_next):
         response.headers["Expires"] = "0"
     if request.url.scheme == "https":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    actor = getattr(request.state, "user", None) or {}
+    if request.url.path.startswith("/api/") and not _is_owner_role(actor) and response.headers.get("content-type", "").lower().startswith("application/json"):
+        try:
+            raw_body = b"".join([chunk async for chunk in response.body_iterator])
+            payload = json.loads(raw_body.decode("utf-8")) if raw_body else None
+            safe_payload = _sanitize_public_payload(payload)
+            safe_headers = {key: value for key, value in response.headers.items()
+                            if key.lower() not in {"content-length", "content-type", "transfer-encoding", "content-encoding"}}
+            response = JSONResponse(content=safe_payload, status_code=response.status_code,
+                                    headers=safe_headers, background=response.background)
+        except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
+            pass
     return response
 
 
@@ -423,8 +463,9 @@ async def admin_access_control(request, call_next):
     path = request.url.path
     user = _session_user(request.cookies.get(SESSION_COOKIE)) if _auth_required() else {"id": 0, "username": "local", "role": "admin", "is_active": 1, "is_owner": 1, "features": [item["key"] for item in access_control.FEATURES]}
     request.state.user = user
-    if path.startswith("/api/providers") and (not user or (not user.get("is_owner") and str(user.get("role", "")).lower() != "owner")):
-        return JSONResponse(status_code=404, content={"detail": "Not found."}, headers={"Cache-Control": "no-store"})
+    raw_diagnostic_paths = {"/api/providers", "/api/admin/provider-settings", "/api/production-factory/health", "/api/production-factory/providers"}
+    if path in raw_diagnostic_paths and not _is_owner_role(user):
+        return JSONResponse(status_code=403, content={"detail": "Owner-only diagnostics."}, headers={"Cache-Control": "no-store"})
     if _auth_required():
         public_paths = {"/login", "/register", "/privacy", "/terms", "/ai-disclosure", "/sw.js", "/api/auth/login", "/api/auth/logout", "/api/auth/session", "/api/access/features", "/api/phase3/register", "/api/health"}
         # Browser page navigations must reach the login screen; API callers retain
@@ -1537,7 +1578,7 @@ def service_worker():
 def health(request: Request):
     user = getattr(request.state, "user", None) or {}
     result = {"status": "ok", "app": "SINTU AI YOUTUBE STUDIO", "version": app.version}
-    if user.get("is_owner") or str(user.get("role", "")).lower() == "owner":
+    if _is_owner_role(user):
         result["providers"] = resolve_runtime_providers()
     return result
 

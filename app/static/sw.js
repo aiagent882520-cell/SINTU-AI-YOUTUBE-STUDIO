@@ -1,9 +1,10 @@
-const CACHE_NAME = "sintu-studio-shell-v23";
+const CACHE_NAME = "sintu-studio-shell-v24";
 const APP_SHELL = [
   "/login",
   "/static/manifest.json",
-  "/static/sintu_home.css?v=20261226-11",
-  "/static/sintu_home.js?v=20261226-11",
+  "/static/sintu_home.css?v=20261226-12",
+  "/static/sintu_home.js?v=20261226-12",
+  "/static/white_label.js?v=20261226-12",
   "/static/style.css",
   "/static/app.js",
   "/static/agent_catalog.js",
