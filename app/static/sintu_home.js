@@ -34,11 +34,11 @@
     log("user", message + (state.selectedFile ? "\nAttachment selected: " + state.selectedFile.name : ""));
     $("messageInput").value = "";
     try {
-      const result = await request("/api/studio-flow/guide/chat", {
+      if (state.mode === "task" && await runTaskCommand(message)) { $("chatStatus").textContent = "Task completed using live SINTU API data · ₹0"; return; }\n      const result = await request("/api/studio-flow/guide/chat", {
         method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({message, mode:state.mode})
       });
       if (result.plan && Object.keys(result.plan).length) state.activePlan = result.plan;
-      log("assistant", result.output || "SINTU AI returned an empty response.");
+      logRich("assistant", result.output || "SINTU AI returned an empty response.", result.attachments || []);
       $("chatStatus").textContent = "Provider · " + (result.provider || "Free AI") + " · ₹0";
       if (result.plan_ready && result.plan) {
         const start = document.createElement("button");
@@ -121,7 +121,7 @@
       if (job.status === "completed") {
         state.activeJob = null;
         const video = job.result && job.result.video;
-        if (video && video.url) log("assistant","Verified MP4 ready: "+video.url);
+        if (video && video.url) logRich("assistant","Verified MP4 ready. Preview and download:", [{name:"Final MP4",filename:"sintu-final.mp4",mime_type:"video/mp4",url:video.url,ffprobe_verified:video.ffprobe_verified===true,asset_id:video.asset_id}]);
         else log("assistant","Job completed, but no verified MP4 URL was returned.");
         return;
       }
@@ -134,7 +134,88 @@
     window.setTimeout(()=>pollJob(jobId),4000);
   }
 
-  function showProfile() {
+
+  function renderAttachment(attachment, host) {
+    const item = document.createElement("article");
+    item.className = "rich-card";
+    const title = document.createElement("strong");
+    title.textContent = String(attachment.name || attachment.filename || "SINTU output").slice(0,180);
+    item.append(title);
+    const type = String(attachment.mime_type || attachment.type || "");
+    const url = String(attachment.url || attachment.download_url || "");
+    const safeUrl = url.startsWith("/") && !url.startsWith("//") ? url : "";
+    if (type === "video/mp4" && safeUrl && attachment.ffprobe_verified === true) {
+      const video = document.createElement("video");
+      video.controls = true; video.playsInline = true; video.preload = "metadata"; video.src = safeUrl;
+      item.append(video);
+      const verified = document.createElement("small"); verified.textContent = "FFprobe verified · SINTU AI watermark status must be confirmed in render manifest";
+      item.append(verified);
+    } else if (type.startsWith("image/") && safeUrl) {
+      const img = document.createElement("img"); img.src = safeUrl; img.alt = String(attachment.alt || attachment.name || "Generated image").slice(0,180);
+      img.loading = "lazy"; item.append(img);
+      img.addEventListener("click", () => window.open(safeUrl, "_blank", "noopener"));
+    } else if (attachment.preview_text) {
+      const details = document.createElement("details"); const summary = document.createElement("summary");
+      summary.textContent = "Preview"; const pre = document.createElement("pre");
+      pre.textContent = String(attachment.preview_text).slice(0,12000); details.append(summary,pre); item.append(details);
+    }
+    const actions = document.createElement("div"); actions.className = "rich-card-actions";
+    if (safeUrl) {
+      const download = document.createElement("a"); download.href = safeUrl; download.textContent = "Download";
+      download.setAttribute("download", String(attachment.filename || attachment.name || "sintu-output").replace(/[\\/]/g,"_").slice(0,120));
+      actions.append(download);
+    }
+    const save = document.createElement("button"); save.type = "button"; save.textContent = "Save to Library";
+    save.addEventListener("click", async () => {
+      if (!attachment.asset_id) { $("chatStatus").textContent = "Save unavailable: this result has no verified library asset ID."; return; }
+      try { await request("/api/library/save", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({asset_id:String(attachment.asset_id)})}); save.textContent = "Saved"; }
+      catch(error) { $("chatStatus").textContent = "Save failed: " + error.message; }
+    });
+    actions.append(save); item.append(actions); host.append(item);
+  }
+  function logRich(role, value, attachments=[]) {
+    const node = document.createElement("div"); node.className = "chat-message " + role;
+    const textNode = document.createElement("p"); textNode.textContent = String(value || ""); node.append(textNode);
+    (Array.isArray(attachments) ? attachments : []).slice(0,12).forEach(a => renderAttachment(a,node));
+    $("chatLog").append(node); node.scrollIntoView({block:"nearest",behavior:"smooth"});
+  }
+  async function loadConnectedApps() {
+    const host = $("connectedAppsList"); host.replaceChildren();
+    try {
+      const result = await request("/api/connectors");
+      (result.connectors || []).forEach(connector => {
+        const card = document.createElement("div"); card.className = "connector-card";
+        const heading = document.createElement("div"); heading.className = "connector-heading";
+        const name = document.createElement("strong"); name.textContent = connector.name;
+        const status = document.createElement("span"); status.className = "connector-status " + connector.status;
+        status.textContent = connector.status.replaceAll("_"," ");
+        heading.append(name,status); card.append(heading);
+        const detail = document.createElement("p"); detail.textContent = connector.account_label ? connector.account_label + " · " + connector.detail : connector.detail;
+        card.append(detail);
+        const check = document.createElement("button"); check.type="button"; check.textContent="Check";
+        check.addEventListener("click",async()=>{check.disabled=true;try{const r=await request("/api/connectors/"+encodeURIComponent(connector.connector_id)+"/check",{method:"POST"});status.textContent=r.connector.status.replaceAll("_"," ");}catch(e){detail.textContent=e.message;}finally{check.disabled=false;}});
+        card.append(check);
+        if(connector.status==="connected"){const disconnect=document.createElement("button");disconnect.type="button";disconnect.textContent="Disconnect";disconnect.addEventListener("click",async()=>{if(!window.confirm("Disconnect "+connector.name+"?"))return;try{await request("/api/connectors/"+encodeURIComponent(connector.connector_id)+"/disconnect",{method:"POST"});loadConnectedApps();}catch(e){detail.textContent=e.message;}});card.append(disconnect);}
+        host.append(card);
+      });
+    } catch(error) { host.textContent = "Connected Apps requires an authenticated Owner session: " + error.message; }
+  }
+  async function runTaskCommand(message) {
+    const text = message.toLowerCase();
+    if (/(connected|connect|जुड़ा|जुड़ा|कनेक्ट)/.test(text)) {
+      const data = await request("/api/connectors");
+      const items = data.connectors || [];
+      logRich("assistant", items.map(x => x.name + ": " + x.status.replaceAll("_"," ")).join("\\n"));
+      loadConnectedApps(); return true;
+    }
+    if (/(upload queue|publish queue|queue dikhao|queue दिखाओ)/.test(text)) {
+      const data = await request("/api/publish/queue");
+      logRich("assistant", "Publish approval queue · " + (data.items||[]).length + " item(s). Nothing is published automatically.");
+      return true;
+    }
+    return false;
+  }
+\n  function showProfile() {
     $("profileBackdrop").hidden = false;
     loadProfile();
   }
@@ -194,7 +275,7 @@
   $("menuNewChat").addEventListener("click", () => { $("sideMenu").hidden=true; resetChat(); });
   $("newChatButton").addEventListener("click", resetChat);
   $("profileButton").addEventListener("click", showProfile);
-  $("menuProfile").addEventListener("click", () => { $("sideMenu").hidden=true; showProfile(); });
+  $("menuProfile").addEventListener("click", () => { $("sideMenu").hidden=true; showProfile(); });\n  $("menuConnectedApps").addEventListener("click", () => { $("sideMenu").hidden=true; showProfile(); loadConnectedApps(); });
   $("closeProfile").addEventListener("click", () => $("profileBackdrop").hidden=true);
   $("profileBackdrop").addEventListener("click", e => { if(e.target === $("profileBackdrop")) $("profileBackdrop").hidden=true; });
   $("chatMode").addEventListener("click",()=>setMode("chat"));
