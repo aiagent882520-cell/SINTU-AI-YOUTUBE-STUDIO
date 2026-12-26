@@ -200,17 +200,23 @@
       });
     } catch(error) { host.textContent = "Connected Apps requires an authenticated Owner session: " + error.message; }
   }
+  async function saveTaskTurn(message, output, attachments=[]) {
+    try { await request("/api/studio-flow/guide/attachments",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message,output,attachments})}); }
+    catch(error) { $("chatStatus").textContent = "Result shown, but chat history save failed: " + error.message; }
+  }
   async function runTaskCommand(message) {
     const text = message.toLowerCase();
     if (/(connected|connect|जुड़ा|जुड़ा|कनेक्ट)/.test(text)) {
       const data = await request("/api/connectors");
       const items = data.connectors || [];
-      logRich("assistant", items.map(x => x.name + ": " + x.status.replaceAll("_"," ")).join("\\n"));
+      const output=items.map(x => x.name + ": " + x.status.replaceAll("_"," ")).join("\\n");
+      await saveTaskTurn(message,output,[]); logRich("assistant",output);
       loadConnectedApps(); return true;
     }
     if (/(upload queue|publish queue|queue dikhao|queue दिखाओ)/.test(text)) {
       const data = await request("/api/publish/queue");
-      logRich("assistant", "Publish approval queue · " + (data.items||[]).length + " item(s). Nothing is published automatically.");
+      const output="Publish approval queue · " + (data.items||[]).length + " item(s). Nothing is published automatically.";
+      await saveTaskTurn(message,output,[]); logRich("assistant",output);
       return true;
     }
     return false;
