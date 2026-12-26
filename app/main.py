@@ -297,6 +297,12 @@ async def application_firewall(request: Request, call_next):
     public_white_label_json_paths = {
         "/api/health",
         "/api/connectors",
+        "/api/images/capabilities",
+        "/api/video/capabilities",
+        "/api/video/generate",
+        "/api/admin/integrations",
+        "/api/admin/principal-ai/council/status",
+        "/api/admin/principal-ai/council/decisions",
         "/api/studio-flow/guide/chat",
         "/api/studio-flow/guide/pdf-text",
         "/api/studio-flow/guide/video-inspect",
@@ -307,6 +313,7 @@ async def application_firewall(request: Request, call_next):
     }
     should_scrub_public_json = (
         request.url.path in public_white_label_json_paths
+        or request.url.path.startswith("/api/admin/principal-ai/council/")
         or response.status_code >= 400
     )
     if (request.url.path.startswith("/api/") and not _is_owner_role(actor)
