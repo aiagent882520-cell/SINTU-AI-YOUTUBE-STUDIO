@@ -165,7 +165,7 @@ def _connector_snapshot(conn, owner_id: int) -> list[dict]:
                 detail = "COMFYUI_BASE_URL configured; reachability has not been verified by this read-only status check."
         result.append({"connector_id":key,"category":category,"name":label,"status":status,
             "account_label":saved.get("account_label",""),"scopes":json.loads(saved.get("scopes","[]") or "[]"),
-            "detail":detail,"last_checked_at":saved.get("last_checked_at"),"last_error":saved.get("last_error","")})
+            "detail":detail,"last_checked_at":saved.get("last_checked_at"),"last_error":"Connection check reported an error; inspect the server-side diagnostic." if saved.get("last_error") else ""})
         conn.execute("""INSERT INTO connected_apps(owner_user_id,connector_id,category,status,account_label,
             scopes,config_public_json,last_checked_at,last_error,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(owner_user_id,connector_id) DO UPDATE SET status=excluded.status,
@@ -366,6 +366,8 @@ def save_library_asset(payload: LibrarySaveInput, request: Request):
             break
     if not match:
         raise HTTPException(status_code=404, detail="Verified media asset not found; nothing was saved.")
+    if match.suffix.lower() == ".mp4":
+        _mp4_info(str(match))
     mime = {".mp4":"video/mp4",".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",
             ".webp":"image/webp",".pdf":"application/pdf",".srt":"text/plain",".md":"text/markdown",
             ".txt":"text/plain"}.get(match.suffix.lower(),"application/octet-stream")
@@ -424,6 +426,8 @@ def latest_media(request: Request, kind: str = "video"):
         for path in root.rglob("*"):
             if not path.is_file() or path.is_symlink():
                 continue
+            if kind == "video" and path.suffix.lower() != ".mp4":
+                continue
             try:
                 path.resolve().relative_to(root)
                 files.append(path.resolve())
@@ -445,7 +449,7 @@ def latest_media(request: Request, kind: str = "video"):
             except HTTPException:
                 item["ffprobe_verified"] = False
         attachments.append(item)
-    return {"attachments":attachments,"count":len(attachments),"owner_id":int(owner["id"])}
+    return {"attachments":attachments,"count":len(attachments)}
 
 
 @router.get("/api/media/download/{asset_id}")
