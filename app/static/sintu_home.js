@@ -192,6 +192,19 @@
         heading.append(name,status); card.append(heading);
         const detail = document.createElement("p"); detail.textContent = connector.account_label ? connector.account_label + " · " + connector.detail : connector.detail;
         card.append(detail);
+        const guide=document.createElement("details");const guideTitle=document.createElement("summary");guideTitle.textContent="Setup Guide";
+        const guideText=document.createElement("p");guideText.textContent=({
+          youtube:"Use the existing YouTube OAuth setup in the Publishing section. Keep the channel private until a separate publish approval.",
+          instagram:"Requires a Meta Business/Creator Instagram account linked to a Facebook Page and approved Meta Graph API permissions.",
+          facebook:"Requires a Facebook Page and Meta Graph API permissions. Personal profile publishing is not supported here.",
+          tiktok:"TikTok publishing is region-restricted for India in this setup. Draft metadata can be prepared, but no connection is claimed.",
+          cloudflare_workers_ai:"Configure the Workers AI account ID and API token on the SINTU server only. Never paste credentials into chat or browser storage.",
+          groq_free:"Configure the Groq Free API key in the server environment. Paid providers remain locked by ₹0 mode.",
+          gemini_free_vision:"Configure an eligible Gemini Free key on the server. Quotas and access must be verified separately.",
+          comfyui_gpu:"Set COMFYUI_BASE_URL to a reachable self-hosted GPU PC endpoint. This phone does not pretend to be a GPU server.",
+          google_drive:"Google Drive backup requires a separate server-side OAuth consent flow; it is not connected by this status card."
+        })[connector.connector_id] || "Follow the provider's official setup steps and configure secrets only on the SINTU server.";
+        guide.append(guideTitle,guideText);card.append(guide);
         const check = document.createElement("button"); check.type="button"; check.textContent="Check";
         check.addEventListener("click",async()=>{check.disabled=true;try{const r=await request("/api/connectors/"+encodeURIComponent(connector.connector_id)+"/check",{method:"POST"});status.textContent=r.connector.status.replaceAll("_"," ");}catch(e){detail.textContent=e.message;}finally{check.disabled=false;}});
         card.append(check);
