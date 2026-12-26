@@ -35,8 +35,24 @@
     $("messageInput").value = "";
     try {
       if (state.mode === "task" && await runTaskCommand(message)) { $("chatStatus").textContent = "Task completed using live SINTU API data · ₹0"; return; }
+      let chatPayload = {message, mode:state.mode};
+      if (state.selectedFile) {
+        const file = state.selectedFile;
+        if (file.type.startsWith("image/")) {
+          if (file.size > 2 * 1024 * 1024) throw new Error("Image review accepts files up to 2 MB.");
+          const dataUrl = await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||""));reader.onerror=()=>reject(new Error("Image could not be read."));reader.readAsDataURL(file);});
+          chatPayload.image_base64 = dataUrl.split(",")[1] || ""; chatPayload.review_prompt = message || "Review this image for the video production plan.";
+        } else if (file.type === "application/pdf") {
+          if (file.size > 5 * 1024 * 1024) throw new Error("PDF review accepts files up to 5 MB.");
+          const response = await fetch("/api/studio-flow/guide/pdf-text", {method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/pdf"},body:file});
+          const extracted = await response.json(); if (!response.ok) throw new Error(extracted.detail || "PDF extraction failed.");
+          chatPayload.document_text = extracted.text; chatPayload.message = message || "Summarize the attached PDF in Hindi.";
+        } else {
+          throw new Error("This chat attachment accepts images and selectable-text PDFs. Use Studio Flow video inspection for video uploads.");
+        }
+      }
       const result = await request("/api/studio-flow/guide/chat", {
-        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({message, mode:state.mode})
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(chatPayload)
       });
       if (result.plan && Object.keys(result.plan).length) state.activePlan = result.plan;
       logRich("assistant", result.output || "SINTU AI returned an empty response.", result.attachments || []);

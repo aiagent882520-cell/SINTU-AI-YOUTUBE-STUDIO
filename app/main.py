@@ -6696,12 +6696,15 @@ async def studio_guide_video_inspect(request: Request, filename: str = Query(...
         ai_review = {"available": False, "reason": "Frame preview unavailable."}
         if preview.get("available"):
             try:
-                ai_review = {"available": True, **generate_vision_review(
+                vision_result, review_diagnostics = sintu_dual_brain.run_multimodal(lambda: generate_vision_review(
                     preview["image_base64"],
                     "Review this uploaded video for editing. Describe the visible scenes in timestamp order, "
                     "identify continuity/pacing issues, suggest safe cuts and improvements, and give a practical "
                     "edit plan. Do not invent content between sampled frames."
-                )}
+                ))
+                ai_review = {"available": True, **vision_result, "brain": "SINTU AI"}
+                if _is_owner_role(getattr(request.state, "user", None)):
+                    ai_review["brain_diagnostics"] = review_diagnostics
             except (ProviderNotConfigured, ProviderRequestError) as exc:
                 ai_review = {"available": False, "reason": str(exc)}
         return {
