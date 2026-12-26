@@ -174,9 +174,14 @@
     });
     actions.append(save); item.append(actions); host.append(item);
   }
+  function publicSafeReply(value) {
+    return String(value || "").replace(/\\b(groq|cloudflare|flux|edge-tts|piper|espeak|ffmpeg|gemini free|comfyui|ollama|wikimedia)\\b/gi, "SINTU AI service");
+  }
   function logRich(role, value, attachments=[]) {
     const node = document.createElement("div"); node.className = "chat-message " + role;
-    const textNode = document.createElement("p"); textNode.textContent = String(value || ""); node.append(textNode);
+    const isOwner = !!(state.session && (state.session.is_owner || String(state.session.role || "").toLowerCase() === "owner"));
+    const safeValue = role === "assistant" && !isOwner ? publicSafeReply(value) : String(value || "");
+    const textNode = document.createElement("p"); textNode.textContent = safeValue; node.append(textNode);
     (Array.isArray(attachments) ? attachments : []).slice(0,12).forEach(a => renderAttachment(a,node));
     $("chatLog").append(node); node.scrollIntoView({block:"nearest",behavior:"smooth"});
   }
