@@ -159,10 +159,10 @@ def test_installable_app_shell(tmp_path, monkeypatch):
     assert 'rel="manifest"' in page.text
     assert 'id="adminBackupCreate"' in page.text
     assert 'id="adminBackups"' in page.text
-    assert '<script src="/static/register-sw.js?v=20261226-10"' in page.text
+    assert '<script src="/static/register-sw.js?v=20261226-12"' in page.text
     service_worker_script = client.get("/static/register-sw.js")
     assert service_worker_script.status_code == 200
-    assert 'navigator.serviceWorker.register("/sw.js?v=20261226-10", { updateViaCache: "none" })' in service_worker_script.text
+    assert 'navigator.serviceWorker.register("/sw.js?v=20261226-12", { updateViaCache: "none" })' in service_worker_script.text
     manifest = client.get("/static/manifest.json")
     assert manifest.status_code == 200
     assert manifest.json()["display"] == "standalone"
@@ -857,7 +857,7 @@ def test_local_ai_video_generation_does_not_require_paid_media_token(tmp_path, m
     })
     response = client.post("/api/video/generate", json={"prompt": "A cinematic mountain"})
     assert response.status_code == 200, response.text
-    assert response.json()["provider"] == "ComfyUI (local)"
+    assert response.json()["provider"] == "SINTU AI service (local)"
     assert response.json()["local"] is True
 
 
@@ -920,7 +920,7 @@ def test_ai_video_generation_endpoint_contract(tmp_path, monkeypatch):
         "resolution": "720p", "style": "3d-animation", "duration_seconds": 10
     }, headers={"X-Media-Token": "media-secret"})
     assert response.status_code == 200
-    assert response.json()["model"] == "gemini-omni-1.1-flash"
+    assert response.json()["model"] == "SINTU AI service"
     assert response.json()["style"] == "3d-animation"
     assert response.json()["requested_duration_seconds"] == 10
     assert client.get("/api/ai-videos/" + "7" * 32).status_code == 404
@@ -3668,7 +3668,8 @@ def test_production_media_pipeline_fails_closed_when_local_media_engines_missing
         "scene_prompts": ["एक दृश्य"]
     })
     assert response.status_code == 503
-    assert "ComfyUI" in response.json()["detail"]
+    assert "SINTU AI service" in response.json()["detail"]
+    assert "ComfyUI" not in response.json()["detail"]
 
 
 def test_production_media_pipeline_rejects_runs_owned_by_other_users(tmp_path, monkeypatch):
@@ -4470,7 +4471,8 @@ def test_principal_ai_council_api_is_owner_scoped_and_fails_closed(tmp_path, mon
     status = client.get("/api/admin/principal-ai/council/status")
     assert status.status_code == 200
     body = status.json()
-    assert [item["id"] for item in body["principal_ais"]] == ["chatgpt", "gemini", "claude", "deepseek"]
+    assert len(body["principal_ais"]) == 4
+    assert "chatgpt" not in status.text.lower() and "gemini" not in status.text.lower()
     assert body["council_ready"] is False
     assert body["audit_chain"]["valid"] is True
 
@@ -4781,3 +4783,16 @@ def test_native_sintu_home_and_legacy_dashboard_routes_are_separate_and_uncached
     assert index_document.status_code == 200
     assert "Hi Sintu, what's on your mind?" in index_document.text
     assert "no-store" in index_document.headers["cache-control"]
+
+
+
+def test_non_owner_cannot_read_raw_provider_diagnostics(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    for path in ("/api/providers", "/api/admin/provider-settings",
+                 "/api/production-factory/health", "/api/production-factory/providers"):
+        response = client.get(path)
+        assert response.status_code == 403, (path, response.text)
+        assert "Owner-only" in response.json()["detail"]
+    public_health = client.get("/api/health")
+    assert public_health.status_code == 200
+    assert "providers" not in public_health.json()

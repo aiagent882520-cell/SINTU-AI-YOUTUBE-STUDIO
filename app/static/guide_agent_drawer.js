@@ -157,7 +157,7 @@
   $("sgChatMode").onclick=()=>{guideMode="chat";$("sgMode").value="content";$("sgChatMode").setAttribute("aria-pressed","true");$("sgTaskMode").setAttribute("aria-pressed","false");$("sgInput").placeholder="Ask SINTU AI...";$("sgPreferences").open=false;$("sgPreferences").style.display="none";};
   $("sgTaskMode").onclick=()=>{guideMode="task";$("sgMode").value="long-video";$("sgChatMode").setAttribute("aria-pressed","false");$("sgTaskMode").setAttribute("aria-pressed","true");$("sgInput").placeholder="Describe video task...";$("sgPreferences").style.display="block";};
   $("sgAttach").onclick=()=>$("sgFile").click();
-  $("sgProvider").onclick=()=>status("SINTU AI · Free ₹0 mode active. Paid services remain locked.");$("sgUpgrade").onclick=()=>status("Free ₹0 is active. Pro is Paid Locked; no charge or paid API request can be made here.");
+  $("sgProvider").onclick=()=>status("SINTU AI · Free ₹0 active · Pro 🔒 Locked. Paid services remain locked.");$("sgUpgrade").onclick=()=>status("Free ₹0 is active. Pro is Paid Locked; no charge or paid API request can be made here.");
   $("sgOwnerSettings").onclick=()=>{$("sgSidebar").hidden=true;$("sgPreferences").open=true;};
   $("sgAgents").onclick=()=>{$("sgSidebar").hidden=true;$("sgEngine").closest("details").open=true;};
   $("sgHistory").onclick=async()=>{ $("sgSidebar").hidden=true; try{const saved=await request("/api/studio-flow/guide/history");$("sgLog").replaceChildren();(saved.messages||[]).forEach(item=>log(item.role==="user"?"आप":"SINTU",item.content||""));if(!(saved.messages||[]).length)log("SINTU","अभी कोई saved chat history नहीं है।");status("SQLite Owner chat history loaded.");}catch(error){status("Chat history load नहीं हुई: "+error.message);}};

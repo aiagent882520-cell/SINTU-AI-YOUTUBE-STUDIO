@@ -134,3 +134,25 @@ def test_health_raw_diagnostics_are_exact_owner_only():
     assert "providers" not in health(admin)
     assert "providers" not in health(user)
     assert "providers" in health(owner)
+
+
+
+def test_public_payload_sanitizer_removes_vendor_names_from_object_keys():
+    from app.main import _sanitize_public_payload
+    safe = _sanitize_public_payload({
+        "providers": {"groq": {"name": "Groq"}, "cloudflare_workers_ai": {"name": "Cloudflare"}},
+        "message": "eSpeak and Gemini-omni-1.1-flash are unavailable",
+    })
+    serialized = json.dumps(safe).lower()
+    for vendor in ("groq", "cloudflare", "espeak", "gemini"):
+        assert vendor not in serialized
+
+
+def test_social_connector_list_keeps_zero_cost_paid_lock(monkeypatch, tmp_path):
+    monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SINTU_ZERO_COST_MODE", "true")
+    monkeypatch.setenv("ALLOW_PAID_UPGRADES", "false")
+    request = SimpleNamespace(state=SimpleNamespace(user={"id": 44, "role": "user"}))
+    response = connectors_hub.list_connectors(request)
+    assert response["zero_cost_mode"] is True
+    assert response["paid_upgrades_allowed"] is False

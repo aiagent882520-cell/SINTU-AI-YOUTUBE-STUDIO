@@ -178,7 +178,11 @@ def _is_external_publishing_action(path: str) -> bool:
 
 
 _WHITE_LABEL_VENDOR_RE = re.compile(
-    r"\b(?:Google\s+AI\s+Studio|Google\s+Flow|edge[- ]tts|e[- ]Speak(?:\s+NG)?|Cloudflare(?:\s+Workers\s+AI)?|FLUX(?:\s+Schnell)?|Groq|Piper|FFmpeg|Gemini(?:\s+Free(?:\s+Vision)?)?|ComfyUI|Ollama|Wikimedia(?:\s+Commons)?|OpenAI|ChatGPT|Veo(?:\s+3(?:\.1)?)?|Kling|Runway|HeyGen|D[- ]?ID)\b",
+    r"(?:Google\s+AI\s+Studio|Google\s+Flow|edge[- ]tts|e[- ]?speak(?:\s+NG)?|"
+    r"Cloudflare(?:\s+Workers\s+AI)?|FLUX(?:\s+Schnell)?|Groq|Piper|FFmpeg|"
+    r"Gemini(?:[- ][A-Za-z0-9_.-]+|\s+Free(?:\s+Vision)?)?|ComfyUI|Ollama|"
+    r"Wikimedia(?:\s+Commons)?|OpenAI|ChatGPT|Veo(?:\s+3(?:\.1)?)?|"
+    r"Kling|Runway|HeyGen|D[- ]?ID)",
     re.IGNORECASE,
 )
 
@@ -197,7 +201,13 @@ def _sanitize_public_payload(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [_sanitize_public_payload(item) for item in value]
     if isinstance(value, dict):
-        return {key: _sanitize_public_payload(item) for key, item in value.items()}
+        sanitized = {}
+        for index, (key, item) in enumerate(value.items(), start=1):
+            safe_key = sanitize_public_message(key)
+            if safe_key in sanitized:
+                safe_key = f"service_{index}"
+            sanitized[safe_key] = _sanitize_public_payload(item)
+        return sanitized
     return value
 
 
@@ -412,8 +422,8 @@ def _ensure_bootstrap_admin():
         exists = conn.execute("SELECT id FROM admin_users WHERE username = ?", (username,)).fetchone()
         if not exists:
             conn.execute("INSERT INTO admin_users(username,password_hash,role,is_active,is_owner,created_at) VALUES(?,?,?,?,?,?)",
-                         (username, _hash_password(password), "admin", 1, 1, datetime.now(timezone.utc).isoformat()))
-        conn.execute("UPDATE admin_users SET is_owner=CASE WHEN username=? THEN 1 ELSE 0 END, role=CASE WHEN username=? THEN 'admin' ELSE role END, is_active=CASE WHEN username=? THEN 1 ELSE is_active END", (username, username, username))
+                         (username, _hash_password(password), "owner", 1, 1, datetime.now(timezone.utc).isoformat()))
+        conn.execute("UPDATE admin_users SET is_owner=CASE WHEN username=? THEN 1 ELSE 0 END, role=CASE WHEN username=? THEN 'owner' ELSE role END, is_active=CASE WHEN username=? THEN 1 ELSE is_active END", (username, username, username))
 
 
 def _session_user(token: str | None):
