@@ -30,7 +30,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import phase1_studio, durable_render_queue
+from . import phase1_studio, durable_render_queue, chunk_auto_editor
 from .render_verifier import verify_render
 from . import comfyui_client, image_generator, video_generator
 
@@ -2080,6 +2080,105 @@ def get_render_job(project_id: str, job_id: str, request: Request):
         return {key: value for key, value in job.items() if key != "owner"}
 
 
+def _chunk_autofilm_master(job_id: str, owner: str, project_id: str, rendered: dict, scenes: list[dict]) -> dict:
+    """Checkpoint the verified master as <=10s segments and reassemble it safely."""
+    source_asset_id = str(rendered.get("asset_id") or "")
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT path FROM phase2_assets WHERE id=? AND owner_username=? AND project_id=? AND asset_type='video'",
+            (source_asset_id, owner, project_id),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=409, detail="Verified source MP4 asset is unavailable for chunk editing.")
+    source_path = _safe_store(Path(row["path"]), VIDEO_DIR)
+    audio_assets = _latest_project_assets(project_id, owner, "audio")
+    image_assets = _latest_project_assets(project_id, owner, "image")
+    scene_durations = []
+    audio_paths = {}
+    image_paths = {}
+    for scene_number in range(1, len(scenes) + 1):
+        audio = audio_assets.get(scene_number)
+        image = image_assets.get(scene_number)
+        scene_durations.append(float((audio or {}).get("metadata", {}).get("duration_seconds") or 0))
+        if audio:
+            audio_paths[scene_number] = str(audio.get("path") or "")
+        if image:
+            image_paths[scene_number] = str(image.get("path") or "")
+
+    def report_progress(done: int, total: int, message: str) -> None:
+        with _RENDER_JOBS_LOCK:
+            job = _RENDER_JOBS.get(job_id)
+            if job:
+                job["progress"] = min(97, 90 + int(7 * done / max(1, total)))
+                job["message"] = message + " · Final FFprobe Check"
+                job["chunk_progress"] = {"completed": done, "total": total}
+        _persist_auto_film_job(job_id)
+
+    chunked = chunk_auto_editor.process_video(
+        job_id, owner, source_path, VIDEO_DIR / "autofilm-chunks",
+        duration_s=float(rendered.get("duration_seconds") or 0), scenes=scenes,
+        scene_durations=scene_durations, image_paths=image_paths, audio_paths=audio_paths,
+        ffmpeg=os.getenv("SINTU_FFMPEG_BIN", "ffmpeg"),
+        ffprobe=os.getenv("SINTU_FFPROBE_BIN", "ffprobe"), progress=report_progress,
+    )
+    final_path = Path(chunked["path"])
+    final_asset_id = _save_asset(owner, project_id, 0, "video", final_path, {
+        "renderer": "ffmpeg_chunk_auto_editor", "render_label": "10-second checkpointed H.264/AAC chunks",
+        "codec": "H.264/AAC", "ffprobe_verified": True, "duration_seconds": chunked["duration_seconds"],
+        "source_asset_id": source_asset_id, "chunk_count": chunked["chunk_count"],
+        "watermark_text": rendered.get("watermark_text", "SINTU AI"),
+        "watermark_position": rendered.get("watermark_position", "bottom_right"),
+        "watermark_opacity": rendered.get("watermark_opacity", 0.75),
+        "subtitles_preserved": True, "audio_stream_verified": True,
+        "transition_note": chunked["transition_note"],
+    })
+    final_video = dict(rendered)
+    final_video.update(
+        asset_id=final_asset_id, url=f"/api/phase2/assets/{final_asset_id}",
+        download_url=f"/api/phase2/assets/{final_asset_id}?download=1",
+        size_bytes=final_path.stat().st_size, duration_seconds=chunked["duration_seconds"],
+        codec="H.264/AAC", ffprobe_verified=True, audio_stream_verified=True,
+        chunk_count=chunked["chunk_count"], chunked=True,
+        chunk_notice="Every segment is <=10 seconds, independently FFprobe-verified, then stitched. Original scene crossfades, voice, subtitles and watermark are preserved.",
+    )
+    return {"video": final_video, "chunk_source_asset_id": source_asset_id,
+            "chunk_count": chunked["chunk_count"], "chunk_progress": {"completed": chunked["chunk_count"], "total": chunked["chunk_count"]}}
+
+
+def _run_chunk_resume_job(job_id: str, owner: str):
+    try:
+        with _RENDER_JOBS_LOCK:
+            job = _RENDER_JOBS[job_id]
+            partial = dict(job.get("result") or {})
+        project_id = str(job.get("project_id") or partial.get("project_id") or "")
+        rendered = dict(partial.get("video") or {})
+        source_asset_id = str(partial.get("chunk_source_asset_id") or rendered.get("asset_id") or "")
+        if not project_id or not source_asset_id:
+            raise HTTPException(status_code=409, detail="No saved verified source MP4 exists; this job cannot resume at the chunk stage.")
+        with _connect() as conn:
+            row = conn.execute("SELECT path FROM phase2_assets WHERE id=? AND owner_username=? AND project_id=? AND asset_type='video'", (source_asset_id, owner, project_id)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Saved source MP4 is missing; chunk resume is unavailable.")
+        source_path = _safe_store(Path(row["path"]), VIDEO_DIR)
+        fake_request = SimpleNamespace(state=SimpleNamespace(user={"username": owner}))
+        project = _project(project_id, fake_request)
+        scenes = project["output"]["scenes"]
+        # Reuse the original source ID while the helper re-checkpoints only missing/invalid chunks.
+        rendered["asset_id"] = source_asset_id
+        result_chunk = _chunk_autofilm_master(job_id, owner, project_id, rendered, scenes)
+        partial.update(result_chunk)
+        with _RENDER_JOBS_LOCK:
+            job = _RENDER_JOBS[job_id]
+            job.update(status="completed", progress=100, message="All 10-second chunks stitched; final MP4 passed FFprobe.", error=None, result=partial)
+        _persist_auto_film_job(job_id)
+    except Exception as exc:
+        with _RENDER_JOBS_LOCK:
+            job = _RENDER_JOBS.get(job_id)
+            if job:
+                job.update(status="failed", progress=min(99, int(job.get("progress", 0))), message="Chunk resume failed.", error=str(getattr(exc, "detail", exc))[:1200])
+        _persist_auto_film_job(job_id)
+
+
 def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
     fake_request = SimpleNamespace(state=SimpleNamespace(user={"username": owner}))
     try:
@@ -2156,16 +2255,20 @@ def _run_auto_film_job(job_id: str, payload: AutoFilmRequest, owner: str):
             ), fake_request
         )
         _check_auto_film_cancelled(job_id)
-        result = {
-            "project_id": project_id,
-            "project_url": f"/phase2?project={project_id}",
+        # Persist the verified master before chunking so a Termux restart can resume from it.
+        partial_result = {
+            "project_id": project_id, "project_url": f"/phase2?project={project_id}",
             "research_source_count": project_result.get("research_source_count", 0),
-            "visual_style": payload.visual_style,
-            "video_format": payload.video_format,
+            "visual_style": payload.visual_style, "video_format": payload.video_format,
             "target_duration_minutes": payload.target_duration_minutes,
-            "auto_produce": auto_result,
-            "video": rendered,
+            "auto_produce": auto_result, "video": rendered,
+            "chunk_source_asset_id": rendered.get("asset_id"),
         }
+        with _RENDER_JOBS_LOCK:
+            _RENDER_JOBS[job_id].update(result=partial_result, progress=90, message="Master MP4 verified · preparing resumable 10-second chunks.")
+        _persist_auto_film_job(job_id)
+        chunk_result = _chunk_autofilm_master(job_id, owner, project_id, rendered, project_result["output"]["scenes"])
+        result = {**partial_result, **chunk_result}
         with _RENDER_JOBS_LOCK:
             # Serialize the final success transition against Owner cancellation.
             # If cancellation won the lock first, never publish a completed result.
@@ -2246,6 +2349,32 @@ def cancel_auto_film_job(job_id: str, request: Request):
     return {"job_id": job_id, "status": "cancelling", "cancelled": True}
 
 
+@router.post("/auto-film/{job_id}/resume", status_code=202)
+def resume_auto_film_job(job_id: str, request: Request):
+    if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+        raise HTTPException(status_code=400, detail="Invalid Auto Film job ID.")
+    owner = _owner(request)
+    with _RENDER_JOBS_LOCK:
+        job = _RENDER_JOBS.get(job_id)
+    if not job:
+        job = durable_render_queue.get_auto_film_job(owner, job_id)
+        if job:
+            with _RENDER_JOBS_LOCK:
+                _RENDER_JOBS[job_id] = dict(job)
+    if not job or job.get("owner") != owner:
+        raise HTTPException(status_code=404, detail="Auto Film job नहीं मिला।")
+    if job.get("status") not in {"interrupted", "failed"}:
+        raise HTTPException(status_code=409, detail="Only an interrupted or failed chunk job can be resumed.")
+    partial = job.get("result") if isinstance(job.get("result"), dict) else {}
+    if not (partial.get("chunk_source_asset_id") or (partial.get("video") or {}).get("asset_id")):
+        raise HTTPException(status_code=409, detail="A verified master MP4 was not saved; resume is available only after the master render stage.")
+    with _RENDER_JOBS_LOCK:
+        job.update(status="queued", progress=max(90, int(job.get("progress", 0))), error=None, message="Resuming verified 10-second chunks…")
+    _persist_auto_film_job(job_id)
+    _RENDER_EXECUTOR.submit(_run_chunk_resume_job, job_id, owner)
+    return {"job_id": job_id, "status": "queued", "message": "Saved verified chunks will be reused; only missing or invalid chunks will render."}
+
+
 @router.get("/auto-film/{job_id}")
 def get_auto_film_job(job_id: str, request: Request):
     if not re.fullmatch(r"[a-f0-9]{32}", job_id):
@@ -2260,7 +2389,10 @@ def get_auto_film_job(job_id: str, request: Request):
                 _RENDER_JOBS[job_id] = dict(job)
     if not job or job.get("owner") != owner:
         raise HTTPException(status_code=404, detail="Auto Film job नहीं मिला।")
-    return {key: value for key, value in job.items() if key not in {"owner", "cancel_requested", "progress_base", "progress_span", "total_steps", "completed_steps", "payload"}}
+    public_job = {key: value for key, value in job.items() if key not in {"owner", "cancel_requested", "progress_base", "progress_span", "total_steps", "completed_steps", "payload"}}
+    public_job["chunks"] = [{key: row.get(key) for key in ("chunk_index", "duration_s", "status", "error", "updated_at")} for row in chunk_auto_editor.list_chunks(job_id, owner)]
+    public_job["resume_available"] = bool(job.get("status") in {"interrupted", "failed"} and ((job.get("result") or {}).get("chunk_source_asset_id") or (((job.get("result") or {}).get("video") or {}).get("asset_id"))))
+    return public_job
 
 
 @router.get("/library/videos")
