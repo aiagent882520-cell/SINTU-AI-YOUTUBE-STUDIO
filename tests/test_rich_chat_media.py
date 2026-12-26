@@ -20,9 +20,9 @@ def test_connected_apps_entry_and_cache_buster_are_present():
     page = (root / "app" / "static" / "index.html").read_text(encoding="utf-8")
     worker = (root / "app" / "static" / "sw.js").read_text(encoding="utf-8")
     assert 'id="menuConnectedApps"' in page
-    assert "sintu_home.js?v=20261226-10" in page
-    assert "sintu-studio-shell-v22" in worker
-    assert "sintu_home.css?v=20261226-10" in worker
+    assert "sintu_home.js?v=20261226-11" in page
+    assert "sintu-studio-shell-v23" in worker
+    assert "sintu_home.css?v=20261226-11" in worker
 
 
 
