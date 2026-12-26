@@ -610,6 +610,10 @@ def test_edge_tts_failure_returns_json_safe_reason_after_three_attempts(monkeypa
             yield {}
 
     monkeypatch.setitem(sys.modules, "edge_tts", types.SimpleNamespace(Communicate=FakeCommunicate))
+    def unavailable_piper(*args):
+        raise phase2_studio.HTTPException(status_code=503, detail="Piper unavailable")
+    monkeypatch.setattr(phase2_studio, "_generate_piper_mp3", unavailable_piper)
+    monkeypatch.setattr(phase2_studio.shutil, "which", lambda executable: None)
     monkeypatch.setattr("time.sleep", lambda seconds: None)
     with pytest.raises(phase2_studio.HTTPException) as exc:
         phase2_studio._generate_edge_mp3_with_boundaries(
@@ -944,6 +948,10 @@ def test_auto_film_accepts_only_reusable_license_wikimedia_fallback(monkeypatch)
     monkeypatch.setattr(phase2_studio, "render_final_video", lambda *args: {
         "asset_id": "c" * 32, "url": "/final.mp4",
     })
+    monkeypatch.setattr(phase2_studio, "_chunk_autofilm_master", lambda job, owner, project, rendered, scenes: {
+        "video": rendered, "chunk_source_asset_id": rendered.get("asset_id"), "chunk_count": 0,
+        "chunk_progress": {"completed": 0, "total": 0},
+    })
     job_id = "d" * 32
     owner = "e2e-test-owner"
     jobs[job_id] = {"job_id": job_id, "owner": owner, "status": "queued", "progress": 0}
@@ -991,8 +999,11 @@ def test_complete_auto_film_job_chains_research_media_and_render(monkeypatch, tm
                         lambda pid, payload, request: (calls.append("voice-images") or {"images": [], "audio": []}))
     monkeypatch.setattr(phase2_studio, "render_final_video",
                         lambda pid, payload, request: (calls.append("render") or {"project_id": pid, "url": "/final.mp4"}))
+    monkeypatch.setattr(phase2_studio, "_chunk_autofilm_master", lambda job, owner, project, rendered, scenes: {
+        "video": rendered, "chunk_count": 0, "chunk_progress": {"completed": 0, "total": 0},
+    })
     started = c.post("/api/phase2/auto-film", json={
-        "topic": "कुतुब मीनार", "language": "hindi", "tone": "documentary",
+        "topic": "कुतुब मीनार", "video_format": "film", "target_duration_minutes": 12, "language": "hindi", "tone": "documentary",
         "provider": "local", "visual_style": "3d", "voice": "pratham",
         "rate": "+0%", "aspect": "landscape",
     })
@@ -1006,6 +1017,8 @@ def test_complete_auto_film_job_chains_research_media_and_render(monkeypatch, tm
     assert state.status_code == 200
     assert state.json()["status"] == "completed"
     assert state.json()["result"]["visual_style"] == "3d"
+    assert state.json()["result"]["video_format"] == "film"
+    assert state.json()["result"]["target_duration_minutes"] == 12
     assert state.json()["result"]["research_source_count"] == 2
     assert calls == ["research-script", "voice-images", "render"]
     assert c.get(f"/api/phase2/auto-film/{job_id}", headers={"x-test-user": "other"}).status_code == 404
@@ -1536,3 +1549,44 @@ def test_project_voice_route_runs_piper_for_each_scene_and_times_srt_from_mp3(mo
     assert "00:00:03,250 --> 00:00:08,000" in subtitle.text
     assert "यह कहानी एक पुराने किले से शुरू होती है।" in subtitle.text
     assert "नदी के किनारे एक प्राचीन नगर बसा था।" in subtitle.text
+
+
+def test_auto_film_cancel_is_owner_scoped_and_stops_queued_job(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    queued = []
+    monkeypatch.setattr(
+        phase2_studio._RENDER_EXECUTOR,
+        "submit",
+        lambda fn, *args: queued.append((fn, args)),
+    )
+    started = c.post("/api/phase2/auto-film", json={
+        "topic": "हिंदी परीक्षण डॉक्यूमेंट्री",
+        "provider": "local",
+        "voice": "pratham",
+    })
+    assert started.status_code == 202
+    job_id = started.json()["job_id"]
+
+    denied = c.post(
+        f"/api/phase2/auto-film/{job_id}/cancel",
+        headers={"x-test-user": "another-user"},
+    )
+    assert denied.status_code == 404
+
+    cancelled = c.post(f"/api/phase2/auto-film/{job_id}/cancel")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelling"
+    assert len(queued) == 1
+
+    worker, args = queued[0]
+    worker(*args)
+    state = c.get(f"/api/phase2/auto-film/{job_id}")
+    assert state.status_code == 200
+    assert state.json()["status"] == "cancelled"
+    assert "cancel_requested" not in state.json()
+
+
+def test_auto_film_cancel_rejects_invalid_job_id(monkeypatch, tmp_path):
+    c = client(monkeypatch, tmp_path)
+    response = c.post("/api/phase2/auto-film/not-a-job/cancel")
+    assert response.status_code == 400

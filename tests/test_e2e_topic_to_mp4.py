@@ -7,7 +7,7 @@ from app import main
 def test_logged_out_html_pages_redirect_to_login(monkeypatch):
     monkeypatch.setattr(main, "_auth_required", lambda: True)
     client = TestClient(main.app, follow_redirects=False)
-    for path in ("/", "/phase1", "/phase2", "/panels"):
+    for path in ("/", "/index.html", "/dashboard", "/phase1", "/phase2", "/panels"):
         response = client.get(path, headers={"accept": "text/html"})
         assert response.status_code == 303, (path, response.status_code, response.text)
         assert response.headers["location"] == "/login"
@@ -54,7 +54,7 @@ class _DashboardHTMLAudit:
 
 def test_dashboard_has_separate_phase1_and_studio_flow_cards_without_duplicate_ids(monkeypatch):
     monkeypatch.setattr(main, "_auth_required", lambda: False)
-    response = TestClient(main.app).get("/")
+    response = TestClient(main.app).get("/dashboard")
     assert response.status_code == 200
     html = response.text
     assert 'href="/phase1"' in html and "Phase 1 · Script &amp; Story Studio" in html

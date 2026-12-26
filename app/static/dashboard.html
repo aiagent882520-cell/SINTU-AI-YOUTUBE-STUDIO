@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="SINTU AI YOUTUBE STUDIO — Hindi-first AI filmmaking workspace for scripts, videos, thumbnails, courses and social content.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="SINTU AI">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon.svg">
+  <title>SINTU AI Studio Flow — Creator Workspace</title>
+  <link rel="manifest" href="/static/manifest.json">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/production_studio.css">
+  <link rel="stylesheet" href="/static/premium_dashboard.css?v=9">
+  <link rel="stylesheet" href="/static/agent_catalog.css?v=2">
+</head>
+<body>
+  <header class="top premium-top">
+    <div class="premium-brand"><button id="sidebarToggle" class="premium-menu-toggle" type="button" aria-label="Toggle sidebar" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><span class="premium-brand-mark" aria-hidden="true">S<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#fff"/></svg></span><div class="premium-brand-copy"><strong>SINTU <em>AI</em></strong><small>YouTube Studio</small></div></div>
+    <div class="actions"><label class="premium-search-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="premiumSearch" class="premium-search" type="search" aria-label="Search tools and topics" placeholder="Search tools, topics..."></label><span id="health" class="status" role="status">Connecting…</span><span class="premium-avatar" aria-label="SINTU profile">S</span><button id="premiumNotify" class="premium-notify" type="button" aria-label="Notifications" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="logout" class="secondary" type="button">Logout</button></div>
+  </header>
+  <section id="premiumNotifications" class="premium-notifications" hidden aria-live="polite"><strong>Studio status</strong><p id="premiumNotificationText">Live status is loading…</p></section>
+  <main><aside class="studio-sidebar" aria-label="Studio navigation">
+  <div class="studio-sidebar-brand"><span class="side-logo">S<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#fff"/></svg></span><b>SINTU <em>AI</em></b></div>
+  <nav>
+    <a class="is-active" href="#dashboard" data-feature="dashboard"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H5V10m4 10v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Dashboard</a>
+    <a href="/phase1" data-feature="ai_assistant"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" stroke="currentColor" stroke-width="2"/></svg>Research</a>
+    <a href="/phase1" data-feature="ai_assistant"><svg viewBox="0 0 24 24"><path d="m4 20 4-.7L20 7a2.2 2.2 0 0 0-3-3L5 16z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Script Writer</a>
+    <a href="/phase2" data-feature="video_editor"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 9 5-3v12l-5-3z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Video Creator</a>
+    <a href="/phase2#flow-editor" data-feature="video_editor"><svg viewBox="0 0 24 24"><path d="m4 7 5-3 3 5-5 3zm8 8 5-3 3 5-5 3zM4 17l5-5m6-4 5-5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Editor</a>
+    <a href="#offlineMediaPanel" data-feature="media_library"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 18v3h16v-3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Upload</a>
+    <a href="/earnings" data-feature="youtube"><svg viewBox="0 0 24 24"><path d="M4 20V4m0 16h17M8 15v-4m5 4V7m5 8V9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Analytics</a>
+    <a href="#providerAdminPanel" data-feature-all="ai_settings,integrations"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-17-7 2 2m12 12 2 2m0-16-2 2M7 17l-2 2" stroke="currentColor" stroke-width="1.8"/></svg>Settings</a>
+    <a href="#agentOperationsPanel" data-feature="agents"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1-1.5 2.5M12 17.5v.1" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Help &amp; Support</a>
+  </nav>
+  <div class="sidebar-free-card"><span class="live-dot"></span><b>Powered by Free AI</b><small>Groq · local-first fallback</small></div>
+</aside>
+
+  <section class="premium-dashboard" id="dashboard" aria-label="SINTU AI YouTube Studio dashboard">
+    <section class="premium-hero">
+      <div class="hero-globe" aria-hidden="true"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="53" fill="#082b65" stroke="#64d9ff" stroke-width="2"/><path d="M23 31 42 19l13 8-4 14-15 4-10 17-9-7zm49-12 19 5 11 16-9 10-14-6-8-13zM42 66l19-9 17 9 4 22-17 16-18-8-12-16z" fill="#23a56e" stroke="#9ef5d0" stroke-width="1.4"/><path d="M12 60h96M60 7c-18 20-18 86 0 106M60 7c18 20 18 86 0 106" fill="none" stroke="#7dd3fc" stroke-opacity=".45"/></svg></div>
+      <div class="premium-hero-copy"><div class="premium-kicker">SINTU AI YOUTUBE STUDIO</div><h1>Welcome to SINTU AI YouTube Studio</h1><p>Create Videos Faster, Smarter &amp; 100% Original</p><a class="premium-cta" href="/phase1">Start New Project <span aria-hidden="true">▶</span></a></div>
+      <div class="premium-hero-art" aria-hidden="true"><svg viewBox="0 0 230 150"><rect x="12" y="38" width="102" height="72" rx="18" fill="#f01828"/><path d="m52 55 38 19-38 20z" fill="#fff"/><path d="M126 119V88h18v31m12 0V65h18v54m12 0V38h18v81" fill="#f5b72e"/><path d="m123 48 32-19 22 9 28-27" fill="none" stroke="#ffd45d" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="m190 11 15 0-2 15" fill="none" stroke="#ffd45d" stroke-width="5"/></svg></div>
+    </section>
+    <section class="studio-choice-grid" aria-label="Choose a SINTU studio">
+      <a class="studio-choice-card phase1-choice" href="/phase1">
+        <span class="studio-choice-eyebrow">PHASE 1 · RESEARCH & WRITING</span>
+        <h2>Phase 1 · Script &amp; Story Studio</h2>
+        <p>Topic → Research → Pure Devanagari Script → Storyboard → Character Bible → SEO</p>
+        <span class="studio-choice-cta">Open Script &amp; Story Studio <b aria-hidden="true">→</b></span>
+      </a>
+      <a class="studio-choice-card flow-choice" href="/studio-flow">
+        <span class="studio-choice-eyebrow">STANDALONE FILMMAKING STUDIO</span>
+        <h2>SINTU AI Studio Flow</h2>
+        <p>Casting · Locations · I2V Studio · 9-track Timeline (V1–V4 / A1–A4 / S1) · Audio/SRT/VTT · Watermark · Final MP4 + FFprobe</p>
+        <span class="studio-choice-cta">Open Filmmaker Workspace <b aria-hidden="true">→</b></span>
+      </a>
+      <a class="studio-choice-card photo-choice" href="/photos">
+        <span class="studio-choice-eyebrow">STANDALONE PHOTO WORKSPACE</span>
+        <h2>SINTU Photo Studio</h2>
+        <p>Phone gallery uploads · Albums · Favorites · Photo editor · Safe copies · Avatar, I2V and Timeline handoff</p>
+        <span class="studio-choice-cta">Open Photo Studio <b aria-hidden="true">→</b></span>
+      </a>
+    </section>
+    <section class="premium-mobile-actions" aria-label="Quick actions">
+      <a class="premium-action action-research" href="/phase1?focus=research"><span class="action-icon"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15 15 6 6M10 7v6M7 10h6" stroke="currentColor" stroke-width="2"/></svg></span><b>Research</b></a>
+      <a class="premium-action action-script" href="/phase1#script"><span class="action-icon"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 8h8M8 12h8M8 16h5" stroke="currentColor" stroke-width="2"/></svg></span><b>Script</b></a>
+      <a class="premium-action action-video" href="/phase2"><span class="action-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="m10 8 6 4-6 4z" fill="currentColor"/></svg></span><b>Video Creator</b></a>
+      <a class="premium-action action-editor" href="/phase2#flow-editor"><span class="action-icon"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8M8 13h8" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><b>Editor</b></a>
+      <a class="premium-action action-upload" href="#offlineMediaPanel" data-mobile-tab="tools"><span class="action-icon"><svg viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><b>Upload</b></a>
+      <a class="premium-action action-analytics" href="#earningsPanel" data-mobile-tab="tools"><span class="action-icon"><svg viewBox="0 0 24 24"><path d="M4 20V4m0 16h17M8 15v-5m5 5V7m5 8V9" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><b>Analytics</b></a>
+    </section>
+    <section class="premium-home-trending">
+      <div class="premium-section-title"><h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2c1 5-3 5-1 9 1-2 3-2 4-5 5 5 6 13 0 16-5 3-12 0-12-7 0-3 2-5 4-7 0 4 2 5 3 5-1-5 2-8 2-11z" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linejoin="round"/></svg>Trending Topics</h2><a href="#topicGrid">View All →</a></div>
+      <div class="premium-trending" id="topicGrid">
+        <a class="premium-topic" href="/phase1?topic=World%20News"><img src="/static/categories/world_news.svg" alt="World News" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>World News</b></a>
+        <a class="premium-topic" href="/phase1?topic=Travel%20%26%20Transport"><img src="/static/categories/travel_transport.svg" alt="Travel & Transport" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Travel &amp; Transport</b></a>
+        <a class="premium-topic" href="/phase1?topic=Wildlife"><img src="/static/categories/wildlife_env.svg" alt="Wildlife & Env." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Wildlife &amp; Env.</b></a>
+        <a class="premium-topic" href="/phase1?topic=Law%20%26%20Government"><img src="/static/categories/law_govt.svg" alt="Law & Govt." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Law &amp; Govt.</b></a>
+        <a class="premium-topic" href="/phase1?topic=Economy%20%26%20Industry"><img src="/static/categories/economy_industry.jpg" alt="Economy & Ind." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Economy &amp; Ind.</b></a>
+        <a class="premium-topic" href="/phase1?topic=Science"><img src="/static/categories/science.jpg" alt="Science" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Science</b></a>
+        <a class="premium-topic" href="/phase1?topic=Geography"><img src="/static/categories/geography.jpg" alt="Geography" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Geography</b></a>
+        <a class="premium-topic" href="/phase1?topic=Social%20%26%20Politics"><img src="/static/categories/social_political.jpg" alt="Social & Pol." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Social &amp; Pol.</b></a>
+        <a class="premium-topic" href="/phase1?topic=Engineering"><img src="/static/categories/engineering.jpg" alt="Engineering" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Engineering</b></a>
+        <a class="premium-topic" href="/phase1?topic=Technology%20%26%20Electronics"><img src="/static/categories/tech_electrical.jpg" alt="Tech & Elect." loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;"><b>Tech &amp; Elect.</b></a>
+      </div>
+    </section>
+    <a class="premium-mobile-cta" href="/phase1"><svg class="premium-rocket" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.2c2.2-1.6 4.2-1.8 5.3-1.8 0 1.1-.2 3.1-1.8 5.3l-5.4 7.1-5.2-5.2zM7.4 9.1l-3.7.8-1.5 3.2 5.1.1m5.3 1.5-.8 3.7-3.2 1.5-.1-5.1M6.1 17.9c-1.6.1-2.8 1.3-2.9 2.9 1.6-.1 2.8-1.3 2.9-2.9Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="premium-cta-copy">Start Your<br>AI Video Project</span><span class="premium-cta-arrow" aria-hidden="true">→</span></a>
+    <section class="premium-bottom-grid">
+      <section class="premium-panel"><div class="premium-section-title"><div><h2>AI Tools Hub</h2><p>Live provider status · no simulated readiness.</p></div><span class="premium-ready-count" id="premiumToolReadyCount">Checking…</span><a class="premium-more-tools" href="#agentCatalogPanel" data-open-tools>More Tools →</a></div>
+        <div class="premium-tools">
+          <article class="premium-tool" data-provider="Gemini" data-tool-target="#providerAdminPanel" tabindex="0"><b>Gemini</b><small>Text provider</small><span class="premium-state unknown">Checking…</span></article>
+          <article class="premium-tool" data-provider="ChatGPT" data-tool-target="#providerAdminPanel" tabindex="0"><b>ChatGPT</b><small>App bridge / API policy</small><span class="premium-state unknown">Checking…</span></article>
+          <article class="premium-tool" data-provider="Ollama" data-tool-target="#providerAdminPanel" tabindex="0"><b>Ollama</b><small>Local runtime</small><span class="premium-state unknown">Checking…</span></article>
+          <article class="premium-tool" data-provider="SINTU Studio" data-tool-target="#studioPlanSettings" tabindex="0"><b>SINTU Studio</b><small>Native filmmaker workspace</small><span class="premium-state ready">Built in</span></article>
+          <article class="premium-tool" data-provider="Groq" data-tool-target="#providerAdminPanel" tabindex="0"><b>Groq</b><small>Text fallback</small><span class="premium-state unknown">Checking…</span></article>
+          <article class="premium-tool" data-provider="Claude" data-tool-target="#providerAdminPanel" tabindex="0"><b>Claude</b><small>Optional · paid locked</small><span class="premium-state unknown">Checking…</span></article>
+        </div>
+      </section>
+      <section class="premium-panel"><div class="premium-section-title"><div><h2>Automation Status</h2><p>Calculated from live backend health and feature checks.</p></div></div>
+        <div class="premium-automation"><div class="premium-ring" id="premiumAutomationRing" role="img" aria-label="Verified automation readiness"><svg viewBox="0 0 120 120"><circle class="ring-track" cx="60" cy="60" r="50"/><circle class="ring-value" cx="60" cy="60" r="50"/></svg><div class="ring-label"><strong id="premiumAutomationPercent">—</strong><small>verified</small></div></div><div class="premium-checks"><div class="premium-check" data-check="Research Bot"><span>Research Bot</span><b>Checking…</b></div><div class="premium-check" data-check="Script Generator"><span>Script Generator</span><b>Checking…</b></div><div class="premium-check" data-check="Video Builder"><span>Video Builder</span><b>Checking…</b></div><div class="premium-check" data-check="Upload Assistant"><span>Upload Assistant</span><b>Checking…</b></div></div></div>
+      </section>
+    </section>
+    <section class="premium-feature-strip"><span><b>14+</b> Sections</span><span><b>₹0</b> Free-First Mode</span><span><b>100%</b> Mobile First</span><span><b>21/61</b> Agents</span><span><b>MP4</b> Real Video Pipeline</span><span><b>AI</b> Grow Faster</span></section>
+  </section>
+  <section id="sintuVideoLibrary" class="panel" data-feature="media_library"><div class="panel-head"><div><h2>My Video Library</h2><p>Saved MP4 videos · owner-scoped server library</p></div><button id="sintuVideoLibraryRefresh" class="secondary" type="button">Refresh</button></div><p id="sintuVideoLibraryStatus" class="muted" role="status">Library loading…</p><div id="sintuVideoLibraryItems" class="draft-grid"></div></section>
+  <nav class="premium-bottom-nav" aria-label="Mobile navigation"><a class="active" href="#dashboard" data-mobile-tab="home"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H5V10m4 10v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Home</a><a href="#agentCatalogPanel" data-mobile-tab="tools"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5 5l14 14M19 5 5 19" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Tools</a><a href="#sintuVideoLibrary" data-mobile-tab="projects"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 9h8m-8 4h8" stroke="currentColor" stroke-width="1.8"/></svg>Projects</a><a href="#providerAdminPanel" data-mobile-tab="profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 21a8 8 0 0 1 16 0" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Profile</a></nav>
+    <section class="hero" id="legacyDashboard" data-feature="dashboard">
+      <p class="eyebrow">SINTU AI YOUTUBE STUDIO · VIDEO PRODUCTION</p>
+      <h2>Idea se <em>production plan</em> tak.</h2>
+      <p>Ek hi workspace mein video scripts, research, thumbnails, courses aur social content.</p>
+      <p class="install-hint">Mobile par browser menu se “Add to Home screen” karke app ki tarah install karein.</p>
+    </section>
+    <section class="panel" id="adminWorkspacePanel" hidden>
+      <div class="panel-head"><div><h2>Admin Panel</h2><p>Owner ne jo features grant kiye hain, Admin sirf wahi modules manage kar sakta hai.</p></div></div>
+      <p id="adminWorkspaceIdentity" class="muted"></p><div id="adminWorkspaceFeatures" class="integration-cards"></div>
+    </section>
+    <section class="panel" id="userWorkspacePanel" hidden>
+      <div class="panel-head"><div><h2>User Panel</h2><p>Aapko sirf Owner-granted features dikhaye jaate hain. Access revoke hote hi agla API request block ho jayega.</p></div></div>
+      <p id="userWorkspaceIdentity" class="muted"></p><div id="userWorkspaceFeatures" class="integration-cards"></div>
+    </section>
+    <section class="stats" data-feature="dashboard">
+      <article><strong id="agentCount">0</strong><span>Specialists + Checkers</span></article>
+      <article><strong id="workflowCount">8</strong><span>AI workflows</span></article>
+      <article><strong id="taskCount">0</strong><span>Saved tasks</span></article>
+      <article><strong id="doneCount">0</strong><span>Completed outputs</span></article>
+    </section>
+    <section class="panel" id="create" data-feature="ai_assistant">
+      <div class="panel-head"><div><h2>AI Production Desk</h2><p>Workflow chunein, topic likhein aur Generate dabayein.</p></div></div>
+      <label for="workflow">Aap kya banana chahte hain?</label>
+      <select id="workflow">
+        <option value="shorts">YouTube Shorts — scene-by-scene</option>
+        <option value="long-video">Long Video — complete production pack</option>
+        <option value="thumbnail">High-CTR Thumbnail Concepts</option>
+        <option value="script">Script & Storytelling</option>
+        <option value="research">Research & Fact-check Plan</option>
+        <option value="course">Course / Lesson / Quiz</option>
+        <option value="social">Instagram / Facebook / Social Content</option>
+        <option value="content">General Content Plan</option>
+      </select>
+      <p id="teamStatus" class="muted" aria-live="polite">Selected workflow specialist team loading…</p>
+      <label for="prompt">Topic / Prompt / Script</label>
+      <textarea id="prompt" rows="6" maxlength="10000" placeholder="Example: Bharat ki 5 rahasyamayi jagahon par 60-second Hindi YouTube Short banao. Har scene ka visual prompt, voiceover aur sound cue bhi do."></textarea>
+      <div class="actions"><button id="submit">Generate Production Package</button><button id="clear" class="secondary" type="button">Clear</button></div>
+      <p id="notice" role="status" aria-live="polite"></p>
+      <div id="resultWrap" class="result-wrap" hidden>
+        <div class="result-head"><strong>Generated Output</strong><div class="actions"><button id="download" class="secondary" type="button">TXT</button><button id="downloadMd" class="secondary" type="button">Markdown</button><button id="downloadJson" class="secondary" type="button">JSON</button></div></div>
+        <div id="result" class="result"></div>
+      </div>
+      <p id="providerStatus" class="muted">AI provider status checking…</p>
+    </section>
+    <section class="panel" id="aiChat" data-feature="ai_assistant">
+      <div class="panel-head"><div><h2>SINTU AI Assistant</h2><p>Multi-conversation Hindi/English chat. Replies use the configured local-first text model.</p></div></div>
+      <div class="grid-two">
+        <div><label for="chatConversationSelect">Conversation history</label><select id="chatConversationSelect"><option value="">New conversation</option></select></div>
+        <div><label for="chatWorkflow">Assistant mode</label><select id="chatWorkflow"><option value="content">General assistant</option><option value="research">Research & fact-check plan</option><option value="script">Script & storytelling</option><option value="shorts">YouTube Shorts</option><option value="long-video">Long video</option></select></div>
+      </div>
+      <div class="actions"><button id="chatNewConversation" class="secondary" type="button">New chat</button><button id="chatDeleteConversation" class="secondary" type="button">Delete chat</button></div>
+      <div id="chatMessages" class="result" role="log" aria-live="polite" style="min-height:140px;max-height:420px;overflow:auto;white-space:normal"><p class="muted">New chat shuru karein ya history se conversation chunein.</p></div>
+      <label for="chatMessageInput">Message</label>
+      <textarea id="chatMessageInput" rows="3" maxlength="12000" placeholder="SINTU se kuch bhi poochhein… (Ctrl + Enter to send)"></textarea>
+      <div class="actions"><button id="chatSendMessage" type="button">Send message</button></div>
+      <p id="chatNotice" class="muted" role="status" aria-live="polite">Local AI model unavailable ho to SINTU blocked status dikhayega; paid fallback automatic nahi hai.</p>
+      <div class="integration-card local-ai-runtime" aria-live="polite">
+        <div class="panel-head"><div><strong>Local AI Runtime Diagnostics</strong><p class="muted">Ollama aur llama.cpp compatible server ki real readiness. Koi paid fallback automatic nahi hoga.</p></div><button id="localAiRefresh" class="secondary" type="button">Check Local AI</button></div>
+        <div id="localAiRuntimeStatus" class="status-grid"><div><b>Checking…</b><span>Local server status load ho raha hai.</span></div></div>
+        <div class="integration-card production-readiness" aria-live="polite">
+          <div class="panel-head"><div><strong>Production Factory Readiness</strong><p class="muted">Text AI, image, video, voice, music aur renderer ki live capability. READY ka matlab configured/local check hai; real output ka test alag hai.</p></div><button id="productionReadinessRefresh" class="secondary" type="button">Check Media Engines</button></div>
+          <div id="productionReadinessStatus" class="status-grid"><div><b>Checking…</b><span>Production engines ki real capability check ho rahi hai.</span></div></div>
+        </div>
+        <details class="local-ai-setup"><summary>Android / Termux Local AI setup</summary>
+          <p>Repository update hone ke baad Termux mein repository root se pehle setup chalayein; yeh official Termux llama.cpp package aur chhota starter GGUF model install karta hai.</p>
+          <pre><code>bash scripts/setup_local_ai_termux.sh</code></pre>
+          <p>Model setup complete hone ke baad local server start karein aur Termux session ko running rakhein:</p>
+          <pre><code>bash scripts/start_local_ai_termux.sh</code></pre>
+          <p class="muted">Server sirf 127.0.0.1 par bind hota hai. Setup .env, passwords, database ya original media ko edit nahi karta. Chhota model starter/testing profile hai; professional Hindi output quality ka PASS alag se verify hoga.</p>
+        </details>
+      </div>
+    </section>
+    <section class="panel" id="videoEditor" data-feature="video_editor">
+      <div class="panel-head"><div><h2>MP4 Storyboard Renderer</h2><p>AI clips, still-image scenes aur local 2D character animation ko voiceover, music, SFX, subtitles aur camera movement ke saath final MP4 mein banayein.</p></div></div>
+      <label for="renderFormat">Video format</label>
+      <select id="renderFormat"><option value="youtube-shorts">YouTube Shorts</option></select>
+      <p class="muted">Catalog ke sabhi 60 formats selectable hain. 2D Cartoon/Story Animation local character animation generate karte hain; baaki formats approved images/video assets ko assemble karte hain. 360°, VR, AR aur Virtual Production ke liye SINTU native render profiles planned hai; dedicated native export engines abhi implemented nahi hain.</p>
+      <label for="renderTitle">Video title</label>
+      <input id="renderTitle" maxlength="100" placeholder="Video ka title">
+      <label for="renderScenes">Scenes (har line ek scene)</label>
+      <textarea id="renderScenes" rows="5" maxlength="12000" placeholder="Opening hook&#10;Main explanation&#10;Important example&#10;Ending and subscribe CTA"></textarea>
+      <label for="sceneSeconds">Har scene ki duration (seconds)</label>
+      <input id="sceneSeconds" type="number" min="2" max="12" value="4">
+      <div class="grid-two"><div><label for="renderResolution">Output size / aspect</label><select id="renderResolution"><option value="720x1280">720p Portrait · Shorts</option><option value="1080x1920">1080p Full HD Portrait</option><option value="1080x1080">1080p Square</option><option value="1280x720">720p Landscape</option><option value="1920x1080">1080p Full HD Landscape</option></select></div><div><label for="renderFps">Frame rate</label><select id="renderFps"><option value="24">24 FPS · Film</option><option value="30" selected>30 FPS · Standard</option><option value="60">60 FPS · Smooth</option></select></div></div>
+      <label for="renderQuality">Encoding quality</label><select id="renderQuality"><option value="standard">Standard · smaller file</option><option value="high" selected>High · balanced</option><option value="maximum">Maximum · larger file</option></select>
+      <p class="muted">Output size render canvas ka hai; low-resolution source images/videos upscale ho sakte hain. 4K/8K native source quality ka claim nahi hai. Higher FPS/resolution/quality se render time aur file size badh sakta hai.</p>
+      <div class="actions" id="editorDraftControls"><button id="restoreEditorDraft" class="secondary" type="button" disabled>Restore saved editor draft</button><button id="clearEditorDraft" class="secondary" type="button" disabled>Clear saved draft</button></div><p id="editorDraftNotice" class="muted" role="status" aria-live="polite">Editor draft auto-save is ready. Media files themselves are not stored in this browser draft.</p>
+      <label for="renderTimeline">Mixed timeline order (optional; one item per line)</label>
+      <textarea id="renderTimeline" hidden></textarea>
+      <div class="actions"><button id="timelineUndo" type="button" class="secondary" disabled>Undo</button><button id="timelineRedo" type="button" class="secondary" disabled>Redo</button><button id="timelinePreviewPlay" type="button">Play full sequence preview</button><button id="timelinePreviewStop" type="button" class="secondary">Stop preview</button></div><p id="timelinePreviewNotice" class="muted" role="status">Sequence preview source assets dikhata hai; final render transitions ka exact preview nahi hai.</p><div id="timelinePreviewStage" style="width:100%;background:#111;border-radius:10px;overflow:hidden"></div><div id="timelineEditor" class="timeline-editor" aria-live="polite"><p class="muted">Generated image/video assets yahan ordered timeline mein dikhenge.</p></div>
+      <p class="muted">Generated images aur AI video clips yahan preview honge. Move buttons se order badlein, remove karein, still image duration aur har scene ke baad transition chunein. Video clips ke start/end seconds trim aur har clip ka original audio volume alag set kar sakte hain. Har item ke liye scene description rakhein. Scene description video par print nahi hota.</p>
+      <label for="renderImageIds">Scene image IDs (comma-separated, har scene ke liye ek; optional)</label>
+      <input id="renderImageIds" placeholder="AI image result se image ID paste karein">
+      <label for="flowClipFiles">External MP4 clips import (max 512 MB per clip)</label>
+      <input id="flowClipFiles" type="file" accept="video/mp4,.mp4" multiple>
+      <div class="actions"><button id="flowClipImportButton" type="button">Import MP4 clips</button></div>
+      <p id="flowClipImportNotice" class="muted" role="status" aria-live="polite">अपने source MP4 clips चुनें। Import ke baad clips timeline mein jud jayengi.</p>
+      <label for="renderVideoIds">AI video clip IDs (comma-separated, optional; generated clips ko order mein join karein)</label>
+      <input id="renderVideoIds" placeholder="AI Video ID yahan automatically add hogi">
+      <p class="muted">AI clips generate karne par IDs yahan automatically add hongi. Clip mode mein original clip audio preserve hoti hai; optional voiceover/music mix add kar sakte hain. Spoken words screen par nahi dikhaye jaate. Fade ya cut transition select karein.</p>
+      <label for="renderAudioId">Voiceover audio ID (optional)</label>
+      <input id="renderAudioId" placeholder="AI voiceover result se audio ID paste karein">
+      <hr>
+      <h3>AI Music Generator (Stable Audio 3.0)</h3>
+      <p id="aiMusicStatus" class="muted" role="status">AI music provider status checking…</p>
+      <label for="aiMusicPrompt">Music prompt / mood / instruments</label>
+      <textarea id="aiMusicPrompt" rows="3" maxlength="2000" placeholder="Cinematic mysterious Indian documentary background score, atmospheric strings, subtle percussion, no vocals"></textarea>
+      <label for="aiMusicDuration">Music duration (seconds, 5–360)</label>
+      <input id="aiMusicDuration" type="number" min="5" max="360" value="30">
+      <div class="actions"><button id="aiMusicButton" type="button">Generate AI Music</button></div>
+      <p id="aiMusicNotice" class="muted" role="status" aria-live="polite">Paid API generation disabled until configured by server admin.</p>
+      <div id="aiMusicResult" hidden><audio id="aiMusicPreview" controls style="width:100%"></audio><p><a id="aiMusicDownload" download="sintu-ai-music.mp3">Download generated music</a></p><p id="aiMusicAssetId" class="muted"></p></div>
+      <label for="musicFile">Background music upload (MP3 / WAV / M4A / AAC / OGG, max 15 MB)</label>
+      <input id="musicFile" type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/aac,audio/ogg,.mp3,.wav,.m4a,.aac,.ogg">
+      <div class="actions"><button id="musicUploadButton" type="button">Upload background music</button></div>
+      <p id="musicNotice" class="muted" role="status" aria-live="polite">Upload only music you own or have permission to use.</p>
+      <label for="renderMusicId">Background music ID</label>
+      <input id="renderMusicId" placeholder="Upload ke baad ID yahan aayegi">
+      <label for="musicVolume">Background music volume</label>
+      <input id="musicVolume" type="range" min="0" max="1" step="0.05" value="0.18">
+      <label for="renderTransition">Scene transition</label>
+      <select id="renderTransition"><option value="fade">Fade</option><option value="cut">Cut</option></select>
+      <label for="renderMotion">Cinematic motion effect</label>
+      <select id="renderMotion"><option value="slow-zoom-in" selected>Slow cinematic zoom in</option><option value="slow-zoom-out">Slow cinematic zoom out</option><option value="pan-left">Camera pan left</option><option value="pan-right">Camera pan right</option><option value="pan-up">Camera pan up</option><option value="pan-down">Camera pan down</option><option value="none">Static (short clips only)</option></select>
+      <label for="renderSubtitles">Video text overlays</label>
+      <label for="renderSubtitles">Optional burned-in subtitles / lyric captions (one line per scene or clip)</label>
+      <textarea id="renderSubtitles" rows="4" maxlength="25000" placeholder="Scene 1 subtitle&#10;Scene 2 subtitle&#10;Scene 3 subtitle"></textarea>
+      <p class="muted">Har scene/clip ke liye ek line dein. Hindi subtitles aur rights-cleared lyrics final MP4 mein burn honge. Generated visual assets text-free rahenge; SINTU watermark alag se lagega.</p>
+      <label class="check-row"><input id="renderSoundEffects" type="checkbox" checked> Local procedural sound effects (whoosh, impact, wind, water, footsteps)</label>
+      <label for="renderSfxVolume">Sound effects volume</label>
+      <input id="renderSfxVolume" type="range" min="0" max="0.5" step="0.01" value="0.18">
+      <div class="actions"><button id="renderButton" type="button">Create MP4 now</button><button id="queueRenderButton" class="secondary" type="button">Add to Render Queue</button><button id="executeRenderQueueButton" class="secondary" type="button">Run Queued Render</button></div><p id="renderQueueNotice" class="muted" role="status"></p>
+      <p id="renderNotice" class="muted" role="status" aria-live="polite">Renderer availability checking…</p>
+      <div id="renderResult" hidden><video id="renderVideo" controls playsinline style="width:100%;max-height:520px;background:#000;border-radius:12px"></video><p><a id="renderDownload" download="sintu-storyboard.mp4">Download MP4</a></p></div>
+    </section>
+        <section class="panel" data-feature="video_editor">
+      <div class="panel-head"><div><h2>AI Video & Animation Studio</h2><p>Free local ComfyUI video workflow, ya revenue ke baad optional paid connector.</p></div></div>
+      <p id="aiVideoStatus" class="muted" role="status">AI video provider status checking…</p>
+      <label for="aiVideoPrompt">Video scene prompt</label>
+      <textarea id="aiVideoPrompt" rows="4" maxlength="3000" placeholder="A cinematic aerial shot of an ancient Indian stepwell at blue hour, camera slowly descends, soft fog moves through the architecture, mysterious documentary mood."></textarea>
+      <label for="aiVideoStyle">Visual style</label>
+      <select id="aiVideoStyle"><option value="cinematic">Cinematic live action</option><option value="documentary">Documentary</option><option value="2d-animation">2D animation style</option><option value="3d-animation">3D animation style</option><option value="anime">Anime style</option><option value="motion-graphics">Motion graphics style</option></select>
+      <label for="aiVideoAspect">Video format</label>
+      <select id="aiVideoAspect"><option value="9:16">Vertical 9:16 (Shorts / Reels)</option><option value="16:9">Landscape 16:9 (YouTube)</option></select>
+      <label for="aiVideoDuration">Clip duration (seconds)</label>
+      <select id="aiVideoDuration"><option value="5">5 seconds</option><option value="8" selected>8 seconds</option><option value="10">10 seconds</option></select>
+      <label for="aiVideoResolution">Output resolution</label>
+      <select id="aiVideoResolution"><option value="720p">720p (default)</option><option value="1080p">1080p (upscaled)</option><option value="4k">4K (upscaled)</option><option value="360p">360p</option></select>
+      <label for="aiVideoReference">Reference image ID (optional; create an image above first)</label>
+      <input id="aiVideoReference" maxlength="32" placeholder="Optional saved AI image ID">
+      <div class="actions"><button id="aiVideoButton" type="button">Generate AI Video Clip</button></div>
+      <p id="aiVideoNotice" class="muted" role="status" aria-live="polite">Paid generation disabled until configured by server admin. Short clip generation may take several minutes.</p>
+      <div id="aiVideoResult" hidden><video id="aiVideoPreview" controls playsinline style="width:100%;max-height:520px;background:#000;border-radius:12px"></video><p><a id="aiVideoDownload" download="sintu-ai-video.mp4">Download AI video MP4</a></p><p id="aiVideoAssetId" class="muted"></p></div>
+    </section>
+    <section class="panel" data-feature="video_editor">
+      <div class="panel-head"><div><h2>Hindi Voiceover & Separate SRT File</h2><p>कम से कम 95% हिंदी narration audio बनाएं। SRT अलग file होती है; video में subtitle नहीं जुड़ता।</p></div></div>
+      <label for="voiceText">Hindi voiceover script (95% Hindi; max 4,000 characters)</label>
+      <textarea id="voiceText" rows="5" maxlength="4000" placeholder="यहाँ अपना कम से कम 95% हिंदी narration लिखें…"></textarea>
+      <label for="mediaToken">Media access token (server administrator se)</label>
+      <input id="mediaToken" type="password" autocomplete="off" placeholder="Media access token">
+      <label for="voiceChoice">AI voice</label>
+      <select id="voiceChoice"><option value="male">पुरुष — Pratham (Piper)</option><option value="female">महिला — Priyamvada (Piper)</option><option value="alloy">Alloy (legacy male default)</option><option value="ash">Ash</option><option value="ballad">Ballad</option><option value="coral">Coral</option><option value="echo">Echo</option><option value="fable">Fable</option><option value="nova">Nova</option><option value="onyx">Onyx</option><option value="sage">Sage</option><option value="shimmer">Shimmer</option><option value="verse">Verse</option></select>
+      <div class="actions"><button id="voiceButton" type="button">Generate AI Voiceover</button></div>
+      <p id="voiceNotice" class="muted" role="status" aria-live="polite">Voice service status checking…</p>
+      <div id="voiceResult" hidden><audio id="voiceAudio" controls style="width:100%"></audio><p><a id="voiceDownload" download="sintu-voiceover.mp3">Download MP3</a></p><p id="voiceAssetId" class="muted"></p></div>
+      <hr>
+      <label for="subtitleScenes">Optional SRT file text (video par overlay nahi hoga)</label>
+      <textarea id="subtitleScenes" rows="4" placeholder="Pehla dialogue&#10;Doosra dialogue&#10;Teesra dialogue"></textarea>
+      <label for="subtitleSeconds">Har subtitle ki duration (seconds)</label>
+      <input id="subtitleSeconds" type="number" min="1" max="60" value="4">
+      <div class="actions"><button id="subtitleButton" type="button">Download Separate SRT File</button></div>
+      <p id="subtitleNotice" class="muted" role="status" aria-live="polite"></p>
+    </section>
+<section class="panel" data-feature="video_editor">
+      <div class="panel-head"><div><h2>AI Image & Thumbnail Studio</h2><p>Scene artwork, cinematic visuals aur YouTube thumbnail concepts ko image mein banayein.</p></div></div>
+      <label for="imagePrompt">Image prompt / visual description</label>
+      <textarea id="imagePrompt" rows="4" maxlength="3000" placeholder="Example: Ancient Indian stepwell at night, mysterious blue moonlight, cinematic documentary photography, no text…"></textarea>
+      <label for="imageKind">Image type</label>
+      <select id="imageKind"><option value="scene">Video scene artwork</option><option value="thumbnail">YouTube thumbnail</option></select>
+      <label for="imageAspect">Aspect ratio</label>
+      <select id="imageAspect"><option value="portrait">Portrait 2:3 (Shorts scene)</option><option value="landscape">Landscape 3:2 (YouTube thumbnail)</option><option value="square">Square 1:1</option></select>
+      <p class="muted">Thumbnail ke liye landscape select karein. AI image mein text galat ho sakta hai; final thumbnail text editor mein add karein.</p>
+      <div class="actions"><button id="imageButton" type="button">Generate AI Image</button></div>
+      <p id="imageNotice" class="muted" role="status" aria-live="polite">Image service status checking…</p>
+      <div id="imageResult" hidden><img id="generatedImage" alt="Generated SINTU AI artwork" style="display:block;width:100%;height:auto;border-radius:12px"><p><a id="imageDownload" download="sintu-ai-image.jpg">Download image</a></p><p id="imageAssetId" class="muted"></p></div>
+    </section>
+    <section class="panel" data-feature="agents">
+      <div class="panel-head"><div><h2>Creator Departments</h2><p>Har department ke liye dedicated workflow.</p></div></div>
+      <div class="departments">
+        <button class="dept" data-workflow="research"><b>Research & Trends</b><span>Topic discovery, fact-check planning, competitor and keyword research</span></button>
+        <button class="dept" data-workflow="script"><b>Script Studio</b><span>Hooks, storytelling, narration and scene breakdowns</span></button>
+        <button class="dept" data-workflow="shorts"><b>Shorts Factory</b><span>Vertical video script, timed scenes and visual prompts</span></button>
+        <button class="dept" data-workflow="long-video"><b>Documentary & Long Video</b><span>Chapters, full script, b-roll and production direction</span></button>
+        <button class="dept" data-workflow="thumbnail"><b>Thumbnail Lab</b><span>Three creative concepts and image-generation prompts</span></button>
+        <button class="dept" data-workflow="course"><b>Education & Courses</b><span>Lessons, practicals, quizzes and assignments</span></button>
+        <button class="dept" data-workflow="social"><b>Social Media Desk</b><span>Captions, reels direction, hashtags and CTAs</span></button>
+        <button class="dept" data-workflow="content"><b>Content Planner</b><span>Audience, content angle, calendar ideas and outlines</span></button>
+      </div>
+    </section>
+    <section class="panel" data-feature="agents">
+      <div class="panel-head"><div><h2>61-Agent Team</h2><p>Registry view — agents are planned; individual autonomous agents are not yet implemented.</p></div></div>
+      <div id="agents" class="agents">Loading agent registry…</div>
+    </section>
+    <section class="panel" id="agentOperationsPanel" data-feature="agents">
+      <div class="panel-head"><div><h2>Agent Operations & System Health</h2><p>Live execution evidence, checker results aur recent production runs. Registered roles ko running agents nahi maana jayega.</p></div><button id="agentSystemRefresh" class="secondary" type="button">Refresh status</button></div>
+      <div id="agentSystemSummary" class="integration-cards" aria-live="polite">System status loading…</div>
+      <h3>Recent Production Runs</h3>
+      <div id="agentSystemRuns" class="admin-list" aria-live="polite">Loading recent runs…</div>
+    </section>
+
+    <section class="panel automation-engines-panel" id="unifiedAutomationEngines" data-feature="agents"><h2>Unified Automation Engines</h2><p class="muted">Exactly two persistent workers · SQLite progress · Free ₹0</p><label for="dashboardAutomationTopic">Project topic</label><input id="dashboardAutomationTopic" maxlength="5000" placeholder="Enter video topic"><div class="automation-engine-row"><button type="button" data-automation-start="21">Agent 1 — 21 Automation</button><progress id="dashboardEngine21Progress" max="21" value="0"></progress><span id="dashboardEngine21Status">Stage 0/21 · Not started</span></div><div class="automation-engine-row"><button type="button" data-automation-start="61">Agent 2 — 61 Full Automation</button><progress id="dashboardEngine61Progress" max="61" value="0"></progress><span id="dashboardEngine61Status">Task 0/61 · Not started</span></div><p id="dashboardAutomationNotice" class="muted" role="status"></p></section>
+<details class="legacy-catalog"><summary>Advanced Catalog &amp; Diagnostics</summary>
+<section class="panel agent-catalog-panel" id="agentCatalogPanel" data-feature="agents">
+      <div class="panel-head"><div><h2>21-Stage Production Pipeline &amp; 61 Specialist Agents</h2><p>सभी catalog roles searchable हैं। Registered role का अर्थ लगातार चलने वाला background agent नहीं है।</p></div><button id="agentCatalogRefresh" class="secondary" type="button">Refresh live status</button></div>
+      <div class="agent-catalog-summary" id="agentCatalogSummary" role="status" aria-live="polite">Backend catalog और local model status लोड हो रहे हैं…</div>
+      <div class="agent-catalog-controls">
+        <label for="agentCatalogSearch">Search stages and agents</label><input id="agentCatalogSearch" type="search" placeholder="Agent, stage या काम खोजें…">
+        <label for="agentCatalogFilter">Category filter</label><select id="agentCatalogFilter"><option value="all">All categories</option><option value="research">Research &amp; Facts</option><option value="writing">Writing &amp; Strategy</option><option value="visual">Visual &amp; Animation</option><option value="audio">Voice &amp; Audio</option><option value="editing">Editing &amp; Quality</option><option value="publishing">Publishing &amp; Analytics</option><option value="management">Management &amp; System</option><option value="security">Security &amp; Compliance</option></select>
+      </div>
+    <section class="agent-catalog-subsection" aria-labelledby="agentPipelineHeading">
+        <div class="panel-head"><div><h3 id="agentPipelineHeading">21 Production Stages</h3><p>Pipeline plan/readiness only; stage executor लागू न होने पर execution का दावा नहीं किया जाता।</p></div><div class="agent-catalog-plan-controls"><label for="agentCatalogTopic">Topic</label><input id="agentCatalogTopic" value="भारत के 5 सबसे रहस्यमय प्राचीन मंदिर" maxlength="5000"><label for="agentCatalogFormat">Format</label><select id="agentCatalogFormat"><option value="documentary">Documentary</option><option value="youtube-shorts">YouTube Shorts</option><option value="youtube-long">Long YouTube video</option></select><button id="agentPipelinePlan" type="button">Build 21-stage plan</button></div></div>
+        <p id="agentPipelineNotice" class="muted" role="status" aria-live="polite">Build plan दबाकर backend से 21 stages और provider readiness लाएँ। यह planning है, stage execution नहीं।</p>
+        <div id="agentPipelineStages" class="agent-pipeline-grid"><p class="muted">21-stage plan अभी load नहीं हुआ है।</p></div>
+      </section>
+      <section class="agent-catalog-subsection" aria-labelledby="agentRolesHeading">
+        <div class="panel-head"><div><h3 id="agentRolesHeading">61 Core Specialist Agents</h3><p>Registered roles run on demand; हर role का live on-demand status और संबंधित workflow shortcut।</p></div><span id="agentCatalogCount" class="agent-catalog-count">0 / 61</span></div>
+        <div id="agentCatalogCards" class="agent-catalog-grid"><p class="muted">Agent registry लोड हो रही है…</p></div>
+      </section>
+      <section class="agent-catalog-run">
+        <h3>Run complete 61-agent validation</h3>
+        <p>यह एक full catalog run है: 61 registered roles, independent checker calls और final reviewers। Local Ollama आवश्यक है। Outputs, checker evidence और events SQLite में persist होंगे। यह हर card को अलग से चलाने का दावा नहीं करता और कोई paid API या YouTube publish शुरू नहीं करता।</p>
+        <button id="agentCatalogRun" type="button">Run all 61 agents + checkers</button>
+        <p id="agentCatalogRunNotice" class="muted" role="status" aria-live="polite">Run शुरू करने के लिए topic दें और button दबाएँ।</p>
+      </section>
+    </sect
+</details>ion>
+    <section class="panel" id="adminPanel" hidden>
+      <div class="panel-head"><div><h2>Owner Control Panel</h2><p>Owner-only: Admin/User accounts, per-feature permissions, access revoke aur security activity.</p></div><button id="adminRefresh" class="secondary" type="button">Refresh</button></div>
+      <form id="adminUserForm" class="admin-user-form">
+        <div><label for="newUsername">New username</label><input id="newUsername" minlength="3" maxlength="40" pattern="[A-Za-z0-9_.-]+" required placeholder="team_member"></div>
+        <div><label for="newPassword">Temporary password (12+ characters)</label><input id="newPassword" type="password" minlength="12" maxlength="256" required autocomplete="new-password"></div>
+        <div><label for="newRole">Access role</label><select id="newRole"><option value="viewer">Viewer — read only</option><option value="editor">Editor — create and edit</option><option value="admin">Admin — Owner-granted features only</option></select></div>
+        <button type="submit">Create User</button>
+      </form>
+      <p id="adminNotice" class="muted" role="status" aria-live="polite"></p>
+      <h3>Team Accounts & Feature Access</h3><p class="muted">Owner controls each account separately. Unchecked features are blocked immediately; new accounts start with no feature access.</p><div id="adminUsers" class="admin-list">Loading…</div>
+      <h3>Security Activity Log</h3><div id="adminAudit" class="admin-list">Loading…</div>
+      <hr>
+      <div class="panel-head"><div><h3>Backup & Recovery</h3><p>Database aur generated media ka secure backup banayein. Secrets aur .env archive mein include nahi hote.</p></div><button id="adminBackupRefresh" class="secondary" type="button">Refresh backups</button></div>
+      <div class="actions"><button id="adminBackupCreate" type="button">Create verified backup</button></div>
+      <div id="adminBackupHealth" class="integration-cards" aria-live="polite"></div>
+      <p id="adminBackupNotice" class="muted" role="status" aria-live="polite">Owner-only backup controls. Maximum five recent archives.</p>
+      <div id="adminBackups" class="admin-list" aria-live="polite">Loading backups…</div>
+    </section>
+    <section class="panel studio-plan-panel" id="studioPlanSettings" data-feature="ai_settings">
+  <div class="panel-head"><div><h2>Profile / Studio Plan Settings</h2><p>Free ₹0 is active by default. Pro connectors are shown transparently; no paid request is sent without a configured key and Owner approval.</p></div></div>
+  <div class="studio-plan-grid">
+    <article class="studio-plan-card is-active" data-plan-card="free"><span class="studio-plan-tag">ACTIVE DEFAULT</span><h3>Free Mode · ₹0</h3><p>Groq <code>openai/gpt-oss-120b</code> · Cloudflare FLUX Schnell · edge-tts (Pratham / Priyamvada) · FFmpeg H.264/AAC · BGM −18 dB · Devanagari SRT · SINTU AI watermark</p><button type="button" class="studio-plan-select" data-select-plan="free">Use Free Mode</button></article>
+    <article class="studio-plan-card" data-plan-card="pro"><span class="studio-plan-tag">KEY SETUP READY · BILLING GUARDED</span><h3>Pro Mode · Paid APIs</h3><p>Configure provider credentials on the server, then require explicit Owner approval before any paid generation.</p><button type="button" class="studio-plan-select" data-select-plan="pro">Select Pro Setup</button></article>
+  </div>
+  <div class="studio-pro-connectors" aria-label="Pro connector configuration status">
+    <h3>Pro connectors &amp; per-clip estimate</h3>
+    <div class="studio-connector-grid">
+      <div><b>Veo 3.1</b><span>API key: server configuration required</span><label>₹ per clip estimate <input inputmode="decimal" type="number" min="0" step="0.01" data-clip-cost="veo" placeholder="Enter provider quote"></label></div>
+      <div><b>Kling</b><span>API key: server configuration required</span><label>₹ per clip estimate <input inputmode="decimal" type="number" min="0" step="0.01" data-clip-cost="kling" placeholder="Enter provider quote"></label></div>
+      <div><b>Runway</b><span>API key: server configuration required</span><label>₹ per clip estimate <input inputmode="decimal" type="number" min="0" step="0.01" data-clip-cost="runway" placeholder="Enter provider quote"></label></div>
+      <div><b>Paid Image API</b><span>API key: server configuration required</span><label>₹ per image estimate <input inputmode="decimal" type="number" min="0" step="0.01" data-clip-cost="image" placeholder="Enter provider quote"></label></div>
+      <div><b>Self-Hosted GPU</b><span>ComfyUI Wan 2.1 / LTX-Video · configure COMFYUI_BASE_URL + workflow on your GPU server.</span><span class="connector-free-label">No hosted API billing</span></div>
+    </div>
+    <p class="studio-estimate" id="studioClipEstimate" aria-live="polite">Estimated configured cost: ₹0.00 per clip (no provider quotes entered).</p>
+    <label class="studio-approval"><input id="studioPaidOwnerApproval" type="checkbox"> Owner approval: allow paid upgrades (UI confirmation only; server-side approval and API-key validation are still required).</label>
+  </div>
+  <label for="dashboardPlanSwitch">Selected studio mode</label><select id="dashboardPlanSwitch"><option value="free">Free Mode — ₹0 (active default)</option><option value="pro">Pro Setup — configure keys and Owner approval</option></select>
+  <p id="dashboardPlanStatus" class="muted" role="status">Free mode active. Paid requests remain blocked until server-side key validation and Owner approval are both true.</p>
+</section>
+<section class="panel" id="providerAdminPanel" hidden data-feature="ai_settings">
+      <div class="panel-head"><div><h2>AI Provider Settings</h2><p>Text AI provider choose karein. API keys server ke secure environment mein hi rahengi.</p></div><button id="providerRefresh" class="secondary" type="button">Refresh</button></div>
+      <form id="providerSettingsForm" class="provider-settings-form">
+        <div><label for="selectedProvider">Preferred text AI provider</label><select id="selectedProvider"><option value="auto">Automatic (configured provider)</option><option value="openai">OpenAI</option><option value="gemini">Google Gemini / AI Studio</option><option value="deepseek">DeepSeek</option><option value="claude">Anthropic Claude</option></select></div>
+        <button type="submit">Save Provider</button>
+      </form>
+      <p id="providerAdminNotice" class="muted" role="status" aria-live="polite"></p>
+      <div id="providerCards" class="integration-cards">Loading provider status…</div>
+      <h3>External Integrations</h3><div id="integrationCards" class="integration-cards">Loading integrations…</div>
+      <p class="foot">Security: API keys yahan enter nahi hoti, browser ko kabhi return nahi hoti. Hosting/server ke Secret Environment mein key add karni hogi. Paid APIs ka charge lag sakta hai.</p>
+    </section>
+
+    <section class="panel" id="principalAICouncilPanel" hidden>
+      <div class="panel-head"><div><h2>Principal AI Council</h2><p>ChatGPT Master Director · Gemini · Claude · DeepSeek. Credentials are not proof of live connectivity.</p></div><button id="principalAiCouncilRefresh" class="secondary" type="button">Refresh Council</button></div>
+      <div id="principalAiCouncilSummary" class="muted" role="status" aria-live="polite">Checking Principal AI readiness…</div>
+      <div id="principalAiCouncilCards" class="integration-cards" aria-live="polite"></div>
+      <p id="principalAiCouncilNotice" class="foot">Major decisions fail closed if any required Principal AI vote is missing. Local fallback is advisory only and never counts as a Principal vote.</p>
+    </section>
+    <section class="panel" id="publishingConnectionsPanel" hidden data-feature="integrations">
+      <div class="panel-head"><div><h2>Social Publishing Control Center</h2><p>Sabhi social platform connections aur publishing readiness ek jagah.</p></div><button id="publishingConnectionsRefresh" class="secondary" type="button">Refresh all</button></div>
+      <div id="publishingConnectionsCards" class="integration-cards" aria-live="polite"></div>
+      <p id="publishingConnectionsNotice" class="muted" role="status" aria-live="polite">Checking connections…</p>
+    </section>
+    <section class="panel" id="youtubeAdminPanel" hidden data-feature="youtube">
+      <div class="panel-head"><div><h2>YouTube Channel Connection</h2><p>Official Google OAuth, channel status aur approved MP4 upload.</p></div><button id="youtubeRefresh" class="secondary" type="button">Refresh</button></div>
+      <div id="youtubeConnectionStatus" class="muted" role="status" aria-live="polite">Checking YouTube setup…</div>
+      <div class="actions"><button id="youtubeConnect" type="button">Connect YouTube Channel</button><button id="youtubeDisconnect" class="secondary" type="button" hidden>Disconnect</button></div>
+      <p class="foot">Connect karne ke liye Google Cloud Console mein YouTube Data API v3 enable karein, OAuth Web Client banayein aur server secrets set karein. Upload default Private rahega; public/unlisted sirf admin ke explicit selection par. YouTube quota limits apply.</p>
+    </section>
+    <section class="panel" id="metaAdminPanel" hidden data-feature="social_publish">
+      <div class="panel-head"><div><h2>Instagram & Facebook Connection</h2><p>Meta OAuth, Facebook Page video aur Instagram Reels publishing.</p></div><button id="metaRefresh" class="secondary" type="button">Refresh</button></div>
+      <div id="metaConnectionStatus" class="muted" role="status" aria-live="polite">Checking Meta setup…</div>
+      <div class="actions"><button id="metaConnect" type="button">Connect Facebook Page</button><button id="metaDisconnect" class="secondary" type="button" hidden>Disconnect</button></div>
+      <p class="foot">Instagram ke liye linked Business/Creator account aur public HTTPS MP4 URL chahiye. Facebook upload connected Page par local rendered MP4 bhejta hai. Meta App Review/permissions aur API limits apply.</p>
+    </section>
+    <section class="panel" id="tiktokAdminPanel" hidden data-feature="social_publish">
+      <div class="panel-head"><div><h2>TikTok Connection</h2><p>Login Kit + Content Posting API direct publishing.</p></div><button id="tiktokRefresh" class="secondary" type="button">Refresh</button></div>
+      <div id="tiktokConnectionStatus" class="muted" role="status" aria-live="polite">Checking TikTok setup…</div>
+      <div class="actions"><button id="tiktokConnect" type="button">Connect TikTok</button><button id="tiktokDisconnect" class="secondary" type="button" hidden>Disconnect</button></div>
+      <p class="foot">Direct Post API approval aur video.publish scope required. Unaudited apps ke posts private-only hote hain. Publish ke baad TikTok processing status check karna zaroori hai.</p>
+    </section>
+    <section class="panel" id="youtubeAnalyticsPanel" hidden data-feature="youtube">
+      <div class="panel-head"><div><h2>YouTube Channel Analytics</h2><p>Official YouTube Analytics API · actual channel data</p></div><button id="youtubeAnalyticsRefresh" class="secondary" type="button">Load analytics</button></div>
+      <div class="task-filters">
+        <label for="youtubeAnalyticsStart">From</label><input id="youtubeAnalyticsStart" type="date">
+        <label for="youtubeAnalyticsEnd">To</label><input id="youtubeAnalyticsEnd" type="date">
+      </div>
+      <div id="youtubeAnalyticsTotals" class="integration-cards" aria-live="polite"></div>
+      <h3>Daily performance</h3><div id="youtubeAnalyticsDaily" class="calendar-list"></div>
+      <h3>Top videos by views</h3><div id="youtubeAnalyticsVideos" class="calendar-list"></div>
+      <p id="youtubeAnalyticsNotice" class="muted" role="status" aria-live="polite">Connect YouTube and load analytics.</p>
+    </section>
+    <section class="panel" id="youtubeReachPanel" hidden data-feature="youtube">
+      <div class="panel-head"><div><h2>Thumbnail Impressions & CTR</h2><p>YouTube Reporting API · official daily reach report</p></div><div><button id="youtubeReachSetup" class="secondary" type="button">Enable reports</button> <button id="youtubeReachRefresh" class="secondary" type="button">Refresh reach</button></div></div>
+      <div id="youtubeReachTotals" class="integration-cards" aria-live="polite"></div>
+      <h3>Daily thumbnail reach</h3><div id="youtubeReachDaily" class="calendar-list"></div>
+      <h3>Top videos by impressions</h3><div id="youtubeReachVideos" class="calendar-list"></div>
+      <p id="youtubeReachNotice" class="muted" role="status" aria-live="polite">Enable daily reports to start collecting official thumbnail impressions and CTR.</p>
+    </section>
+    <section class="panel" id="youtubeCommentsPanel" hidden data-feature="youtube">
+      <div class="panel-head"><div><h2>YouTube Comments Analyzer</h2><p>Recent comments · spam flags · reply drafts (manual review only)</p></div><div class="button-row"><button id="youtubeCommentsExport" class="secondary" type="button">Export CSV</button><button id="youtubeCommentsRefresh" class="secondary" type="button">Analyze comments</button></div></div>
+      <div id="youtubeCommentsTotals" class="integration-cards" aria-live="polite"></div>
+      <div class="task-filters"><input id="youtubeCommentsSearch" type="search" placeholder="Search comments, authors or notes…" aria-label="Search comments"><select id="youtubeCommentsFilter" aria-label="Filter comment category"><option value="">All categories</option><option value="possible_spam">Possible spam</option><option value="positive">Positive</option><option value="negative">Negative</option><option value="question">Questions</option><option value="other">Other</option></select><select id="youtubeCommentsReviewFilter" aria-label="Filter review status"><option value="">All review statuses</option><option value="pending">Pending review</option><option value="follow_up">Follow-up</option><option value="reviewed">Reviewed</option><option value="resolved">Resolved</option></select><select id="youtubeCommentsSort" aria-label="Sort comments"><option value="newest">Newest first</option><option value="likes">Most liked</option><option value="spam">Possible spam first</option></select></div>
+      <div id="youtubeCommentsList" class="calendar-list"></div>
+      <button id="youtubeCommentsMore" class="secondary" type="button" hidden>Load more comments</button>
+      <div class="panel-head"><div><h3>Saved Community Review Queue</h3><p>Saved records remain available across comment pages and refreshes</p></div><div class="button-row"><select id="youtubeSavedReviewsFilter" aria-label="Saved review queue status"><option value="">All saved reviews</option><option value="pending">Pending</option><option value="follow_up">Follow-up</option><option value="reviewed">Reviewed</option><option value="resolved">Resolved</option></select><select id="youtubeSavedReviewsCategory" aria-label="Saved review category"><option value="">All categories</option><option value="possible_spam">Possible spam</option><option value="positive">Positive</option><option value="negative">Negative</option><option value="question">Questions</option><option value="other">Other</option></select><select id="youtubeSavedReviewsSort" aria-label="Saved review sort"><option value="newest">Recently reviewed</option><option value="likes">Most liked</option><option value="spam">Possible spam first</option></select><button id="youtubeSavedReviewsExport" class="secondary" type="button">Export saved CSV</button><button id="youtubeSavedReviewsRefresh" class="secondary" type="button">Refresh queue</button></div></div>
+      <div class="task-filters"><input id="youtubeSavedReviewsSearch" type="search" maxlength="200" placeholder="Search saved comments, authors, notes or video ID…" aria-label="Search saved community reviews"><button id="youtubeSavedReviewsSearchButton" class="secondary" type="button">Search</button></div>
+      <div class="task-filters"><label>Assign selected to <input id="youtubeSavedReviewsBulkAssignee" maxlength="120" placeholder="Owner / team member"></label><label>Follow-up date <input id="youtubeSavedReviewsBulkFollowUp" type="date"></label><button id="youtubeSavedReviewsBulkAssign" class="secondary" type="button" disabled>Save assignment</button></div>
+      <div class="task-filters"><label><input id="youtubeSavedReviewsSelectVisible" type="checkbox"> Select visible</label><span id="youtubeSavedReviewsSelectedCount" class="muted">0 selected</span><select id="youtubeSavedReviewsBulkStatus" aria-label="Bulk review status"><option value="reviewed">Mark Reviewed</option><option value="follow_up">Mark Follow-up</option><option value="pending">Mark Pending</option><option value="resolved">Mark Resolved</option></select><button id="youtubeSavedReviewsBulkApply" class="secondary" type="button" disabled>Apply to selected</button></div>
+      <div class="task-filters"><label>Owner filter<input id="youtubeSavedReviewsOwnerFilter" maxlength="120" placeholder="Owner / team"></label><label>Follow-up<select id="youtubeSavedReviewsDueFilter"><option value="">All dates</option><option value="overdue">Overdue</option><option value="today">Due today</option><option value="upcoming">Upcoming</option><option value="unscheduled">No date</option></select></label><button id="youtubeSavedReviewsSummaryRefresh" class="secondary" type="button">Refresh workload</button><button id="youtubeSavedReviewsWorkloadExport" class="secondary" type="button">Export workload CSV</button></div>
+      <div id="youtubeSavedReviewsWorkload" class="notice" aria-live="polite">Follow-up workload will appear here.</div>
+      <div id="youtubeSavedReviewsDueInbox" class="calendar-list" aria-live="polite">Due follow-ups load honge.</div>
+<div id="youtubeSavedReviewsList" class="calendar-list"></div>
+      <button id="youtubeSavedReviewsMore" class="secondary" type="button" hidden>Load more saved reviews</button>
+      <p id="youtubeSavedReviewsNotice" class="muted" role="status" aria-live="polite"></p>
+      <p id="youtubeCommentsNotice" class="muted" role="status" aria-live="polite">Connect YouTube to review recent channel comments.</p>
+    </section>
+    <section class="panel" id="youtubeRetentionPanel" hidden data-feature="youtube">
+      <div class="panel-head"><div><h2>Video Audience Retention</h2><p>Official retention curve · one video at a time</p></div><button id="youtubeRetentionLoad" class="secondary" type="button">Load retention</button></div>
+      <label for="youtubeRetentionVideoId">YouTube video ID</label><input id="youtubeRetentionVideoId" maxlength="20" placeholder="Example: dQw4w9WgXcQ">
+      <div id="youtubeRetentionSummary" class="integration-cards" aria-live="polite"></div>
+      <div id="youtubeRetentionPoints" class="calendar-list"></div>
+      <p id="youtubeRetentionNotice" class="muted" role="status" aria-live="polite">Video ID daal kar retention curve load karein.</p>
+    </section>
+    <section class="panel" id="analyticsOverviewPanel" hidden data-feature="youtube">
+      <div class="panel-head"><div><h2>Publishing Performance Overview</h2><p>Recorded SINTU publishing events only; platform views and revenue are not fabricated.</p></div><button id="analyticsRefresh" class="secondary" type="button">Refresh</button></div>
+      <div id="analyticsTotals" class="integration-cards" aria-live="polite"></div>
+      <div id="analyticsPlatforms" class="calendar-list"></div>
+      <p id="analyticsNotice" class="muted" role="status" aria-live="polite">Loading…</p>
+    </section>
+    <section class="panel" id="schedulerQueuePanel" hidden data-feature="social_publish">
+      <div class="panel-head"><div><h2>Scheduled Publishing Queue</h2><p>Due, upcoming aur approval-pending posts ka live overview.</p></div><button id="schedulerQueueRefresh" class="secondary" type="button">Refresh queue</button></div>
+      <div id="schedulerQueueTotals" class="integration-cards" aria-live="polite"></div>
+      <p id="schedulerQueueNotice" class="muted" role="status" aria-live="polite">Loading schedule queue…</p>
+      <div id="schedulerQueueItems" class="calendar-list"></div>
+    </section>
+    <section class="panel" id="publishingHistoryPanel" hidden data-feature="social_publish">
+      <div class="panel-head"><div><h2>Unified Publishing Dashboard</h2><p>YouTube, Facebook, Instagram aur TikTok ke publish events.</p></div><button id="publishingHistoryRefresh" class="secondary" type="button">Refresh</button></div>
+      <div class="task-filters">
+        <select id="publishingPlatformFilter" aria-label="Filter platform"><option value="">All platforms</option><option value="youtube">YouTube</option><option value="youtube_shorts">YouTube Shorts</option><option value="facebook">Facebook</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option></select>
+        <select id="publishingStatusFilter" aria-label="Filter status"><option value="">All statuses</option><option value="Published">Published</option><option value="PROCESSING_UPLOAD">Processing upload</option><option value="PUBLISH_COMPLETE">TikTok complete</option><option value="FAILED">Failed</option><option value="PUBLISH_FAILED">Publish failed</option></select>
+      </div>
+      <div id="publishingTotals" class="integration-cards" aria-live="polite"></div>
+      <p id="publishingHistoryNotice" class="muted" role="status" aria-live="polite">Loading publishing history…</p>
+      <div id="publishingHistoryItems" class="calendar-list"></div>
+    </section>
+    <section class="panel" id="calendarPanel" data-feature="social_publish">
+      <div class="panel-head"><div><h2>Content Calendar & Scheduling</h2><p>Plan YouTube, Shorts, Instagram, Facebook, TikTok and website content.</p></div><button id="calendarRefresh" class="secondary" type="button">Refresh</button></div>
+      <form id="calendarForm" class="calendar-form">
+        <div><label for="calendarTitle">Content title</label><input id="calendarTitle" maxlength="160" required placeholder="Video title"></div>
+        <div><label for="calendarPlatform">Platform</label><select id="calendarPlatform"><option value="youtube">YouTube</option><option value="youtube_shorts">YouTube Shorts</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="tiktok">TikTok</option><option value="website">Website</option></select></div>
+        <div><label for="calendarDate">Date & time (your local time)</label><input id="calendarDate" type="datetime-local" required></div>
+        <div class="calendar-full"><label for="calendarPrompt">Content / topic / script</label><textarea id="calendarPrompt" rows="3" maxlength="10000" required placeholder="Post ka content ya topic likhein…"></textarea></div>
+        <button type="submit">Add to Calendar</button>
+      </form>
+      <p id="calendarNotice" class="muted" role="status" aria-live="polite">Every item needs approval. No automatic publishing is enabled.</p>
+      <div id="calendarItems" class="calendar-list">Loading calendar…</div>
+    </section>
+    <section class="panel" data-feature="ai_assistant">
+      <div class="panel-head"><div><h2>Task History</h2><p>Recent prompts and generated outputs.</p></div><button id="refresh" class="secondary" type="button">Refresh</button></div>
+      <div class="task-filters">
+        <input id="taskSearch" type="search" maxlength="200" placeholder="Search prompts or task ID…" aria-label="Search task history">
+        <select id="taskStatusFilter" aria-label="Filter by task status">
+          <option value="">All statuses</option><option>Completed</option><option>Failed</option><option>Blocked</option><option>Pending</option><option>Generating</option>
+        </select>
+        <select id="taskWorkflowFilter" aria-label="Filter by workflow">
+          <option value="">All workflows</option><option value="shorts">Shorts</option><option value="long-video">Long video</option><option value="thumbnail">Thumbnail</option><option value="script">Script</option><option value="research">Research</option><option value="course">Course</option><option value="social">Social</option><option value="content">Content</option>
+        </select>
+      </div>
+      <div id="taskFilterSummary" class="muted" aria-live="polite"></div>
+      <div id="tasks">No tasks yet.</div>
+    </section>
+    <section class="panel roadmap" data-feature="integrations">
+      <h2>Integration Status</h2>
+      <div class="status-grid">
+        <div><b>AI text generation</b><span>Free local Ollama first; paid APIs stay locked until revenue and owner approval</span></div>
+        <div><b>MP4 production</b><span>MP4 renderer with images, voice, music, transitions, clean frames and mandatory SINTU watermark; FFmpeg required.</span></div>
+        <div><b>AI video clips</b><span>Free local ComfyUI workflow when configured; optional paid Gemini connector stays locked. Multi-clip assembly, watermark and audio mix are supported.</span></div>
+        <div><b>Voice, images & music</b><span>Local Piper, ComfyUI and procedural music when installed; paid connectors are optional and gated</span></div>
+        <div><b>YouTube publishing</b><span>Official OAuth connection needs owner credentials and explicit approval before publishing</span></div>
+        <div><b>Analytics & monetization</b><span>YouTube Analytics endpoints need a connected channel and enabled Google APIs</span></div>
+        <div><b>61-agent orchestration</b><span>Specialist/checker workflow runs separate local-model requests; full autonomous multi-engine execution needs local engines configured</span></div>
+      </div>
+    </section>
+    <p class="foot">Core planning aur text generation ke liye paid API key zaroori nahi: Groq Free Tier या supported local text provider configure karein. Image/video/voice engines ko alag se install aur configure karna pad sakta hai. Paid APIs revenue ke baad aur owner ki permission se hi unlock honge. Keys ko GitHub ya chat mein share na karein. Text package generate hona video render, upload ya publish hone ke barabar nahi hai.</p>
+  <section class="panel production-studio" id="productionStudio" data-feature="production">
+ <div class="panel-head"><div><h2>Complete Production Studio</h2><p>Video formats, end-to-end pipeline aur reusable project briefs — API keys ke bina planning aur project setup.</p></div><span class="status">Server sync + offline fallback</span></div>
+ <p id="catalogNotice" class="muted" role="status"></p>
+ <div class="production-grid">
+  <div><label for="formatSearch">Video format search</label><input id="formatSearch" placeholder="Shorts, documentary, 3D, avatar..."><label for="formatCategory">Category</label><select id="formatCategory"><option value="">All categories</option></select></div>
+  <div><label>Selected format</label><div id="formatDetail" class="format-detail">Loading…</div><label for="presetSelect">Ready project preset</label><select id="presetSelect"><option value="mystery-short">Hindi Mystery Short</option><option value="documentary">Documentary Starter</option><option value="faceless">Faceless Explainer</option><option value="course">Course Lesson</option><option value="product-ad">Product Promo</option></select></div>
+ </div>
+ <div id="formatCards" class="format-grid"></div><h3>End-to-end production pipeline</h3><div id="pipelineCards" class="pipeline-grid"></div>
+ <h3>Complete Agent Departments & 15 Studio Modules</h3><div id="studioArchitectureStats" class="format-detail">Loading full architecture…</div><div id="studioModulesGrid" class="draft-grid"></div><details class="agent-details"><summary>All Specialist Agents + Independent Checker Agents</summary><div id="studioAgentPairs" class="agent-pairs"></div></details>
+ <details class="agent-details" open><summary>5 Senior Management Agents + ChatGPT Supervisor</summary><div id="studioManagementHierarchy" class="agent-pairs"></div></details>
+ <details class="agent-details"><summary>Feature-wise Worker + Checker Agents</summary><div id="studioFeatureCheckers" class="agent-pairs"></div></details>
+ <h3>Project brief builder</h3><div class="production-grid"><div><label for="projectName">Project name</label><input id="projectName" value="My SINTU Video Project"><label for="projectLanguage">Language</label><input id="projectLanguage" value="Hindi"><label for="projectDuration">Target duration (seconds)</label><input id="projectDuration" type="number" min="5" max="7200" value="60"></div><div><label for="projectTopic">Topic / complete brief</label><textarea id="projectTopic" rows="7" placeholder="Video ka topic, audience, style aur message likhein..."></textarea></div></div>
+ <div class="actions"><button id="newProjectDraft" class="secondary" type="button">New project</button><button id="saveProjectDraft" type="button">Save / update project</button><button id="generateProductionPackage" class="secondary" type="button">Generate AI production package</button><button id="startProductionRun" type="button">Create complete production run</button><button id="executeAllAgents" class="secondary" type="button" disabled>Run All Specialists + Checkers</button><button id="executeNextAgent" class="secondary" type="button" disabled>Run next Specialist + Checker</button><button id="approveProductionRun" class="secondary" type="button" disabled>Approve completed run</button><button id="saveProjectVersion" class="secondary" type="button">Save project version</button><button id="exportProjectBrief" class="secondary" type="button">Export project brief JSON</button></div><p id="draftNotice" role="status" class="muted"></p><div id="productionRunStatus" class="format-detail" aria-live="polite">No production run created yet.</div>
+ <section class="local-media-panel" aria-labelledby="localMediaHeading">
+  <h3 id="localMediaHeading">Local AI Media Production → Final MP4</h3>
+  <p class="muted">Approved builder/checker + five-reviewer run ke baad ComfyUI images, Hindi Piper voice, original local music aur branded MP4 render karein. Scene prompts AI Video Generator / Filmmaking Director se automatically liye jayenge; chahein to neeche manually override karein. Narration 95%+ Devanagari Hindi honi chahiye.</p>
+  <label for="mediaScenePrompts">Scene prompts override (optional; one per line)</label><textarea id="mediaScenePrompts" rows="5" maxlength="12000" placeholder="खाली छोड़ें: approved AI storyboard अपने आप इस्तेमाल होगा&#10;या हर पंक्ति में एक visual prompt लिखें"></textarea>
+  <label for="mediaNarration">Hindi voiceover script (optional if Script Writer deliverable exists)</label><textarea id="mediaNarration" rows="5" maxlength="4000" placeholder="यहाँ हिंदी narration लिखें; खाली छोड़ने पर approved Script Writer deliverable इस्तेमाल होगा।"></textarea>
+  <div class="production-grid"><div><label for="mediaSecondsPerScene">Seconds per scene</label><input id="mediaSecondsPerScene" type="number" min="2" max="12" value="4"></div><div><label for="mediaResolution">Output resolution</label><select id="mediaResolution"><option value="1080x1920">1080 × 1920 · Shorts</option><option value="720x1280">720 × 1280 · Shorts (lighter)</option><option value="1920x1080">1920 × 1080 · Landscape</option><option value="1280x720">1280 × 720 · Landscape (lighter)</option><option value="1080x1080">1080 × 1080 · Square</option></select></div></div>
+  <button id="runLocalMediaProduction" type="button">Run AI Review + Generate Final MP4</button>
+  <p id="localMediaStatus" class="muted" role="status" aria-live="polite">Free local engines required: validated ComfyUI image workflow, Piper Hindi voice model, FFmpeg and FFprobe. Paid providers are not enabled.</p>
+ </section><pre id="productionPackageOutput" class="production-output" hidden></pre><h3>Saved projects</h3><div id="localDrafts" class="draft-grid"></div>
+ <h3>Project Memory, Asset Library, Versions & Render Queue</h3><div class="grid-two"><div><label for="studioMemoryKey">Project memory key</label><input id="studioMemoryKey" placeholder="character_style"><label for="studioMemoryValue">Project memory value</label><textarea id="studioMemoryValue" rows="2" placeholder="Character wears a blue jacket in every scene"></textarea><button id="saveStudioMemory" class="secondary" type="button">Save project memory</button></div><div><label for="studioAssetKind">Asset type</label><select id="studioAssetKind"><option value="reference">Reference</option><option value="image">Image</option><option value="video">Video</option><option value="audio">Audio</option><option value="model">3D model</option><option value="render">Render</option><option value="document">Document</option></select><label for="studioAssetName">Asset name</label><input id="studioAssetName" placeholder="Main character reference"><label for="studioAssetUri">Asset URI / local path</label><input id="studioAssetUri" placeholder="local path or generated asset URL"><button id="addStudioAsset" class="secondary" type="button">Add asset metadata</button></div></div><div class="actions"><button id="refreshStudioTools" class="secondary" type="button">Refresh project tools</button></div><p id="studioToolsNotice" class="muted" role="status"></p><div class="grid-two"><div><b>Saved memory & assets</b><div id="studioMemoryList" class="draft-grid"></div><div id="studioAssetList" class="draft-grid"></div></div><div><b>Version history</b><div id="studioVersionList" class="draft-grid"></div><b>Render queue</b><div id="studioRenderQueueList" class="draft-grid"></div></div></div>
+ <section class="panel" id="offlineMediaPanel" data-feature="media_library">
+  <h3>Offline Media Library</h3>
+  <p class="muted">Phone se image, audio aur video files local IndexedDB queue mein save karein. Internet aane par manual ya automatic retry se server library mein sync hongi. Server duplicate content ko SHA-256 se deduplicate karta hai.</p>
+  <label for="offlineMediaFiles">Import local media</label>
+  <input id="offlineMediaFiles" type="file" multiple accept="video/*,audio/*,image/*">
+  <div class="actions">
+   <button id="offlineMediaImport" type="button">Save to offline queue</button>
+   <button id="offlineMediaSync" class="secondary" type="button">Sync queued media</button>
+  </div>
+  <p id="offlineMediaStatus" class="muted" role="status">Offline media library ready check ho rahi hai…</p>
+  <div class="grid-two">
+   <div><b>On-device queue</b><div id="offlineMediaQueue" class="draft-grid"></div></div>
+   <div><b>Server library</b><div id="offlineMediaServerList" class="draft-grid"></div></div>
+  </div>
+
+  <div class="agent-project-ledger">
+   <div class="panel-head"><div><h3>Agent Run History</h3><p>SQLite में saved production runs और checker evidence summary.</p></div><button id="agentProjectRunsRefresh" class="secondary" type="button">Refresh runs</button></div>
+   <div id="agentCatalogProjectRuns" class="agent-project-runs" aria-live="polite">Agent run history लोड हो रही है…</div>
+  </div>
+ </section>
+ <p class="muted small-note">Projects login account ke server par sync hote hain; server unavailable ho to local device fallback use hota hai. External OAuth, advanced video/image models, 3D/VR/AR engines aur platform approvals baad mein connect honge. Core project, plans, local rendering, memory, assets, versions aur independent checker queue abhi available hain.</p>
+</section>
+
+<section class="panel" id="blenderStudioPanel" data-feature="video_editor">
+ <div class="panel-head"><div><h2>Free Local Blender 3D Studio</h2><p>JSON scene se local Blender 3D animation MP4 render karein. Blender install hone par koi API key nahi chahiye.</p></div></div>
+ <p id="blenderStatus" class="muted" role="status">Blender engine status checking…</p>
+ <label for="blenderSceneTitle">3D scene title</label><input id="blenderSceneTitle" maxlength="100" value="SINTU 3D Scene">
+ <label for="blenderObjects">3D objects JSON (1–20 objects)</label>
+ <textarea id="blenderObjects" rows="7">[
+  {"shape":"sphere","name":"Hero","location":[0,0,1.3],"scale":[1,1,1],"color":[0.15,0.45,0.9,1]},
+  {"shape":"torus","name":"Orbit Ring","location":[0,0,1.3],"scale":[1.8,1.8,1.8],"color":[0.95,0.55,0.12,1]},
+  {"shape":"cube","name":"Platform","location":[0,0,0],"scale":[1.8,1.8,0.15],"color":[0.12,0.16,0.24,1]}
+ ]</textarea>
+ <div class="grid-two"><div><label for="blenderDuration">Duration (seconds)</label><input id="blenderDuration" type="number" min="1" max="30" value="8"></div><div><label for="blenderResolution">Resolution</label><select id="blenderResolution"><option value="1280x720">720p Landscape</option><option value="1920x1080">1080p Landscape</option><option value="720x1280">720p Portrait</option><option value="1080x1920">1080p Portrait</option><option value="1080x1080">Square</option></select></div></div>
+ <div class="actions"><button id="blenderRenderButton" type="button" disabled>Render 3D MP4</button></div>
+ <p id="blenderRenderNotice" class="muted" role="status" aria-live="polite"></p>
+ <div id="blenderRenderResult" hidden><video id="blenderRenderVideo" controls playsinline style="width:100%;max-height:520px;background:#000;border-radius:12px"></video><p><a id="blenderRenderDownload" download="sintu-3d-render.mp4">Download 3D MP4</a></p></div>
+</section>
+
+
+<section class="panel" id="youtubeAnalyticsLegacyPanel" data-feature="youtube">
+ <h2>YouTube Channel Analytics</h2>
+ <p>Connected channel ke views, watch time, average view duration, subscribers, likes aur comments dekhein. OAuth credentials baad mein add kiye ja sakte hain.</p>
+ <div class="actions"><label for="youtubeAnalyticsDays">Date range</label><select id="youtubeAnalyticsDays"><option value="7">Last 7 days</option><option value="28" selected>Last 28 days</option><option value="90">Last 90 days</option></select><button id="loadYoutubeAnalytics" type="button">Load channel analytics</button></div>
+ <p id="youtubeAnalyticsLegacyNotice" class="muted" role="status"></p><pre id="youtubeAnalyticsOutput" hidden></pre>
+</section>
+
+</main>
+  <script src="/static/app.js"></script>
+  <script src="/static/premium_dashboard.js" defer></script>
+  <script src="/static/unified_automation.js" defer></script>
+  <script src="/static/sintu_video_library.js?v=1" defer></script>
+  <script src="/static/agent_catalog.js" defer></script><script src="/static/automation_engines.js?v=1" defer></script>
+  <script src="/static/editor_history.js"></script>
+  <script src="/static/production_studio.js"></script>
+  <script src="/static/offline_media.js"></script>
+  <script src="/static/editor_draft.js"></script>
+  <script src="/static/register-sw.js?v=20261226-14"></script>
+  <script src="/static/guide_agent_drawer.js?v=20261225-8" defer></script>
+<script src="/static/white_label.js?v=20261226-14" defer></script></body>
+</html>

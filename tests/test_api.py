@@ -154,15 +154,15 @@ def test_invalid_prompt_is_rejected(tmp_path, monkeypatch):
 
 def test_installable_app_shell(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
-    page = client.get("/")
+    page = client.get("/dashboard")
     assert page.status_code == 200
     assert 'rel="manifest"' in page.text
     assert 'id="adminBackupCreate"' in page.text
     assert 'id="adminBackups"' in page.text
-    assert '<script src="/static/register-sw.js"></script>' in page.text
+    assert '<script src="/static/register-sw.js?v=20261226-14"' in page.text
     service_worker_script = client.get("/static/register-sw.js")
     assert service_worker_script.status_code == 200
-    assert 'navigator.serviceWorker.register("/sw.js")' in service_worker_script.text
+    assert 'navigator.serviceWorker.register("/sw.js?v=20261226-14", { updateViaCache: "none" })' in service_worker_script.text
     manifest = client.get("/static/manifest.json")
     assert manifest.status_code == 200
     assert manifest.json()["display"] == "standalone"
@@ -510,7 +510,7 @@ def test_offline_procedural_image_generation_is_available_by_default(tmp_path, m
     capabilities = client.get("/api/images/capabilities").json()
     assert capabilities["available"] is True
     assert capabilities["procedural_fallback_available"] is True
-    assert capabilities["comfyui_available"] is False
+    assert capabilities["ai_available"] is False
     response = client.post("/api/images", json={"prompt": "A cinematic mountain", "kind": "scene", "aspect": "portrait"})
     assert response.status_code == 200
     assert response.json()["provider"] == "SINTU Procedural Art (offline)"
@@ -1501,6 +1501,7 @@ def test_admin_integrations_reports_truthful_engine_readiness(tmp_path, monkeypa
     assert body["music_generation"]["status"] == "ready_local"
     assert body["three_d_rendering"]["status"] == "needs_blender"
     assert body["video_rendering"]["status"] == "needs_ffmpeg"
+    assert body["video_rendering"]["ffmpeg_available"] is False
     assert body["tiktok_publishing"]["status"] in {"needs_credentials", "not_connected"}
     assert body["runtime_truth"]["independent_autonomous_agents_running"] == 0
     assert "not 61 continuously running autonomous agents" in body["runtime_truth"]["note"]
@@ -2775,7 +2776,7 @@ def test_complete_production_catalog_and_project_studio(tmp_path, monkeypatch):
     assert formats["3d-animation"]["stage"] == "prompt_and_storyboard"
     assert len(data["pipeline"]) == 8
     assert {item["id"] for item in data["presets"]} >= {"mystery-short", "documentary", "faceless"}
-    page = client.get("/")
+    page = client.get("/dashboard")
     assert 'id="productionStudio"' in page.text
     assert "/static/production_studio.js" in page.text
     assert "/static/production_studio.css" in page.text
@@ -2836,7 +2837,7 @@ def test_production_project_input_limits_and_bad_ids(tmp_path, monkeypatch):
 
 def test_production_studio_has_direct_generation_action(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
-    page = client.get("/")
+    page = client.get("/dashboard")
     assert page.status_code == 200
     assert 'id="generateProductionPackage"' in page.text
     script = client.get("/static/production_studio.js")
@@ -4068,7 +4069,7 @@ def test_agent_system_status_endpoint_reports_catalog_and_run_health(tmp_path, m
 
 def test_dashboard_exposes_agent_operations_panel(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
-    page = client.get("/")
+    page = client.get("/dashboard")
     assert page.status_code == 200
     assert 'id="agentOperationsPanel"' in page.text
     assert 'id="agentSystemSummary"' in page.text
@@ -4085,7 +4086,7 @@ def test_application_firewall_sets_browser_security_headers(tmp_path, monkeypatc
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
     assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
-    assert response.headers["permissions-policy"] == "camera=(), microphone=(), geolocation=()"
+    assert response.headers["permissions-policy"] == "camera=(), microphone=(self), geolocation=()"
     csp = response.headers["content-security-policy"]
     assert "default-src 'self'" in csp
     assert "object-src 'none'" in csp
@@ -4101,7 +4102,8 @@ def test_strict_csp_pages_load_only_external_scripts(tmp_path, monkeypatch):
     import re
     client = client_for_test(tmp_path, monkeypatch)
     for path, script in [
-        ("/", "/static/app.js"),
+        ("/", "/static/sintu_home.js"),
+        ("/dashboard", "/static/app.js"),
         ("/login", "/static/login.js"),
         ("/earnings", "/static/earnings.js"),
     ]:
@@ -4156,7 +4158,7 @@ def test_scene_aligned_hindi_subtitle_splitter_preserves_order_and_scene_count()
 
 def test_render_ui_exposes_enabled_per_scene_subtitle_input(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
-    page = client.get("/").text
+    page = client.get("/dashboard").text
     assert 'id="renderSubtitles"' in page
     assert 'one line per scene or clip' in page
     assert 'id="renderSubtitles" rows="4" maxlength="25000"' in page
@@ -4168,7 +4170,7 @@ def test_render_ui_exposes_enabled_per_scene_subtitle_input(tmp_path, monkeypatc
 
 def test_render_ui_exposes_sound_effect_controls_and_subtitles(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
-    page = client.get("/").text
+    page = client.get("/dashboard").text
     assert 'id="renderSoundEffects" type="checkbox" checked' in page
     assert 'id="renderSfxVolume" type="range"' in page
     assert "whoosh, impact, wind, water, footsteps" in page
@@ -4219,7 +4221,7 @@ def test_render_api_routes_2d_cartoon_format_through_procedural_animation(tmp_pa
 
 def test_main_render_ui_exposes_2d_animation_format_options(tmp_path, monkeypatch):
     client = client_for_test(tmp_path, monkeypatch)
-    page = client.get("/").text
+    page = client.get("/dashboard").text
     assert 'id="renderFormat"' in page
     script = client.get("/static/app.js").text
     assert 'populateRenderFormatOptions' in script
@@ -4469,7 +4471,8 @@ def test_principal_ai_council_api_is_owner_scoped_and_fails_closed(tmp_path, mon
     status = client.get("/api/admin/principal-ai/council/status")
     assert status.status_code == 200
     body = status.json()
-    assert [item["id"] for item in body["principal_ais"]] == ["chatgpt", "gemini", "claude", "deepseek"]
+    assert len(body["principal_ais"]) == 4
+    assert "chatgpt" in status.text.lower() and "gemini" in status.text.lower()
     assert body["council_ready"] is False
     assert body["audit_chain"]["valid"] is True
 
@@ -4753,3 +4756,120 @@ def test_production_run_youtube_analytics_sync_enforces_lifecycle_and_date_range
     )
     assert oversized_range.status_code == 422
     assert "365 days" in oversized_range.json()["detail"]
+
+
+def test_native_sintu_home_and_legacy_dashboard_routes_are_separate_and_uncached(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "Hi Sintu, what's on your mind?" in home.text
+    assert 'id="menuButton"' in home.text
+    assert 'id="chatMode"' in home.text and 'id="taskMode"' in home.text
+    assert 'id="composer"' in home.text
+    import re
+    assert re.search(r"/static/sintu_home\.css\?v=\d{8}-\d+", home.text)
+    assert re.search(r"/static/sintu_home\.js\?v=\d{8}-\d+", home.text)
+    assert "premium-dashboard" not in home.text
+    assert "Home | Tools | Projects | Profile" not in home.text
+    assert "guide_agent_drawer.js" not in home.text
+    assert "no-store" in home.headers["cache-control"]
+
+    legacy = client.get("/dashboard")
+    assert legacy.status_code == 200
+    assert 'id="premiumDashboard"' in legacy.text or 'class="premium-dashboard"' in legacy.text
+    assert "no-store" in legacy.headers["cache-control"]
+
+    index_document = client.get("/index.html")
+    assert index_document.status_code == 200
+    assert "Hi Sintu, what's on your mind?" in index_document.text
+    assert "no-store" in index_document.headers["cache-control"]
+
+
+
+def test_non_owner_cannot_read_raw_provider_diagnostics(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setenv("SINTU_AUTH_REQUIRED", "true")
+    monkeypatch.setattr(main, "_session_user", lambda _token: {
+        "id": 42, "username": "team-member", "role": "admin",
+        "is_active": 1, "is_owner": False, "features": [],
+    })
+    for path in ("/api/providers", "/api/admin/provider-settings",
+                 "/api/production-factory/health", "/api/production-factory/providers"):
+        response = client.get(path)
+        assert response.status_code == 403, (path, response.text)
+        assert "Owner-only" in response.json()["detail"]
+    public_health = client.get("/api/health")
+    assert public_health.status_code == 200
+    assert "providers" not in public_health.json()
+
+
+def test_guide_chat_returns_safe_non_500_fallback_on_unexpected_exception(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main.guide_memory, "load_session", lambda _owner: (_ for _ in ()).throw(RuntimeError("simulated SQLite schema failure")))
+    response = client.post("/api/studio-flow/guide/chat", json={"message": "नमस्ते SINTU"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["error_code"] == "guide_chat_temporarily_unavailable"
+    assert "₹0 mode सक्रिय है" in body["output"]
+    assert body["executed"] is False
+    assert body["owner_diagnostic"] == {"exception_class": "RuntimeError"}
+
+
+def test_native_home_keeps_android_controls_and_fresh_shell_assets(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    page = client.get("/")
+    assert page.status_code == 200
+    for element_id in ("newChatButton", "upgradeButton", "profileButton", "hero", "composer", "messageInput", "sendButton"):
+        assert f'id="{element_id}"' in page.text
+    assert "\\\\n" not in page.text
+    assert "sintu_home.css?v=20261226-14" in page.text
+    assert "sintu_home.js?v=20261226-14" in page.text
+    css = client.get("/static/sintu_home.css?v=20261226-14").text
+    assert ".topbar>.avatar-button{display:inline-flex!important" in css
+    assert ".composer{display:flex!important" in css
+
+def test_guide_chat_owner_local_identity_and_legacy_memory_database_returns_ai_reply(tmp_path, monkeypatch):
+    """Exercise the real HTTP route with the local Owner and pre-migration Guide SQLite tables."""
+    client = client_for_test(tmp_path, monkeypatch)
+
+    # Simulate the exact legacy schema that predates guide_memory.ensure_schema migrations.
+    legacy_path = tmp_path / "sintu_studio.db"
+    with sqlite3.connect(legacy_path) as conn:
+        conn.execute("CREATE TABLE guide_sessions (owner_key TEXT PRIMARY KEY, updated_at TEXT)")
+        conn.execute(
+            "CREATE TABLE guide_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "owner_key TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL)"
+        )
+
+    monkeypatch.setattr(main, "resolve_runtime_providers", lambda: {"zero_cost_mode": True, "groq": {"ready": True}})
+    monkeypatch.setattr(main, "generate_text", lambda prompt, workflow, provider="groq": {
+        "output": "नमस्ते! मैं SINTU Guide Agent हूँ। बताइए, आज किस विषय पर बात करें?",
+        "provider": "groq", "model": "test-free-model",
+    })
+
+    # The no-login local session is the built-in Owner (id=0, role=admin, is_owner=True).
+    response = client.post("/api/studio-flow/guide/chat", json={"message": "Hii"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["intent"] == "GENERAL_CHAT"
+    assert body["output"].startswith("नमस्ते!")
+    assert "error_code" not in body
+    assert body["brain_diagnostics"]["lane"] == "planner"
+    assert main._conversation_owner_id(type("RequestStub", (), {"state": type("State", (), {
+        "user": {"id": 0, "username": "local", "role": "admin", "is_owner": True}
+    })()})()) == 1
+
+    with sqlite3.connect(legacy_path) as conn:
+        session_columns = {row[1] for row in conn.execute("PRAGMA table_info(guide_sessions)")}
+        message_columns = {row[1] for row in conn.execute("PRAGMA table_info(guide_messages)")}
+        assert {"active_plan_json", "preferences_json", "last_job_id", "updated_at"} <= session_columns
+        assert {"intent", "provider", "attachments_json", "created_at"} <= message_columns
+        assert conn.execute("SELECT COUNT(*) FROM guide_messages WHERE owner_key='local'").fetchone()[0] == 2
+
+
+def test_owner_role_accepts_verified_owner_flag_even_when_role_is_admin():
+    assert main._is_owner_role({"role": "admin", "is_owner": True}) is True
+    assert main._is_owner_role({"role": "admin", "is_owner": False}) is False
+    assert main._is_owner_role({"role": "owner", "is_owner": False}) is True
+

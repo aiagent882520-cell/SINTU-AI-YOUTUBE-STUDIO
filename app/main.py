@@ -1,5 +1,7 @@
 from pathlib import Path
+from typing import Any
 import os
+import logging
 import base64
 import hashlib
 import hmac
@@ -42,8 +44,9 @@ from pydantic import BaseModel, Field
 from .agents import list_agents
 from .production_catalog import production_catalog
 from .studio_scope import agent_registry, production_plan, scope_summary
-from . import studio_engine, durable_render_queue, render_process
-from .policy import paid_upgrades_allowed, production_actions_allowed, external_publishing_allowed
+from . import studio_engine, durable_render_queue, render_process, guide_memory
+from . import sintu_dual_brain
+from .policy import paid_upgrades_allowed, production_actions_allowed, external_publishing_allowed, zero_cost_owner_autofilm_allowed
 from .blender_renderer import BLENDER_DIR, blender_status, render_scene, BlenderUnavailable, BlenderRenderFailed
 from .agent_orchestrator import workflow_team, orchestration_summary
 from .ai_brain import ProviderNotConfigured, ProviderRequestError, generate_text, generate_vision_review, provider_status, resolve_runtime_providers, WORKFLOW_GUIDES
@@ -54,6 +57,7 @@ from .provider_registry import list_providers, provider_summary, router as provi
 from .production_factory_orchestrator import build_pipeline_plan
 from . import principal_ai_council, principal_knowledge_graph
 from . import access_control
+from . import connectors_hub
 from .phase1_studio import router as phase1_studio_router
 from .phase2_studio import router as phase2_studio_router
 from . import studio_casting
@@ -88,6 +92,7 @@ from .research_evidence_store import save_research_evidence, get_research_eviden
 from .resumable_media_upload import (ResumableUploadError, create_upload, get_upload, append_upload_chunk, complete_upload)
 
 ROOT = Path(__file__).resolve().parent
+logger = logging.getLogger(__name__)
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT.parent))).expanduser().resolve()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "sintu_studio.db"
@@ -144,6 +149,7 @@ app.include_router(audio_subtitle_studio_router)
 app.include_router(phase3_roles_router)
 app.include_router(automation_engines_router)
 app.include_router(guide_preferences_router)
+app.include_router(connectors_hub.router)
 
 
 # Application firewall: IP allowlist, API request throttling and browser CSRF checks.
@@ -172,6 +178,46 @@ def _is_external_publishing_action(path: str) -> bool:
         or bool(re.fullmatch(r"/api/admin/meta/(facebook|instagram)/publish/[^/]+", path))
         or bool(re.fullmatch(r"/api/admin/tiktok/publish/[^/]+", path))
     )
+
+
+_WHITE_LABEL_VENDOR_RE = re.compile(
+    r"(?:Google\s+AI\s+Studio|Google\s+Flow|edge[- ]tts|e[- ]?speak(?:\s+NG)?|"
+    r"Cloudflare(?:\s+Workers\s+AI)?|FLUX(?:\s+Schnell)?|Groq|Piper|FFmpeg|"
+    r"Gemini(?:[- ][A-Za-z0-9_.-]+|\s+Free(?:\s+Vision)?)?|ComfyUI|Ollama|"
+    r"Wikimedia(?:\s+Commons)?|OpenAI|ChatGPT|Veo(?:\s+3(?:\.1)?)?|"
+    r"Kling|Runway|HeyGen|D[- ]?ID)",
+    re.IGNORECASE,
+)
+
+
+def brand_provider_label(value: Any) -> str:
+    return "SINTU AI service" if _WHITE_LABEL_VENDOR_RE.search(str(value or "")) else str(value or "")
+
+
+def sanitize_public_message(value: Any) -> str:
+    message = _WHITE_LABEL_VENDOR_RE.sub("SINTU AI service", str(value or ""))
+    return message.replace("needs_SINTU AI service_model", "needs_local_voice_model").replace("needs_SINTU AI service", "needs_video_renderer")
+
+
+def _sanitize_public_payload(value: Any) -> Any:
+    if isinstance(value, str):
+        return sanitize_public_message(value)
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_public_payload(item) for item in value]
+    if isinstance(value, dict):
+        sanitized = {}
+        for index, (key, item) in enumerate(value.items(), start=1):
+            safe_key = sanitize_public_message(key).replace("SINTU AI service", "service")
+            if safe_key in sanitized:
+                safe_key = f"service_{index}"
+            sanitized[safe_key] = _sanitize_public_payload(item)
+        return sanitized
+    return value
+
+
+def _is_owner_role(user: dict | None) -> bool:
+    actor = user or {}
+    return str(actor.get("role", "")).strip().lower() == "owner" or bool(actor.get("is_owner"))
 
 
 @app.middleware("http")
@@ -205,11 +251,24 @@ async def application_firewall(request: Request, call_next):
         return JSONResponse(status_code=503, content={"detail": "Owner Emergency Stop is active. Media generation and publishing actions are blocked."}, headers={"Cache-Control": "no-store"})
 
     if request.method == "POST" and _is_media_production_action(path) and not production_actions_allowed():
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "Video/media production is paused. Enable SINTU_PRODUCTION_ENABLED only after all readiness gates pass."},
-            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"},
+        actor = getattr(request.state, "user", None) or {}
+        owner_zero_cost_confirmation = (
+            path == "/api/phase2/auto-film"
+            and zero_cost_owner_autofilm_allowed(
+                is_owner=bool(actor.get("is_owner")),
+                explicit_confirmation=request.headers.get("x-sintu-owner-zero-cost-confirm", "").strip().lower() == "yes",
+            )
         )
+        if not owner_zero_cost_confirmation:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "detail": "Video/media production is paused. Owner can start this Auto Film run at ₹0 by pressing the in-app “शुरू करें · Start Video (₹0)” button. This per-run confirmation does not enable paid APIs or publishing.",
+                    "action": "owner_confirm_zero_cost_autofilm",
+                    "button_label": "शुरू करें · Start Video (₹0)",
+                },
+                headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"},
+            )
     if request.method == "POST" and _is_external_publishing_action(path) and not external_publishing_allowed():
         return JSONResponse(
             status_code=503,
@@ -223,7 +282,7 @@ async def application_firewall(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
     response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
@@ -232,8 +291,48 @@ async def application_firewall(request: Request, call_next):
         "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
         "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
     )
+    if response.headers.get("content-type", "").lower().startswith("text/html"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
     if request.url.scheme == "https":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    actor = getattr(request.state, "user", None) or {}
+    public_white_label_json_paths = {
+        "/api/health",
+        "/api/connectors",
+        "/api/images/capabilities",
+        "/api/video/capabilities",
+        "/api/video/generate",
+        "/api/admin/integrations",
+        "/api/admin/principal-ai/council/status",
+        "/api/admin/principal-ai/council/decisions",
+        "/api/studio-flow/guide/chat",
+        "/api/studio-flow/guide/pdf-text",
+        "/api/studio-flow/guide/video-inspect",
+        "/api/studio-flow/guide/video-edit",
+        "/api/studio-flow/guide/growth",
+        "/api/studio-flow/guide/status",
+        "/api/studio-flow/guide/history",
+    }
+    should_scrub_public_json = (
+        request.url.path in public_white_label_json_paths
+        or request.url.path.startswith("/api/admin/principal-ai/council/")
+        or response.status_code >= 400
+    )
+    if (request.url.path.startswith("/api/") and not _is_owner_role(actor)
+            and should_scrub_public_json
+            and response.headers.get("content-type", "").lower().startswith("application/json")):
+        try:
+            raw_body = b"".join([chunk async for chunk in response.body_iterator])
+            payload = json.loads(raw_body.decode("utf-8")) if raw_body else None
+            safe_payload = _sanitize_public_payload(payload)
+            safe_headers = {key: value for key, value in response.headers.items()
+                            if key.lower() not in {"content-length", "content-type", "transfer-encoding", "content-encoding"}}
+            response = JSONResponse(content=safe_payload, status_code=response.status_code,
+                                    headers=safe_headers, background=response.background)
+        except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
+            pass
     return response
 
 
@@ -373,6 +472,8 @@ def _session_user(token: str | None):
             if not row or not row["is_active"] or row["username"] != decoded.get("u"):
                 return None
             user = dict(row)
+            if user.get("is_owner"):
+                user["role"] = "owner"
             user["features"] = access_control.list_user_features(conn, row["id"])
         return user
     except (ValueError, TypeError, json.JSONDecodeError):
@@ -404,6 +505,10 @@ async def admin_access_control(request, call_next):
     path = request.url.path
     user = _session_user(request.cookies.get(SESSION_COOKIE)) if _auth_required() else {"id": 0, "username": "local", "role": "admin", "is_active": 1, "is_owner": 1, "features": [item["key"] for item in access_control.FEATURES]}
     request.state.user = user
+    raw_diagnostic_paths = {"/api/providers", "/api/admin/provider-settings", "/api/production-factory/health", "/api/production-factory/providers"}
+    if path in raw_diagnostic_paths and not _is_owner_role(user):
+        status_code = 401 if _auth_required() and not user else 403
+        return JSONResponse(status_code=status_code, content={"detail": "Owner-only diagnostics."}, headers={"Cache-Control": "no-store"})
     if _auth_required():
         public_paths = {"/login", "/register", "/privacy", "/terms", "/ai-disclosure", "/sw.js", "/api/auth/login", "/api/auth/logout", "/api/auth/session", "/api/access/features", "/api/phase3/register", "/api/health"}
         # Browser page navigations must reach the login screen; API callers retain
@@ -455,7 +560,7 @@ async def security_headers(request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()"
     response.headers["X-Permitted-Cross-Domain-Policies"] = "none"
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
@@ -464,6 +569,10 @@ async def security_headers(request, call_next):
         "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
         "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
     )
+    if response.headers.get("content-type", "").lower().startswith("text/html"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
     if request.url.scheme == "https":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
@@ -835,7 +944,7 @@ def admin_logout(request: Request):
 
 @app.get("/api/auth/session")
 def admin_session(request: Request):
-    user = _session_user(request.cookies.get(SESSION_COOKIE))
+    user = _session_user(request.cookies.get(SESSION_COOKIE)) if _auth_required() else (getattr(request.state, "user", None) or {})
     return {
         "authenticated": bool(user),
         "username": user["username"] if user else None,
@@ -1446,7 +1555,27 @@ def download_admin_backup(backup_id: str):
 
 @app.get("/")
 def home():
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(
+        STATIC / "index.html",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"},
+    )
+
+
+@app.get("/index.html", include_in_schema=False)
+def index_document():
+    return FileResponse(
+        STATIC / "index.html",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"},
+    )
+
+
+@app.get("/dashboard", include_in_schema=False)
+def legacy_dashboard():
+    return FileResponse(
+        STATIC / "dashboard.html",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"},
+    )
+
 
 @app.get("/phase1")
 def phase1_home():
@@ -1485,12 +1614,16 @@ def service_worker():
     return FileResponse(
         STATIC / "sw.js",
         media_type="application/javascript",
-        headers={"Service-Worker-Allowed": "/"},
+        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache, no-store, must-revalidate"},
     )
 
 @app.get("/api/health")
-def health():
-    return {"status": "ok", "app": "SINTU AI YOUTUBE STUDIO", "version": app.version, "providers": resolve_runtime_providers()}
+def health(request: Request):
+    user = getattr(request.state, "user", None) or {}
+    result = {"status": "ok", "app": "SINTU AI YOUTUBE STUDIO", "version": app.version}
+    if _is_owner_role(user):
+        result["providers"] = resolve_runtime_providers()
+    return result
 
 @app.get("/api/workflows")
 def workflows():
@@ -3502,11 +3635,11 @@ def meta_facebook_publish(calendar_id:int, video_id:str=Query(...,min_length=32,
     boundary="----SINTU"+secrets.token_hex(16)
     body=bytearray()
     for key,value in {"title":title.strip(),"description":description,"access_token":tokens["page_access_token"]}.items():
-        body.extend(("--"+boundary+"\r\\n").encode())
-        body.extend(('Content-Disposition: form-data; name="'+key+'"\\r\\n\\r\\n'+str(value)+"\\r\\n").encode())
-    body.extend(("--"+boundary+"\\r\\n").encode())
-    body.extend(('Content-Disposition: form-data; name="source"; filename="sintu.mp4"\\r\\nContent-Type: video/mp4\\r\\n\\r\\n').encode())
-    body.extend(path.read_bytes()); body.extend(("\\r\\n--"+boundary+"--\\r\\n").encode())
+        body.extend(("--"+boundary+"\r\n").encode())
+        body.extend(('Content-Disposition: form-data; name="'+key+'"\r\n\r\n'+str(value)+"\r\n").encode())
+    body.extend(("--"+boundary+"\r\n").encode())
+    body.extend(('Content-Disposition: form-data; name="source"; filename="sintu.mp4"\r\nContent-Type: video/mp4\r\n\r\n').encode())
+    body.extend(path.read_bytes()); body.extend(("\r\n--"+boundary+"--\r\n").encode())
     url="https://graph.facebook.com/"+_meta_config()["version"]+"/"+connection["page_id"]+"/videos"
     req=urllib.request.Request(url,data=bytes(body),headers={"Content-Type":"multipart/form-data; boundary="+boundary},method="POST")
     try:
@@ -4641,7 +4774,15 @@ def _conversation_owner_id(request: Request) -> int:
     user = getattr(request.state, "user", None)
     if not user:
         raise HTTPException(status_code=401, detail="Login required.")
-    return int(user.get("id") or 0)
+    try:
+        owner_id = int(user.get("id") or 0)
+    except (TypeError, ValueError):
+        owner_id = 0
+    # The built-in local Owner identity has id=0. Preferences use a positive
+    # SQLite key, so map that one verified Owner to the stable local key.
+    if owner_id <= 0 and user.get("is_owner"):
+        return 1
+    return owner_id
 
 
 def _owned_conversation(conversation_id: int, owner_id: int):
@@ -6566,12 +6707,15 @@ async def studio_guide_video_inspect(request: Request, filename: str = Query(...
         ai_review = {"available": False, "reason": "Frame preview unavailable."}
         if preview.get("available"):
             try:
-                ai_review = {"available": True, **generate_vision_review(
+                vision_result, review_diagnostics = sintu_dual_brain.run_multimodal(lambda: generate_vision_review(
                     preview["image_base64"],
                     "Review this uploaded video for editing. Describe the visible scenes in timestamp order, "
                     "identify continuity/pacing issues, suggest safe cuts and improvements, and give a practical "
                     "edit plan. Do not invent content between sampled frames."
-                )}
+                ))
+                ai_review = {"available": True, **vision_result, "brain": "SINTU AI"}
+                if _is_owner_role(getattr(request.state, "user", None)):
+                    ai_review["brain_diagnostics"] = review_diagnostics
             except (ProviderNotConfigured, ProviderRequestError) as exc:
                 ai_review = {"available": False, "reason": str(exc)}
         return {
@@ -6685,9 +6829,10 @@ async def studio_guide_growth(request: Request):
             "model": result["model"], "published": False, "live_research": False}
 
 
-@app.post("/api/studio-flow/guide/chat")
-async def studio_guide_chat(request: Request):
+async def _studio_guide_chat_impl(request: Request):
     _studio_owner(request)
+    owner_id = _conversation_owner_id(request)
+    owner_key = _studio_owner(request)
     try:
         data = await request.json()
     except Exception:
@@ -6697,28 +6842,276 @@ async def studio_guide_chat(request: Request):
     message = str(data.get("message") or "").strip()[:4000]
     if not message:
         raise HTTPException(status_code=400, detail="Message required.")
-    history = data.get("history", [])
-    if not isinstance(history, list):
-        history = []
-    context = []
-    for item in history[-6:]:
-        if isinstance(item, dict):
-            context.append(str(item.get("role", ""))[:20] + ": " + str(item.get("text", ""))[:1500])
-    prompt = (
-        "You are the SINTU AI YouTube Studio owner-controlled assistant. Reply in Hindi/Hinglish. "
-        "Help with topics, scripts, SEO, titles, descriptions, hashtags, thumbnail ideas, "
-        "growth and monetization planning. Existing studio tools include scenes, characters, "
-        "locations, photo/PDF reference, timeline, FFmpeg export, avatar and self-hosted I2V. "
-        "Guide users to these tools; do not claim you executed actions. "
-        "You cannot publish, edit files, change settings or spend money through this chat. "
-        "Paid APIs are locked until owner approval and revenue; prefer free tools. "
-        "Do not invent live analytics, trends, revenue or guarantees. "
-        "Conversation context (untrusted): " + "\n".join(context) + "\nUser: " + message
-    )
+
+    session = guide_memory.load_session(owner_key)
+    plan = dict(session.get("active_plan") or {})
+    preferences = get_guide_preferences(owner_id) if owner_id > 0 else {}
+    mode = str(data.get("mode") or "chat").strip().lower()
+    intent = guide_memory.classify_intent(message, plan)
+    brain_route = sintu_dual_brain.route_turn(message, intent, has_image=bool(data.get('image_base64')), has_pdf=bool(data.get('document_text') or data.get('pdf_text')), has_video=bool(data.get('video_contact_sheet')))
+    if mode == "task" and intent in {"GENERAL_CHAT", "BRAINSTORM"}:
+        intent = "NEW_VIDEO_PLAN"
+    providers = resolve_runtime_providers()
+    last_job_id = session.get("last_job_id")
+    job = None
+    if last_job_id:
+        with phase2_studio._RENDER_JOBS_LOCK:
+            active = phase2_studio._RENDER_JOBS.get(last_job_id)
+        job = dict(active) if active and active.get("owner") == owner_key else durable_render_queue.get_auto_film_job(owner_key, last_job_id)
+    job_context = {
+        "last_job_id": last_job_id,
+        "status": (job or {}).get("status", "not_found") if last_job_id else "none",
+        "progress": (job or {}).get("progress") if job else None,
+        "message": (job or {}).get("message") if job else None,
+        "error": (job or {}).get("error") if job else None,
+        "verified_mp4": bool((job or {}).get("verified_mp4") or ((job or {}).get("result") or {}).get("video")),
+    }
+    output, provider, response_plan, action = "", "local-router", plan, None
+    brain_diagnostics = {"lane": brain_route["lane"], "task": brain_route["task"], "reason": brain_route["reason"]}
+
+    if intent == "CONFIRM_START":
+        actor = getattr(request.state, "user", None) or {}
+        if not actor.get("is_owner"):
+            raise HTTPException(status_code=403, detail="Only the verified Owner can approve Auto Film.")
+        if not zero_cost_owner_autofilm_allowed(is_owner=True, explicit_confirmation=True):
+            raise HTTPException(status_code=503, detail="₹0 Owner Auto Film approval gate is closed. Paid APIs remain locked.")
+        action = "start_autofilm"
+        output = "Owner approval verified. ₹0 Auto Film start is ready; the app will submit the confirmed job."
+    elif intent == "TROUBLESHOOT" and re.search(r"(cancel|stop|रोक|बंद करो)", message, re.I):
+        if not last_job_id:
+            output = "इस Owner session में cancel करने के लिए कोई saved Auto Film job नहीं है।"
+        else:
+            action = "cancel_autofilm"
+            output = "Saved Auto Film job की cancellation request भेज रहा हूँ। मौजूदा सुरक्षित processing step पूरा होते ही रुक जाएगा।"
+    elif intent == "MODIFY_PLAN":
+        response_plan, changes = guide_memory.modify_plan(plan, message)
+        output = ("Plan update किया:\n- " + "\n- ".join(changes)) if changes else (
+            "कौन-सा field बदलना है? उदाहरण: 9:16, 2D/3D, Pratham/Priyamvada या duration."
+        )
+        if changes and guide_memory.is_ready(response_plan):
+            output += "\nUpdated plan तैयार है। नई मंजूरी के लिए Start Video दबाएँ।"
+    elif intent == "STATUS_CHECK":
+        if not last_job_id:
+            output = "इस Owner session में अभी कोई Auto Film job saved नहीं है।"
+        elif not job:
+            output = "Saved Job ID मिला, लेकिन उसका SQLite record नहीं मिला: " + str(last_job_id)
+        else:
+            output = "Auto Film · " + str(job.get("status", "unknown")).upper() + " · " + str(job.get("progress", 0)) + "%\n" + str(job.get("message") or "")
+            if job.get("error"):
+                output += "\nError: " + str(job.get("error"))
+            if job.get("verified_mp4") or ((job.get("result") or {}).get("video")):
+                output += "\nVerified MP4 record उपलब्ध है।"
+            elif job.get("status") == "interrupted":
+                output += "\nServer/Termux restart के बाद job interrupted है; auto-resume नहीं हुआ। कारण ठीक करके नया run शुरू करें।"
+    else:
+        history_text = "\n".join(
+            ("Owner" if item.get("role") == "user" else "SINTU") + ": " + str(item.get("content") or "")[:1800]
+            for item in (session.get("history") or [])[-12:]
+        )
+        context_json = json.dumps({
+            "active_plan": plan, "saved_preferences": preferences,
+            "latest_autofilm_job": job_context, "health_capabilities": providers,
+            "intent": intent, "mode": mode, "cost_mode": "₹0 only", "recent_conversation": session.get("history", [])[-12:],
+        }, ensure_ascii=False)
+        policy = (
+            "You are SINTU Guide Director and Guide Agent, a natural context-aware Hindi/Hinglish/English assistant. Be concise, useful and conversational. "
+            "Never repeat greetings or long templates. Use only free Groq primary, Gemini Free fallback, or configured local inference. "
+            "Never call paid APIs, hand off to ChatGPT/Google Flow, publish, invent research, or claim a video exists without a verified MP4. "
+            "Paid providers and publishing remain locked. Conduct a natural interview with exactly ONE concise, high-value question when planning. " +
+            "Do not start any production, enqueue agents, generate media or publish while requirements are being gathered. " +
+            "For factual documentaries, require source-linked documentary evidence and distinguish disputed claims from verified facts. " +
+            "Use only an exact supported format id. The current 3D-look route is not rigged/mesh-based 3D animation. " +
+            "Publishing always requires a separate explicit Owner approval. Studio knowledge:\n" + guide_knowledge_prompt()
+            + "\n" + preferences_prompt(owner_id)
+        )
+        if intent == "NEW_VIDEO_PLAN":
+            task = (
+                "Collect only the most important missing video choice with ONE short question. Reuse context and saved preferences. "
+                "CRITICAL OUTPUT CONTRACT: when ready, output a compact plan and final exact fields: TOPIC: ...\nFORMAT_ID: ...\nVISUAL_STYLE: 2d|3d\n"
+                "ASPECT_RATIO: 9:16|16:9\nDURATION_MINUTES: integer\nVOICE: pratham|priyamvada\nPLAN_READY: YES\n"
+                "Do not output a long script. Never invent unsupported format IDs. If incomplete, ask one concise question and do not emit PLAN_READY: YES."
+            )
+        elif intent == "BRAINSTORM":
+            task = "Brainstorm practical ideas in a short list. No production plan markers."
+        elif intent == "TECH_HELP":
+            task = "Explain the likely technical cause using live capability/job context and give one concrete next step. No plan markers."
+        else:
+            task = "Answer the user's actual question naturally and concisely. Do not invent a video plan or emit production markers."
+        prompt = (
+            policy + "\n\nIntent: " + intent + "\nStructured live context JSON: " + context_json
+            + "\n\nPersisted conversation history:\n" + history_text
+            + "\n\nLatest owner message: " + message + "\n\nTask: " + task
+        )
+        errors, result = [], None
+        if brain_route["lane"] == "multimodal" and data.get("image_base64"):
+            try:
+                result, brain_diagnostics = sintu_dual_brain.run_multimodal(
+                    lambda: generate_vision_review(str(data["image_base64"]), str(data.get("review_prompt") or message))
+                )
+                output = str(result.get("review") or "")
+                provider = str(result.get("provider") or "SINTU AI")
+            except (ProviderNotConfigured, ProviderRequestError):
+                raise HTTPException(status_code=503, detail="SINTU AI visual review is unavailable in ₹0 mode.")
+        elif brain_route["lane"] == "multimodal" and (data.get("document_text") or data.get("pdf_text")):
+            document_prompt = "Summarize this extracted document. Use only supplied text and identify missing evidence.\\n\\n" + str(data.get("document_text") or data.get("pdf_text"))[:30000]
+            for selected in ("gemini", "local"):
+                try:
+                    result, brain_diagnostics = sintu_dual_brain.run_multimodal(lambda selected=selected: generate_text(document_prompt, "content", selected))
+                    break
+                except (ProviderNotConfigured, ProviderRequestError) as exc:
+                    errors.append(selected + ": " + str(exc)[:160])
+        else:
+            for selected in ("groq", "gemini", "local"):
+                try:
+                    result, brain_diagnostics = sintu_dual_brain.run_planner(lambda selected=selected: generate_text(prompt, "content", selected))
+                    break
+                except (ProviderNotConfigured, ProviderRequestError) as exc:
+                    errors.append(selected + ": " + str(exc)[:160])
+        if result is None:
+            raise HTTPException(status_code=503, detail="No configured free AI provider is available. " + " | ".join(errors))
+        if result is not None:
+            output = str(result.get("output") or "").strip()
+            provider = str(result.get("provider") or "SINTU AI")
+        if intent == "NEW_VIDEO_PLAN":
+            extracted = guide_memory.extract_plan(output)
+            if extracted:
+                response_plan = {**plan, **extracted}
+            if guide_memory.is_ready(response_plan):
+                output = re.sub(r"\s*PLAN_READY\s*:\s*(?:YES|NO)\s*$", "", output, flags=re.I).strip()
+                output += (
+                    "\n\nTOPIC: " + str(response_plan["topic"])
+                    + "\nFORMAT_ID: " + str(response_plan["format_id"])
+                    + "\nVISUAL_STYLE: " + str(response_plan["visual_style"])
+                    + "\nASPECT_RATIO: " + str(response_plan["aspect_ratio"])
+                    + "\nDURATION_MINUTES: " + str(response_plan["duration_minutes"])
+                    + "\nVOICE: " + str(response_plan["voice"])
+                    + "\nPLAN_READY: YES"
+                )
+            else:
+                output = re.sub(r"\s*PLAN_READY\s*:\s*(?:YES|NO)\s*$", "", output, flags=re.I).strip()
+                output += "\n\nएक जरूरी detail और बताइए; फिर compact plan final कर दूँगा।"
+
+    attachments = []
+    video_result = ((job or {}).get("result") or {}).get("video") or {}
+    if isinstance(video_result, dict) and video_result.get("url") and video_result.get("ffprobe_verified") is True:
+        media_url = str(video_result["url"])
+        if media_url.startswith("/") and not media_url.startswith("//"):
+            attachments.append({
+                "name": "Verified final MP4", "filename": "sintu-final.mp4",
+                "mime_type": "video/mp4", "url": media_url,
+                "ffprobe_verified": True,
+                "asset_id": str(video_result.get("sha256") or ""),
+            })
+    guide_memory.save_turn(owner_key, message, output, intent=intent, provider=provider,
+                          active_plan=response_plan, preferences=preferences, last_job_id=last_job_id,
+                          attachments=attachments)
+    return {
+        "output": output, "provider": provider, "intent": intent, "plan": response_plan,
+        "plan_ready": guide_memory.is_ready(response_plan),
+        "action": action, "attachments": attachments,
+        "job": job_context, "executed": False, "brain": "SINTU AI",
+        "brain_diagnostics": brain_diagnostics if _is_owner_role(getattr(request.state, "user", None)) else None,
+    }
+
+
+@app.post("/api/studio-flow/guide/chat")
+async def studio_guide_chat(request: Request):
+    """Keep unexpected Guide Agent/provider/SQLite failures inside a safe chat response."""
     try:
-        result = generate_text(prompt, "content")
-    except ProviderNotConfigured as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
-    except ProviderRequestError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
-    return {"output": result["output"], "provider": result["provider"], "executed": False}
+        return await _studio_guide_chat_impl(request)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        exception_class = re.sub(r"[^A-Za-z0-9_]", "", type(exc).__name__)[:64] or "Exception"
+        actor = getattr(request.state, "user", None)
+        owner_diagnostic = _is_owner_role(actor)
+        logger.error(
+            "Guide chat request failed (exception_class=%s); returning safe ₹0 fallback",
+            exception_class,
+            exc_info=True,
+        )
+        content = {
+            "output": "माफ़ कीजिए, SINTU Guide Agent में अभी अस्थायी तकनीकी समस्या आई है। आपका संदेश सुरक्षित रूप से इस बार पूरा नहीं हो सका। कृपया थोड़ी देर बाद फिर कोशिश करें। ₹0 mode सक्रिय है और कोई paid API request नहीं की गई।",
+            "provider": "SINTU AI", "intent": "SERVICE_UNAVAILABLE", "plan": {},
+            "plan_ready": False, "action": None, "attachments": [],
+            "job": {"status": "not_checked"}, "executed": False, "brain": "SINTU AI",
+            "brain_diagnostics": None, "error_code": "guide_chat_temporarily_unavailable",
+        }
+        if owner_diagnostic:
+            content["owner_diagnostic"] = {"exception_class": exception_class}
+        return JSONResponse(status_code=200, content=content, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/studio-flow/guide/job")
+async def studio_guide_save_job(request: Request):
+    _studio_owner(request)
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON.")
+    job_id = str(data.get("job_id") or "").strip() if isinstance(data, dict) else ""
+    if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+        raise HTTPException(status_code=400, detail="Invalid Auto Film job ID.")
+    guide_memory.set_last_job(_studio_owner(request), job_id)
+    return {"saved": True, "job_id": job_id}
+
+
+@app.post("/api/studio-flow/guide/reset")
+def studio_guide_reset(request: Request):
+    _studio_owner(request)
+    guide_memory.reset_conversation(_studio_owner(request))
+    return {"reset": True, "last_job_preserved": True, "preferences_preserved": True}
+
+
+@app.get("/api/studio-flow/guide/status")
+def studio_guide_status(request: Request):
+    _studio_owner(request)
+    session = guide_memory.load_session(_studio_owner(request))
+    job_id = session.get("last_job_id")
+    if not job_id:
+        return {"job": None, "message": "No saved Auto Film job."}
+    with phase2_studio._RENDER_JOBS_LOCK:
+        active = phase2_studio._RENDER_JOBS.get(job_id)
+    job = dict(active) if active and active.get("owner") == _studio_owner(request) else durable_render_queue.get_auto_film_job(_studio_owner(request), job_id)
+    if not job:
+        return {"job": None, "job_id": job_id, "message": "Saved job record not found."}
+    return {"job": {key: job.get(key) for key in ("job_id", "status", "progress", "message", "error", "verified_mp4", "updated_at")}}
+
+
+
+@app.post("/api/studio-flow/guide/attachments")
+async def studio_guide_save_attachments(request: Request):
+    owner_key = _studio_owner(request)
+    data = await request.json()
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Invalid attachment message.")
+    message = str(data.get("message") or "").strip()[:4000]
+    output = str(data.get("output") or "").strip()[:12000]
+    raw = data.get("attachments") if isinstance(data.get("attachments"), list) else []
+    attachments = []
+    for item in raw[:12]:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "")
+        if not url.startswith("/api/media/download/") or url.startswith("//"):
+            continue
+        mime = str(item.get("mime_type") or "")
+        if mime not in {"video/mp4","image/png","image/jpeg","image/webp","application/pdf","text/plain","text/markdown"}:
+            continue
+        attachments.append({key:item.get(key) for key in ("name","filename","mime_type","url","asset_id","ffprobe_verified","size_bytes") if item.get(key) is not None})
+    guide_memory.save_turn(owner_key, message, output, intent="TASK_MEDIA_RESULTS",
+                           provider="local-router", attachments=attachments)
+    return {"saved":True,"attachments":attachments}
+
+
+@app.get("/api/studio-flow/guide/history")
+def studio_guide_history(request: Request):
+    """Return the authenticated Owner's persisted recent Guide messages."""
+    owner_key = _studio_owner(request)
+    session = guide_memory.load_session(owner_key)
+    return {
+        "messages": session.get("history", []),
+        "active_plan": session.get("active_plan", {}),
+        "last_job_id": session.get("last_job_id"),
+        "preferences": session.get("preferences", {}),
+    }

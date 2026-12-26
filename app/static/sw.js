@@ -1,7 +1,10 @@
-const CACHE_NAME = "sintu-studio-shell-v20";
+const CACHE_NAME = "sintu-studio-shell-v26";
 const APP_SHELL = [
   "/login",
   "/static/manifest.json",
+  "/static/sintu_home.css?v=20261226-14",
+  "/static/sintu_home.js?v=20261226-14",
+  "/static/white_label.js?v=20261226-14",
   "/static/style.css",
   "/static/app.js",
   "/static/agent_catalog.js",
@@ -26,12 +29,11 @@ self.addEventListener("install", event => {
 });
 
 self.addEventListener("activate", event => {
-  event.waitUntil(
-    caches.keys().then(keys => Promise.all(
-      keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))
-    ))
-  );
-  self.clients.claim();
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener("fetch", event => {
@@ -40,14 +42,11 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
-  if (request.mode === "navigate") {
+  const isHtmlDocument = request.mode === "navigate" ||
+    url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/dashboard";
+  if (isHtmlDocument) {
     event.respondWith(
-      fetch(request).then(response => {
-        if (response.ok) {
-          // Never cache the authenticated dashboard HTML.
-        }
-        return response;
-      }).catch(() => caches.match("/static/offline.html"))
+      fetch(new Request(request, { cache: "no-store" })).catch(() => caches.match("/static/offline.html"))
     );
     return;
   }

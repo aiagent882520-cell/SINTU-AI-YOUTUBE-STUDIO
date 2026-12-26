@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_sintu_brand_assets_are_installed_in_app():
     logo = ROOT / "app" / "static" / "brand-logo.svg"
     icon = ROOT / "app" / "static" / "icon.svg"
-    dashboard = (ROOT / "app" / "static" / "index.html").read_text(encoding="utf-8")
+    dashboard = (ROOT / "app" / "static" / "dashboard.html").read_text(encoding="utf-8")
     login = (ROOT / "app" / "static" / "login.html").read_text(encoding="utf-8")
 
     assert logo.is_file()

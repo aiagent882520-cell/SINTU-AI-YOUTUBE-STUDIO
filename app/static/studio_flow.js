@@ -77,9 +77,9 @@ run("subtitleExportBtn",async()=>{
 });
 run("exportBtn",async()=>{let url=base()+"/export?aspect="+enc($("exportAspect").value)+"&quality="+enc($("quality").value);$("exportStatus").textContent="Rendering and verifying; this can take several minutes. Keep page open.";try{let r=await fetch(url,{method:"POST",credentials:"same-origin"});if(!r.ok){let d=await r.json().catch(()=>({}));throw Error(JSON.stringify(d.detail||r.status))}let blob=await r.blob(),u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download="sintu-studio-"+pid+".mp4";a.click();setTimeout(()=>URL.revokeObjectURL(u),60000);$("exportStatus").textContent="Verified MP4 received."}catch(e){$("exportStatus").textContent=e.message;throw e}});
 
-async function poll(url,progress,meter){for(let n=0;n<1800;n++){let j=await api(url);$(progress).textContent=j.message||j.status;$(meter).value=j.progress||0;if(j.status==="failed")throw Error(j.error||j.message||"Job failed");if(j.status==="completed")return j;await new Promise(r=>setTimeout(r,2000))}throw Error("Job still running; check library later")}
+async function poll(url,progress,meter){for(let n=0;n<1800;n++){let j=await api(url);$(progress).textContent=j.message||j.status;$(meter).value=j.progress||0;if(["failed","cancelled","interrupted","blocked"].includes(j.status))throw Error(j.error||j.message||"Job stopped: "+j.status);if(j.status==="completed")return j;await new Promise(r=>setTimeout(r,2000))}throw Error("Job still running; check library later")}
 function preview(prefix,v){let video=$(prefix+"Preview"),link=$(prefix+"Download");if(!v||!v.url)throw Error("No video returned");video.src=v.url;video.hidden=false;link.href=v.download_url||v.url;link.hidden=false}
-run("generateVideo",async()=>{if(planMode==="paid"){let provider=$("planProvider").value;if(!["veo","kling","runway"].includes(provider))throw Error("Select video provider");let d=await api("/api/studio-flow/generate",json("POST",{provider_id:provider,prompt:$("videoPrompt").value}));$("videoProgress").textContent="Job: "+d.job_id+" · "+d.status;return}let mode=$("videoMode").value;if(mode!=="free")throw Error("Self-hosted AI requires an image. Attach an image and use I2V Studio.");let topic=$("videoPrompt").value.trim();if(topic.length<3)throw Error("Enter a prompt");$("generateVideo").disabled=true;$("videoPreview").hidden=true;$("videoDownload").hidden=true;try{let j=await api("/api/phase2/auto-film",json("POST",{topic,language:"hindi",provider:"groq",visual_style:$("videoStyle").value,voice:$("videoVoice").value,aspect:$("videoFormat").value}));let done=await poll("/api/phase2/auto-film/"+j.job_id,"videoProgress","videoMeter");preview("video",done.result?.video)}finally{$("generateVideo").disabled=false}});
+run("generateVideo",async()=>{if(planMode==="paid"){let provider=$("planProvider").value;if(!["veo","kling","runway"].includes(provider))throw Error("Select video provider");let d=await api("/api/studio-flow/generate",json("POST",{provider_id:provider,prompt:$("videoPrompt").value}));$("videoProgress").textContent="Job: "+d.job_id+" · "+d.status;return}let mode=$("videoMode").value;if(mode!=="free")throw Error("Self-hosted AI requires an image. Attach an image and use I2V Studio.");let topic=$("videoPrompt").value.trim();if(topic.length<3)throw Error("Enter a prompt");$("generateVideo").disabled=true;$("videoPreview").hidden=true;$("videoDownload").hidden=true;try{if(!legacyPlanReady||!legacyOwnerApproved){if(!window.confirm("PLAN_READY: YES · क्या आप इस ₹0 Auto Film को अभी शुरू करने की स्पष्ट Owner मंजूरी देते हैं?"))throw Error("Owner approval नहीं मिली; production शुरू नहीं हुई।");legacyPlanReady=true;legacyOwnerApproved=true;}let startOptions=json("POST",{topic,language:"hindi",provider:"auto",visual_style:$("videoStyle").value,voice:$("videoVoice").value,aspect:$("videoFormat").value});startOptions.headers["X-SINTU-Owner-Zero-Cost-Confirm"]="yes";let j=await api("/api/phase2/auto-film",startOptions);let done=await poll("/api/phase2/auto-film/"+j.job_id,"videoProgress","videoMeter");preview("video",done.result?.video)}finally{$("generateVideo").disabled=false}});
 run("avatarGenerate",async()=>{if(!$("avatarConsent").checked)throw Error("Explicit face and voice permission required");if(planMode==="paid"){let d=await api("/api/studio-flow/avatar/generate",json("POST",{provider_id:"heygen",prompt:$("avatarScript").value}));$("avatarProgress").textContent=d.status;return}let f=$("avatarPhoto").files[0];if(!f)throw Error("Choose presenter photo");let fd=new FormData();fd.append("photo",f);fd.append("script",$("avatarScript").value);fd.append("language",$("avatarLanguage").value);fd.append("voice",$("avatarVoice").value);fd.append("engine",$("avatarEngine").value);fd.append("consent","true");if($("avatarOwnVoice").files[0])fd.append("own_voice",$("avatarOwnVoice").files[0]);$("avatarGenerate").disabled=true;$("avatarPreview").hidden=true;$("avatarDownload").hidden=true;try{let j=await api("/api/studio-flow/avatar/jobs",{method:"POST",body:fd});let done=await poll("/api/studio-flow/avatar/jobs/"+j.job_id,"avatarProgress","avatarMeter");preview("avatar",done.result)}finally{$("avatarGenerate").disabled=false}});
 run("avatarLibrary",async()=>{let d=await api("/api/phase2/library/videos");let el=$("avatarLibraryList");el.replaceChildren();for(let v of d.videos||[]){let a=document.createElement("a");a.href=v.url;a.textContent=v.topic;let p=document.createElement("p");p.append(a);el.append(p)}});
 let planMode="free", planData=null;
@@ -245,7 +245,9 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       updateComposer();
     };
     recognition.onerror = event => {
-      status.textContent = "Speech input: " + event.error;
+      status.textContent = event.error === "not-allowed"
+        ? "Chrome Site Settings में Microphone permission Allow करें (या सीधे टाइप करें)।"
+        : "Speech input: " + event.error;
     };
     recognition.onend = () => {
       recognition = null;
@@ -288,14 +290,22 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
   }
   // Guided conversation: collect missing choices before routing to existing studio tools.
   let agentStep = "topic", agentTopic = "", agentBusy = false;
+  let legacyPlanReady = false, legacyOwnerApproved = false;
+  const startConfirmations = new Set(["ok start", "banao", "बनाएं", "बनाएँ", "बनाओ", "start", "generate", "yes", "shuru", "go", "हाँ", "हां"]);
+  const isStartConfirmation = value => startConfirmations.has(String(value || "").normalize("NFKC").toLocaleLowerCase("hi-IN").trim().replace(/[.!?।]+$/u, "").replace(/\s+/g, " "));
   function say(who, message) {
+    const rendered = who + ": " + message;
+    const last = $("agentChat").lastElementChild;
+    if ((who === "Agent" || who === "Guide Director") && last && last.tagName === "P" && last.textContent === rendered) return last;
     const line = document.createElement("p");
-    line.textContent = who + ": " + message;
+    line.textContent = rendered;
     $("agentChat").append(line);
     line.scrollIntoView({block:"nearest"});
+    return line;
   }
   function resetAgent() {
     agentStep = "topic"; agentTopic = ""; chatHistory = [];
+    legacyPlanReady = false; legacyOwnerApproved = false;
     $("videoPrompt").value = ""; composerFiles.length = 0; drawChips();
     $("agentChat").replaceChildren();
     say("Agent", "क्या बनाना है? टॉपिक लिखें या फोटो जोड़ें।");
@@ -429,7 +439,8 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
       say("Agent", composerFiles.length ? "Attachment मिला। बनाएं लिखें। फोटो के साथ मौजूदा timeline/avatar/I2V विकल्प लागू होंगे; असली AI motion के लिए GPU जरूरी है।" : "हिंदी स्क्रिप्ट, scene images, voice और FFmpeg MP4 बनाना है। शुरू करने के लिए बनाएं लिखें।"); return;
     }
     if (agentStep === "confirm") {
-      if (!/^(बनाएं|बनाएँ|बनाओ|start|generate|yes|हाँ|हां)$/i.test(input)) { say("Agent", "शुरू करने के लिए बनाएं लिखें, या नई बातचीत दबाएँ।"); return; }
+      if (!isStartConfirmation(input)) { say("Agent", "शुरू करने के लिए OK START / बनाओ / start लिखें, या नई बातचीत दबाएँ।"); return; }
+      legacyPlanReady = true; legacyOwnerApproved = true;
       agentBusy = true;
       try {
         $("videoPrompt").value = agentTopic;
@@ -501,18 +512,14 @@ projects().then(openPhotoBridge).catch(e=>$("status").textContent=e.message);
   sendChat.onclick = () => $("promptAction").click();
   panel.append(sendChat);
   // Explicit composer actions for the agent drawer.
-  const chatGPTLink = document.createElement("a");
-  chatGPTLink.href = "https://chatgpt.com/";
-  chatGPTLink.target = "_blank"; chatGPTLink.rel = "noopener noreferrer";
-  chatGPTLink.textContent = "Open ChatGPT ↗";
   const chatHint = document.createElement("p");
-  chatHint.textContent = "Prompt / script / topic लिखें। + से image, PDF या video जोड़ें। Enter से भेजें; Stop केवल चल रही AI chat request रोकता है। ChatGPT अलग वेबसाइट में खुलेगा।";
+  chatHint.textContent = "Prompt / script / topic लिखें। + से image, PDF या video जोड़ें। Enter से भेजें; Stop केवल चल रही AI chat request रोकता है।";
   const agentTools = document.createElement("div");
   agentTools.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center";
   const agentAttach = document.createElement("button");
   agentAttach.type = "button"; agentAttach.textContent = "+ Upload";
   agentAttach.onclick = () => $("attachOpen").click();
-  agentTools.append(agentAttach, chatToggle, stopChat, chatGPTLink);
+  agentTools.append(agentAttach, chatToggle, stopChat);
   panel.insertBefore(chatHint, $("agentChat"));
   panel.insertBefore(agentTools, $("agentChat"));
   const originalSetWorkflowMode = setWorkflowMode;

@@ -16,8 +16,18 @@ def paid_upgrades_allowed() -> bool:
 
 
 def production_actions_allowed() -> bool:
-    """Video/media production is opt-in and stays paused unless the owner enables it."""
+    """General media production remains opt-in through the Owner production setting."""
     return os.getenv("SINTU_PRODUCTION_ENABLED", "false").strip().lower() == "true"
+
+
+def zero_cost_owner_autofilm_allowed(is_owner: bool, explicit_confirmation: bool) -> bool:
+    """Allow only a per-run Owner-confirmed Auto Film exception in strict zero-cost mode."""
+    return bool(
+        is_owner
+        and explicit_confirmation
+        and zero_cost_mode_enabled()
+        and not paid_upgrades_allowed()
+    )
 
 
 def external_publishing_allowed() -> bool:
