@@ -175,7 +175,7 @@
     actions.append(save); item.append(actions); host.append(item);
   }
   function publicSafeReply(value) {
-    return String(value || "").replace(/\\b(groq|cloudflare|flux|edge-tts|piper|espeak|ffmpeg|gemini free|comfyui|ollama|wikimedia)\\b/gi, "SINTU AI service");
+    return String(value || "").replace(/\b(groq|cloudflare|flux|edge-tts|piper|espeak|ffmpeg|gemini free|comfyui|ollama|wikimedia)\b/gi, "SINTU AI service");
   }
   function logRich(role, value, attachments=[]) {
     const node = document.createElement("div"); node.className = "chat-message " + role;
