@@ -34,9 +34,24 @@ def ensure_schema() -> None:
             id INTEGER PRIMARY KEY AUTOINCREMENT, owner_key TEXT NOT NULL,
             role TEXT NOT NULL CHECK(role IN ('user','assistant')),
             content TEXT NOT NULL, intent TEXT, provider TEXT, created_at TEXT NOT NULL)""")
-        columns = {row["name"] for row in conn.execute("PRAGMA table_info(guide_messages)")}
-        if "attachments_json" not in columns:
-            conn.execute("ALTER TABLE guide_messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'")
+        # CREATE TABLE IF NOT EXISTS does not evolve tables on existing installs.
+        session_columns = {row["name"] for row in conn.execute("PRAGMA table_info(guide_sessions)")}
+        for column, declaration in {
+            "active_plan_json": "TEXT NOT NULL DEFAULT '{}'",
+            "preferences_json": "TEXT NOT NULL DEFAULT '{}'",
+            "last_job_id": "TEXT",
+            "updated_at": "TEXT NOT NULL DEFAULT ''",
+        }.items():
+            if column not in session_columns:
+                conn.execute(f"ALTER TABLE guide_sessions ADD COLUMN {column} {declaration}")
+        message_columns = {row["name"] for row in conn.execute("PRAGMA table_info(guide_messages)")}
+        for column, declaration in {
+            "intent": "TEXT", "provider": "TEXT",
+            "attachments_json": "TEXT NOT NULL DEFAULT '[]'",
+            "created_at": "TEXT NOT NULL DEFAULT ''",
+        }.items():
+            if column not in message_columns:
+                conn.execute(f"ALTER TABLE guide_messages ADD COLUMN {column} {declaration}")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_guide_messages_owner_id ON guide_messages(owner_key,id DESC)")
 
 

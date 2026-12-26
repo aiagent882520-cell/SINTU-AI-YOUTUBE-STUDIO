@@ -1,4 +1,5 @@
-from app import chunk_auto_editor, sintu_dual_brain
+import sqlite3
+from app import chunk_auto_editor, guide_memory, sintu_dual_brain
 
 def test_dual_brain_routes_text_plan_edit_status_and_visual_review():
  assert sintu_dual_brain.route_turn("Explain inflation")["lane"]=="planner"
@@ -38,3 +39,19 @@ def test_interrupted_chunk_resume_reuses_completed_segments(tmp_path,monkeypatch
  result=chunk_auto_editor.process_video("j2","owner",source,out,duration_s=25)
  assert calls[:2]==["chunk-00002.mp4","chunk-00003.mp4"]
  assert result["completed_chunks"]==3
+
+
+def test_guide_memory_migrates_legacy_session_columns(tmp_path, monkeypatch):
+ monkeypatch.setenv("SINTU_DATA_DIR", str(tmp_path))
+ db = tmp_path / "sintu_studio.db"
+ with sqlite3.connect(db) as conn:
+  conn.execute("CREATE TABLE guide_sessions (owner_key TEXT PRIMARY KEY, active_plan_json TEXT NOT NULL DEFAULT '{}', last_job_id TEXT, updated_at TEXT NOT NULL)")
+  conn.execute("CREATE TABLE guide_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_key TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL)")
+ guide_memory.ensure_schema()
+ with sqlite3.connect(db) as conn:
+  session_columns = {row[1] for row in conn.execute("PRAGMA table_info(guide_sessions)")}
+  message_columns = {row[1] for row in conn.execute("PRAGMA table_info(guide_messages)")}
+ assert {"preferences_json", "last_job_id", "updated_at"}.issubset(session_columns)
+ assert {"intent", "provider", "attachments_json"}.issubset(message_columns)
+ guide_memory.save_turn("owner", "hello", "नमस्ते", intent="GENERAL_CHAT", preferences={"language": "Hindi"})
+ assert guide_memory.load_session("owner")["history"][-1]["content"] == "नमस्ते"

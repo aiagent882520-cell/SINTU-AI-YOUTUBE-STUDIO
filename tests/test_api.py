@@ -4797,3 +4797,28 @@ def test_non_owner_cannot_read_raw_provider_diagnostics(tmp_path, monkeypatch):
     public_health = client.get("/api/health")
     assert public_health.status_code == 200
     assert "providers" not in public_health.json()
+
+
+def test_guide_chat_returns_safe_non_500_fallback_on_unexpected_exception(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main.guide_memory, "load_session", lambda _owner: (_ for _ in ()).throw(RuntimeError("simulated SQLite schema failure")))
+    response = client.post("/api/studio-flow/guide/chat", json={"message": "नमस्ते SINTU"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["error_code"] == "guide_chat_temporarily_unavailable"
+    assert "₹0 mode सक्रिय है" in body["output"]
+    assert body["executed"] is False
+
+
+def test_native_home_keeps_android_controls_and_fresh_shell_assets(tmp_path, monkeypatch):
+    client = client_for_test(tmp_path, monkeypatch)
+    page = client.get("/")
+    assert page.status_code == 200
+    for element_id in ("newChatButton", "upgradeButton", "profileButton", "hero", "composer", "messageInput", "sendButton"):
+        assert f'id="{element_id}"' in page.text
+    assert "\\\\n" not in page.text
+    assert "sintu_home.css?v=20261226-14" in page.text
+    assert "sintu_home.js?v=20261226-14" in page.text
+    css = client.get("/static/sintu_home.css?v=20261226-14").text
+    assert ".topbar>.avatar-button{display:inline-flex!important" in css
+    assert ".composer{display:flex!important" in css

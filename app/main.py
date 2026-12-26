@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Any
 import os
+import logging
 import base64
 import hashlib
 import hmac
@@ -91,6 +92,7 @@ from .research_evidence_store import save_research_evidence, get_research_eviden
 from .resumable_media_upload import (ResumableUploadError, create_upload, get_upload, append_upload_chunk, complete_upload)
 
 ROOT = Path(__file__).resolve().parent
+logger = logging.getLogger(__name__)
 DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT.parent))).expanduser().resolve()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "sintu_studio.db"
@@ -6818,8 +6820,7 @@ async def studio_guide_growth(request: Request):
             "model": result["model"], "published": False, "live_research": False}
 
 
-@app.post("/api/studio-flow/guide/chat")
-async def studio_guide_chat(request: Request):
+async def _studio_guide_chat_impl(request: Request):
     _studio_owner(request)
     owner_id = _conversation_owner_id(request)
     owner_key = _studio_owner(request)
@@ -7002,6 +7003,24 @@ async def studio_guide_chat(request: Request):
         "job": job_context, "executed": False, "brain": "SINTU AI",
         "brain_diagnostics": brain_diagnostics if _is_owner_role(getattr(request.state, "user", None)) else None,
     }
+
+
+@app.post("/api/studio-flow/guide/chat")
+async def studio_guide_chat(request: Request):
+    """Keep unexpected Guide Agent/provider/SQLite failures inside a safe chat response."""
+    try:
+        return await _studio_guide_chat_impl(request)
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Guide chat request failed; returning a safe ₹0 fallback")
+        return JSONResponse(status_code=200, content={
+            "output": "माफ़ कीजिए, SINTU Guide Agent में अभी अस्थायी तकनीकी समस्या आई है। आपका संदेश सुरक्षित रूप से इस बार पूरा नहीं हो सका। कृपया थोड़ी देर बाद फिर कोशिश करें। ₹0 mode सक्रिय है और कोई paid API request नहीं की गई।",
+            "provider": "SINTU AI", "intent": "SERVICE_UNAVAILABLE", "plan": {},
+            "plan_ready": False, "action": None, "attachments": [],
+            "job": {"status": "not_checked"}, "executed": False, "brain": "SINTU AI",
+            "brain_diagnostics": None, "error_code": "guide_chat_temporarily_unavailable",
+        }, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/studio-flow/guide/job")

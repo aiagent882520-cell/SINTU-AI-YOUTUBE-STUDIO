@@ -22,3 +22,12 @@
   .composer{width:100%;max-width:100%;min-width:0;min-height:64px;gap:7px}
   .composer input[type=text]{min-width:0;font-size:15px}
 }
+
+/* Keep primary home controls visible in narrow Android WebViews. */
+.topbar{display:flex!important;visibility:visible!important}
+.topbar>.top-spacer{display:block!important;flex:1 1 auto!important}
+.topbar>.new-chat,.topbar>.free-pill,.topbar>.avatar-button{display:inline-flex!important;visibility:visible!important;flex:0 0 auto}
+.home-shell{display:flex!important;visibility:visible!important}
+.hero:not([hidden]){display:flex;visibility:visible;flex-direction:column;align-items:center}
+.composer-dock{display:block!important;visibility:visible!important}
+.composer{display:flex!important;visibility:visible!important}
