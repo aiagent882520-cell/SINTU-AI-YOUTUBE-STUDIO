@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-title" content="SINTU AI">
   <link rel="manifest" href="/static/manifest.json">
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/sintu_home.css?v=20261225-9">
+  <link rel="stylesheet" href="/static/sintu_home.css?v=20261226-10">
   <title>SINTU AI</title>
 </head>
 <body>
@@ -31,7 +31,7 @@
     <a href="/photos">Photo Studio</a>
     <a href="/phase2">Video Editor &amp; Library</a>
     <a href="/earnings">Earnings &amp; Analytics</a>
-    <button id="menuProfile" type="button">Profile &amp; Settings</button>
+    <button id="menuConnectedApps" type="button">Connected Apps</button>\n    <button id="menuProfile" type="button">Profile &amp; Settings</button>
     <p>Free ₹0 mode · Paid APIs locked</p>
   </nav>
 
@@ -78,7 +78,7 @@
     <section class="profile-sheet" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
       <header><div><p class="eyebrow">ACCOUNT</p><h2 id="profileTitle">Profile &amp; Settings</h2></div><button id="closeProfile" class="icon-button" type="button" aria-label="Close profile">×</button></header>
       <div class="profile-owner"><div class="profile-avatar">S</div><div><strong id="ownerName">Loading account…</strong><p id="ownerRole">Checking session</p><span class="mode-label">Free ₹0 Mode — Paid APIs Locked</span></div></div>
-      <section class="profile-section"><h3>Live provider readiness</h3><div id="providerReadiness" class="readiness-list"><p>Loading live /api/health data…</p></div></section>
+      <section class="profile-section"><h3>Connected Apps</h3><p class="helper">Owner-only connection status. A configured credential is not the same as a verified connection.</p><div id="connectedAppsList" class="connector-list"><p>Open Connected Apps to check status.</p></div></section>\n      <section class="profile-section"><h3>Live provider readiness</h3><div id="providerReadiness" class="readiness-list"><p>Loading live /api/health data…</p></div></section>
       <form id="watermarkForm" class="profile-section">
         <h3>Watermark settings</h3>
         <label>Watermark text<input id="watermarkText" maxlength="64" value="SINTU AI"></label>
@@ -93,7 +93,7 @@
     </section>
   </div>
 
-  <script src="/static/sintu_home.js?v=20261225-9" defer></script>
-  <script src="/static/register-sw.js?v=20261225-9" defer></script>
+  <script src="/static/sintu_home.js?v=20261226-10" defer></script>
+  <script src="/static/register-sw.js?v=20261226-10" defer></script>
 </body>
 </html>
