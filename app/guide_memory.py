@@ -73,8 +73,9 @@ def save_turn(owner_key: str, user_text: str, assistant_text: str, *, intent: st
              json.dumps(preferences or {}, ensure_ascii=False), last_job_id, now))
         conn.executemany(
             "INSERT INTO guide_messages(owner_key,role,content,intent,provider,attachments_json,created_at) VALUES(?,?,?,?,?,?,?)",
-            [(str(owner_key), "user", user_text[:4000], intent, "", now),
-             (str(owner_key), "assistant", assistant_text[:12000], intent, provider[:80], now)],
+            [(str(owner_key), "user", user_text[:4000], intent, "", "[]", now),
+             (str(owner_key), "assistant", assistant_text[:12000], intent, provider[:80],
+              json.dumps(attachments or [], ensure_ascii=False)[:200000], now)],
         )
         conn.execute("""DELETE FROM guide_messages WHERE owner_key=? AND id NOT IN
             (SELECT id FROM guide_messages WHERE owner_key=? ORDER BY id DESC LIMIT 80)""",
