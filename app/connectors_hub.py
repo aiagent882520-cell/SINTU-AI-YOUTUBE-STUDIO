@@ -21,8 +21,11 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
-DB_PATH = DATA_DIR / "sintu_studio.db"
+def _data_dir() -> Path:
+    return Path(os.getenv("SINTU_DATA_DIR", str(ROOT))).expanduser().resolve()
+
+
+DATA_DIR = _data_dir()
 router = APIRouter()
 
 
@@ -31,8 +34,9 @@ def _now() -> str:
 
 
 def _db():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, timeout=30)
+    data_dir = _data_dir()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(data_dir / "sintu_studio.db", timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=30000")
     return conn
@@ -83,7 +87,7 @@ def _file_hash(path: Path) -> str:
 
 def _mp4_info(value: str) -> tuple[Path, dict]:
     raw = Path(value).expanduser()
-    output_root = (DATA_DIR / "generated_videos").resolve()
+    output_root = (_data_dir() / "generated_videos").resolve()
     try:
         path = raw.resolve(strict=True)
         path.relative_to(output_root)
@@ -307,7 +311,7 @@ class LibrarySaveInput(BaseModel):
 def save_library_asset(payload: LibrarySaveInput, request: Request):
     owner = _owner(request)
     ensure_schema()
-    roots = [(DATA_DIR / name).resolve() for name in ("generated_videos","generated_images","generated_thumbnails","generated_documents")]
+    roots = [(_data_dir() / name).resolve() for name in ("generated_videos","generated_images","generated_thumbnails","generated_documents")]
     match = None
     for root in roots:
         if not root.exists():
@@ -358,7 +362,7 @@ def _find_asset(asset_id: str) -> Path | None:
     if not re.fullmatch(r"[a-f0-9]{64}", asset_id or ""):
         return None
     for name in ("generated_videos","generated_images","generated_thumbnails","generated_documents"):
-        root = (DATA_DIR / name).resolve()
+        root = (_data_dir() / name).resolve()
         if not root.exists():
             continue
         for candidate in root.rglob("*"):
@@ -381,7 +385,7 @@ def latest_media(request: Request, kind: str = "video"):
              "document":["generated_documents"]}[kind]
     files = []
     for name in roots:
-        root = (DATA_DIR / name).resolve()
+        root = (_data_dir() / name).resolve()
         if not root.exists():
             continue
         for path in root.rglob("*"):
