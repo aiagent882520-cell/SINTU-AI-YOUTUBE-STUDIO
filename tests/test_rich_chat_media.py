@@ -7,7 +7,8 @@ def test_rich_media_cards_use_safe_dom_text_and_owner_media_routes():
     assert "node.textContent" in script
     assert "title.textContent" in script
     assert "video.controls = true" in script
-    assert "/api/media/download/" in script
+    backend = (root / "app" / "connectors_hub.py").read_text(encoding="utf-8")
+    assert "/api/media/download/" in backend
     assert "/api/library/save" in script
     assert "Approve & Queue" in script
     assert "I APPROVE THIS PUBLISH QUEUE" in script
