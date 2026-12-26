@@ -74,7 +74,7 @@ def ensure_schema() -> None:
 
 def _user(request: Request) -> dict:
     user = getattr(request.state, "user", None) or {}
-    if not user or not user.get("id"): raise HTTPException(status_code=401, detail="Sign-in required.")
+    if not user or user.get("id") is None: raise HTTPException(status_code=401, detail="Sign-in required.")
     return user
 
 
