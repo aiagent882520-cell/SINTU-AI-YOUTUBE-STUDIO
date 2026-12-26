@@ -206,6 +206,20 @@
   }
   async function runTaskCommand(message) {
     const text = message.toLowerCase();
+    if (/(latest video|last video|वीडियो दिखाओ|latest mp4)/.test(text)) {
+      const data = await request("/api/media/latest?kind=video");
+      const output = data.count ? "Latest generated media · FFprobe status is shown per file:" : "No generated MP4 file was found.";
+      await saveTaskTurn(message,output,data.attachments||[]);
+      logRich("assistant",output,data.attachments||[]);
+      return true;
+    }
+    if (/(latest image|thumbnail dikhao|image dikhao|तस्वीर दिखाओ)/.test(text)) {
+      const data = await request("/api/media/latest?kind=image");
+      const output = data.count ? "Latest generated images:" : "No generated image files found.";
+      await saveTaskTurn(message,output,data.attachments||[]);
+      logRich("assistant",output,data.attachments||[]);
+      return true;
+    }
     if (/(connected|connect|जुड़ा|जुड़ा|कनेक्ट)/.test(text)) {
       const data = await request("/api/connectors");
       const items = data.connectors || [];
