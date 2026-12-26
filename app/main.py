@@ -54,6 +54,7 @@ from .provider_registry import list_providers, provider_summary, router as provi
 from .production_factory_orchestrator import build_pipeline_plan
 from . import principal_ai_council, principal_knowledge_graph
 from . import access_control
+from . import connectors_hub
 from .phase1_studio import router as phase1_studio_router
 from .phase2_studio import router as phase2_studio_router
 from . import studio_casting
@@ -144,6 +145,7 @@ app.include_router(audio_subtitle_studio_router)
 app.include_router(phase3_roles_router)
 app.include_router(automation_engines_router)
 app.include_router(guide_preferences_router)
+app.include_router(connectors_hub.router)
 
 
 # Application firewall: IP allowlist, API request throttling and browser CSRF checks.
