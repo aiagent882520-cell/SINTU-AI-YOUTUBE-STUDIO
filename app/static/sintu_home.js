@@ -240,6 +240,17 @@
   }
   async function runTaskCommand(message) {
     const text = message.toLowerCase();
+    if (/(prepare publish pack|publish pack banao|publish pack तैयार)/.test(text)) {
+      const media=await request("/api/media/latest?kind=video");
+      const verified=(media.attachments||[]).find(x=>x.ffprobe_verified===true && x.asset_id);
+      if(!verified){const output="No FFprobe-verified MP4 is available. Publish pack was not created.";await saveTaskTurn(message,output,[]);logRich("assistant",output);return true;}
+      const title=String(verified.name||"SINTU video").replace(/\.mp4$/i,"").slice(0,100);
+      const prepared=await request("/api/publish/prepare-from-library",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({asset_id:verified.asset_id,title,topic:"",platforms:["youtube","instagram","facebook"]})});
+      const output="Publish pack prepared for Owner review. Separate approval is required; nothing has been uploaded or published.";
+      await saveTaskTurn(message,output,[]);logRich("assistant",output);
+      const queue=await request("/api/publish/queue");(queue.items||[]).filter(x=>x.id===prepared.queue_id).forEach(renderApprovalCard);
+      return true;
+    }
     if (/(latest video|last video|वीडियो दिखाओ|latest mp4)/.test(text)) {
       const data = await request("/api/media/latest?kind=video");
       const output = data.count ? "Latest generated media · FFprobe status is shown per file:" : "No generated MP4 file was found.";
