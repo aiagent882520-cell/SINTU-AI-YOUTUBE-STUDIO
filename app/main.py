@@ -294,7 +294,24 @@ async def application_firewall(request: Request, call_next):
     if request.url.scheme == "https":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     actor = getattr(request.state, "user", None) or {}
-    if request.url.path.startswith("/api/") and not _is_owner_role(actor) and response.headers.get("content-type", "").lower().startswith("application/json"):
+    public_white_label_json_paths = {
+        "/api/health",
+        "/api/connectors",
+        "/api/studio-flow/guide/chat",
+        "/api/studio-flow/guide/pdf-text",
+        "/api/studio-flow/guide/video-inspect",
+        "/api/studio-flow/guide/video-edit",
+        "/api/studio-flow/guide/growth",
+        "/api/studio-flow/guide/status",
+        "/api/studio-flow/guide/history",
+    }
+    should_scrub_public_json = (
+        request.url.path in public_white_label_json_paths
+        or response.status_code >= 400
+    )
+    if (request.url.path.startswith("/api/") and not _is_owner_role(actor)
+            and should_scrub_public_json
+            and response.headers.get("content-type", "").lower().startswith("application/json")):
         try:
             raw_body = b"".join([chunk async for chunk in response.body_iterator])
             payload = json.loads(raw_body.decode("utf-8")) if raw_body else None
