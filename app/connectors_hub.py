@@ -131,11 +131,20 @@ def _connector_snapshot(conn, owner_id: int) -> list[dict]:
         ("comfyui_gpu","render_gpu","Self-Hosted GPU PC / ComfyUI","needs_setup","A reachable configured ComfyUI endpoint is required."),
         ("google_drive","storage","Google Drive Backup","needs_setup","Optional Google OAuth backup is not configured."),
     ]
+    try:
+        from .ai_brain import resolve_runtime_providers
+        runtime = resolve_runtime_providers()
+    except Exception:
+        runtime = {}
     configured = {
-        "cloudflare_workers_ai": bool(os.getenv("CLOUDFLARE_ACCOUNT_ID") and os.getenv("CLOUDFLARE_API_TOKEN")),
-        "groq_free": bool(os.getenv("GROQ_API_KEY")),
-        "gemini_free_vision": bool(os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")),
+        "cloudflare_workers_ai": bool((runtime.get("image") or {}).get("cloudflare_configured")),
+        "groq_free": bool((runtime.get("text") or {}).get("groq_configured")
+                         and (runtime.get("text") or {}).get("groq_model_allowlisted")),
+        "gemini_free_vision": bool((runtime.get("video") or {}).get("sampled_frame_review", {}).get("ready")),
     }
+    if (runtime.get("image") or {}).get("comfyui_ready"):
+        rows["comfyui_gpu"] = {"status":"connected","account_label":"Configured ComfyUI endpoint","scopes":"[]"}
+
     for key, value in configured.items():
         if value:
             specs = [(i,c,n,("approval_required" if i == key else s),("Server-side credentials configured; provider call/quota is not verified." if i == key else d)) for i,c,n,s,d in specs]
