@@ -204,6 +204,40 @@
     try { await request("/api/studio-flow/guide/attachments",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message,output,attachments})}); }
     catch(error) { $("chatStatus").textContent = "Result shown, but chat history save failed: " + error.message; }
   }
+  function renderApprovalCard(item) {
+    const card=document.createElement("article"); card.className="rich-card approval-card";
+    const heading=document.createElement("strong"); heading.textContent="Publish approval · "+String(item.status||"draft");
+    card.append(heading);
+    if(item.ffprobe_verified && item.media_url) renderAttachment({name:item.media_name,mime_type:"video/mp4",url:item.media_url,ffprobe_verified:true},card);
+    else {const warning=document.createElement("p");warning.textContent="Preview blocked: MP4 is missing, changed, or failed FFprobe verification. Approval is disabled.";card.append(warning);}
+    const platforms=(item.platforms||[]).filter(x=>["youtube","instagram","facebook","tiktok"].includes(x));
+    const platform=document.createElement("select"); platforms.forEach(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;platform.append(o);});
+    const account=document.createElement("input");account.placeholder="Account / channel name";account.maxLength=160;
+    const payload=item.payload||{};
+    const title=document.createElement("input");title.value=String(payload.title||"").slice(0,100);title.maxLength=100;title.setAttribute("aria-label","Publish title");
+    const caption=document.createElement("textarea");caption.value=String(payload.topic||payload.description||payload.title||"").slice(0,5000);caption.maxLength=5000;caption.setAttribute("aria-label","Publish caption");
+    const tags=document.createElement("input");tags.placeholder="Tags, comma separated";tags.maxLength=500;
+    const privacy=document.createElement("select");["private","unlisted","public"].forEach(x=>{const o=document.createElement("option");o.value=x;o.textContent=x;privacy.append(o);});privacy.value="private";
+    [["Platform",platform],["Account",account],["Title",title],["Caption",caption],["Tags",tags],["Privacy",privacy]].forEach(([label,field])=>{const wrap=document.createElement("label");wrap.className="approval-field";const text=document.createElement("span");text.textContent=label;wrap.append(text,field);card.append(wrap);});
+    const approve=document.createElement("button");approve.type="button";approve.className="primary-button";approve.textContent="Approve & Queue";
+    approve.disabled=!item.ffprobe_verified || item.status!=="awaiting_approval" || !platforms.length;
+    approve.addEventListener("click",async()=>{
+      if(!account.value.trim()){account.focus();return;}
+      const summary=[platform.value,account.value,title.value,caption.value,privacy.value].join("\n");
+      if(!window.confirm("Review this exact publish approval:\n\n"+summary+"\n\nThis records approval only; it does not publish."))return;
+      approve.disabled=true;
+      try{
+        const result=await request("/api/publish/approve-and-queue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+          queue_id:item.id,platform:platform.value,account:account.value.trim(),title:title.value.trim(),
+          caption:caption.value,tags:tags.value.split(",").map(x=>x.trim()).filter(Boolean).slice(0,30),
+          privacy:privacy.value,confirmation:"I APPROVE THIS PUBLISH QUEUE"
+        })});
+        heading.textContent="Approval recorded · "+result.status+" · Not published";
+        approve.textContent="Queued (not published)";
+      }catch(error){$("chatStatus").textContent="Approval failed: "+error.message;approve.disabled=false;}
+    });
+    card.append(approve); $("chatLog").append(card);
+  }
   async function runTaskCommand(message) {
     const text = message.toLowerCase();
     if (/(latest video|last video|वीडियो दिखाओ|latest mp4)/.test(text)) {
@@ -229,8 +263,10 @@
     }
     if (/(upload queue|publish queue|queue dikhao|queue दिखाओ)/.test(text)) {
       const data = await request("/api/publish/queue");
-      const output="Publish approval queue · " + (data.items||[]).length + " item(s). Nothing is published automatically.";
+      const items=data.items||[];
+      const output="Publish approval queue · " + items.length + " item(s). Nothing is published automatically.";
       await saveTaskTurn(message,output,[]); logRich("assistant",output);
+      items.forEach(renderApprovalCard);
       return true;
     }
     return false;
