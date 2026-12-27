@@ -332,3 +332,88 @@ def finalize_cancelled(item_id: str, lease_token: str) -> bool:
             (now, item_id, lease_token, now),
         )
     return changed.rowcount == 1
+
+
+def save_auto_film_job(job: dict) -> None:
+    """Persist Auto Film status, cancellation intent, payload and verified MP4 metadata."""
+    ensure_schema()
+    item_id, owner = str(job.get("job_id") or ""), str(job.get("owner") or "")
+    if not item_id or not owner:
+        raise ValueError("Auto Film job ID and owner are required")
+    result = job.get("result") if isinstance(job.get("result"), dict) else None
+    video = result.get("video") if result else None
+    verified_mp4 = None
+    if isinstance(video, dict) and video.get("asset_id") and video.get("url") and video.get("size_bytes"):
+        verified_mp4 = {key: video.get(key) for key in (
+            "asset_id", "url", "download_url", "size_bytes", "duration_seconds", "codec",
+            "render_label", "source_mode", "audio_stream_verified", "watermark_text",
+            "watermark_position", "watermark_opacity",
+        ) if key in video}
+    now = _stamp()
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    with _connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS auto_film_jobs (
+                id TEXT PRIMARY KEY, owner TEXT NOT NULL, project_id TEXT,
+                status TEXT NOT NULL, progress INTEGER NOT NULL DEFAULT 0,
+                message TEXT NOT NULL DEFAULT '', error TEXT,
+                cancel_requested INTEGER NOT NULL DEFAULT 0,
+                payload_json TEXT NOT NULL, result_json TEXT,
+                verified_mp4_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            INSERT INTO auto_film_jobs
+            (id,owner,project_id,status,progress,message,error,cancel_requested,
+             payload_json,result_json,verified_mp4_json,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+              project_id=excluded.project_id,status=excluded.status,progress=excluded.progress,
+              message=excluded.message,error=excluded.error,cancel_requested=excluded.cancel_requested,
+              payload_json=excluded.payload_json,result_json=excluded.result_json,
+              verified_mp4_json=excluded.verified_mp4_json,updated_at=excluded.updated_at
+        """, (
+            item_id, owner, job.get("project_id"), str(job.get("status") or "queued"),
+            max(0, min(100, int(job.get("progress") or 0))),
+            str(job.get("message") or "")[:1000], str(job.get("error") or "")[:2000] or None,
+            int(bool(job.get("cancel_requested"))), json.dumps(payload, ensure_ascii=False),
+            json.dumps(result, ensure_ascii=False) if result else None,
+            json.dumps(verified_mp4, ensure_ascii=False) if verified_mp4 else None,
+            str(job.get("created_at") or now), now,
+        ))
+
+
+def get_auto_film_job(owner: str, item_id: str) -> dict | None:
+    """Read owner-scoped Auto Film state and mark an orphaned worker interrupted."""
+    ensure_schema()
+    with _connect() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS auto_film_jobs (
+                id TEXT PRIMARY KEY, owner TEXT NOT NULL, project_id TEXT,
+                status TEXT NOT NULL, progress INTEGER NOT NULL DEFAULT 0,
+                message TEXT NOT NULL DEFAULT '', error TEXT,
+                cancel_requested INTEGER NOT NULL DEFAULT 0,
+                payload_json TEXT NOT NULL, result_json TEXT,
+                verified_mp4_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )
+        """)
+        row = conn.execute("SELECT * FROM auto_film_jobs WHERE id=? AND owner=?", (item_id, owner)).fetchone()
+        if row is None:
+            return None
+        if row["status"] in {"queued", "running", "cancelling"}:
+            now = _stamp()
+            conn.execute(
+                "UPDATE auto_film_jobs SET status='interrupted',message=?,error=?,updated_at=? WHERE id=? AND owner=?",
+                ("Termux/server restarted; job state and artifacts were preserved. Resume is not automatic.",
+                 "Worker process was not active after restart.", now, item_id, owner),
+            )
+            row = conn.execute("SELECT * FROM auto_film_jobs WHERE id=? AND owner=?", (item_id, owner)).fetchone()
+    item = dict(row)
+    item["payload"] = json.loads(item.pop("payload_json") or "{}")
+    encoded_result = item.pop("result_json", None)
+    item["result"] = json.loads(encoded_result) if encoded_result else None
+    encoded_video = item.pop("verified_mp4_json", None)
+    item["verified_mp4"] = json.loads(encoded_video) if encoded_video else None
+    item["cancel_requested"] = bool(item.get("cancel_requested"))
+    item["job_id"] = item.pop("id")
+    return item

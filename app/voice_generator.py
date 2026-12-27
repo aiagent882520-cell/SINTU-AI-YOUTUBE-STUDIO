@@ -91,7 +91,20 @@ def _validate_audio_file(output: Path, expected_format: str) -> dict:
 
 
 def _find_executable(configured: str) -> str | None:
-    return shutil.which(configured) or (configured if Path(configured).is_file() else None)
+    """Resolve an executable safely; a stale configured Piper path is not executable."""
+    candidate = str(configured or "").strip()
+    if not candidate:
+        return None
+    resolved = shutil.which(candidate)
+    if resolved:
+        return resolved
+    try:
+        path = Path(candidate).expanduser()
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path)
+    except OSError:
+        return None
+    return None
 
 
 def _normalize_local_voice(voice: str) -> str:

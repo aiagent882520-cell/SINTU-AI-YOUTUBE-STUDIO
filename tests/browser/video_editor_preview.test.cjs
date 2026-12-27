@@ -102,7 +102,10 @@ before(async () => {
       response.writeHead(200, { "Content-Type": "application/json", "Content-Length": String(payload.length) });
       response.end(payload); return;
     }
+    // The native chat home now owns `/`. Browser acceptance tests must open
+    // the preserved legacy creator workspace, where the Video Editor lives.
     const relative = pathname === "/" ? "index.html"
+      : pathname === "/dashboard" ? "dashboard.html"
       : pathname.startsWith("/static/") ? pathname.slice("/static/".length) : null;
     if (relative === null) {
       response.writeHead(404); response.end("Not found"); return;
@@ -146,7 +149,7 @@ async function openStudio() {
       return nativePlay.call(this);
     };
   });
-  await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+  await page.goto(new URL("/dashboard", baseUrl).toString(), { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => typeof window.playTimelinePreview === "function");
   await page.waitForLoadState("networkidle");
   // This suite isolates editor preview behavior from account/feature-gate tests.

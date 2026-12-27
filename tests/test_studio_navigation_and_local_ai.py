@@ -2,7 +2,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-HTML = (ROOT / "app/static/index.html").read_text(encoding="utf-8")
+HTML = (ROOT / "app/static/dashboard.html").read_text(encoding="utf-8")
 CSS = (ROOT / "app/static/style.css").read_text(encoding="utf-8")
 JS = (ROOT / "app/static/app.js").read_text(encoding="utf-8")
 SETUP = (ROOT / "scripts/setup_local_ai_termux.sh").read_text(encoding="utf-8")

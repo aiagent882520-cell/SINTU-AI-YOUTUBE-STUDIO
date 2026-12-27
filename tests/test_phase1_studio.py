@@ -328,3 +328,12 @@ def test_hindi_proofread_preserves_valid_sharif_word():
     text, changes = phase1_studio.proofread_hindi_text("वह एक शरीफ व्यक्ति है।")
     assert text == "वह एक शरीफ व्यक्ति है।"
     assert changes == []
+
+
+def test_selected_visual_style_is_enforced_for_non_documentary_formats():
+    payload = phase1_studio.GenerateInput(
+        topic="काल्पनिक विज्ञान कथा", video_format="film", visual_style="3d"
+    )
+    prompt = phase1_studio._prompt(payload)
+    assert "Visual style: 3D" in prompt
+    assert "photorealistic 3D CGI documentary render" in prompt
