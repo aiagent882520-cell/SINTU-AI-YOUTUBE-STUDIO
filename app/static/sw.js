@@ -1,4 +1,4 @@
-const CACHE_NAME = "sintu-studio-shell-v26";
+const CACHE_NAME = "sintu-studio-shell-v27";
 const APP_SHELL = [
   "/login",
   "/static/manifest.json",
@@ -19,6 +19,12 @@ const APP_SHELL = [
   "/static/production_studio.css",
   "/static/offline.html",
   "/static/icon.svg",
+  "/static/icons/favicon.ico",
+  "/static/icons/favicon-64.png",
+  "/static/icons/apple-touch-icon.png",
+  "/static/icons/icon-192.png",
+  "/static/icons/icon-512.png",
+  "/static/brand/sintu_logo_official.png",
   "/static/brand-logo.svg",
   "/static/login.js"
 ];
