@@ -38,7 +38,7 @@ def test_manifest_declares_sintu_install_identity_and_scalable_icons():
 
 def test_service_worker_precaches_brand_and_login_shell_without_private_dashboard():
     worker = (STATIC / "sw.js").read_text(encoding="utf-8")
-    shell = re.search(r"const APP_SHELL = \\[(.*?)\\];", worker, re.S)
+    shell = re.search(r"const APP_SHELL = \[(.*?)\];", worker, re.S)
     assert shell, "Service worker must declare a deterministic app shell."
     assets = re.findall(r'"([^"]+)"', shell.group(1))
     assert "/login" in assets
