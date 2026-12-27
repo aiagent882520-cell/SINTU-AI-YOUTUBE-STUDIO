@@ -8,8 +8,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="SINTU AI">
-  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/static/icon.svg">
+  <link rel="icon" href="/static/icons/favicon.ico">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
   <title>SINTU AI Studio Flow — Creator Workspace</title>
   <link rel="manifest" href="/static/manifest.json">
   <link rel="stylesheet" href="/static/style.css">
@@ -19,12 +19,12 @@
 </head>
 <body>
   <header class="top premium-top">
-    <div class="premium-brand"><button id="sidebarToggle" class="premium-menu-toggle" type="button" aria-label="Toggle sidebar" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><span class="premium-brand-mark" aria-hidden="true">S<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#fff"/></svg></span><div class="premium-brand-copy"><strong>SINTU <em>AI</em></strong><small>YouTube Studio</small></div></div>
+    <div class="premium-brand"><button id="sidebarToggle" class="premium-menu-toggle" type="button" aria-label="Toggle sidebar" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><img class="premium-brand-mark" src="/static/icons/icon-192.png" alt="SINTU AI"><div class="premium-brand-copy"><strong>SINTU <em>AI</em></strong><small>YouTube Studio</small></div></div>
     <div class="actions"><label class="premium-search-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="premiumSearch" class="premium-search" type="search" aria-label="Search tools and topics" placeholder="Search tools, topics..."></label><span id="health" class="status" role="status">Connecting…</span><span class="premium-avatar" aria-label="SINTU profile">S</span><button id="premiumNotify" class="premium-notify" type="button" aria-label="Notifications" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="logout" class="secondary" type="button">Logout</button></div>
   </header>
   <section id="premiumNotifications" class="premium-notifications" hidden aria-live="polite"><strong>Studio status</strong><p id="premiumNotificationText">Live status is loading…</p></section>
   <main><aside class="studio-sidebar" aria-label="Studio navigation">
-  <div class="studio-sidebar-brand"><span class="side-logo">S<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#fff"/></svg></span><b>SINTU <em>AI</em></b></div>
+  <div class="studio-sidebar-brand"><img class="side-logo" src="/static/icons/favicon-64.png" alt=""><b>SINTU <em>AI</em></b></div>
   <nav>
     <a class="is-active" href="#dashboard" data-feature="dashboard"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H5V10m4 10v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Dashboard</a>
     <a href="/phase1" data-feature="ai_assistant"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 5 5" stroke="currentColor" stroke-width="2"/></svg>Research</a>
