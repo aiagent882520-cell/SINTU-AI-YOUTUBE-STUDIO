@@ -3,6 +3,8 @@ import json
 import re
 from pathlib import Path
 
+from PIL import Image
+
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "app" / "static"
 
@@ -15,15 +17,28 @@ def test_manifest_declares_sintu_install_identity_and_scalable_icons():
     assert manifest["start_url"] == "/"
     assert manifest["scope"] == "/"
     assert manifest["theme_color"] == "#101827"
-    icons = manifest["icons"]
-    assert any(icon["src"] == "/static/icon.svg" and icon["sizes"] == "any" for icon in icons)
-    assert any(icon["src"] == "/static/icon.svg" and "maskable" in icon["purpose"] for icon in icons)
-    assert (STATIC / "icon.svg").is_file()
+
+    icons = {icon["sizes"]: icon for icon in manifest["icons"]}
+    assert set(icons) >= {"192x192", "512x512"}
+    for size, filename, dimensions in (
+        ("192x192", "icon-192.png", (192, 192)),
+        ("512x512", "icon-512.png", (512, 512)),
+    ):
+        icon = icons[size]
+        assert icon["src"] == f"/static/icons/{filename}"
+        assert icon["type"] == "image/png"
+        purposes = set(icon["purpose"].split())
+        assert {"any", "maskable"} <= purposes
+        path = STATIC / "icons" / filename
+        assert path.is_file()
+        with Image.open(path) as image:
+            assert image.format == "PNG"
+            assert image.size == dimensions
 
 
 def test_service_worker_precaches_brand_and_login_shell_without_private_dashboard():
     worker = (STATIC / "sw.js").read_text(encoding="utf-8")
-    shell = re.search(r"const APP_SHELL = \[(.*?)\];", worker, re.S)
+    shell = re.search(r"const APP_SHELL = \\[(.*?)\\];", worker, re.S)
     assert shell, "Service worker must declare a deterministic app shell."
     assets = re.findall(r'"([^"]+)"', shell.group(1))
     assert "/login" in assets
@@ -32,7 +47,7 @@ def test_service_worker_precaches_brand_and_login_shell_without_private_dashboar
     assert "/static/brand-logo.svg" in assets
     assert "/static/login.js" in assets
     assert "/" not in assets, "Authenticated dashboard HTML must not be precached."
-    assert "if (url.pathname.startsWith(\"/api/\")) return;" in worker
+    assert 'if (url.pathname.startsWith("/api/")) return;' in worker
     assert "caches.delete(key)" in worker
 
 
