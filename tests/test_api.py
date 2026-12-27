@@ -4873,3 +4873,29 @@ def test_owner_role_accepts_verified_owner_flag_even_when_role_is_admin():
     assert main._is_owner_role({"role": "admin", "is_owner": False}) is False
     assert main._is_owner_role({"role": "owner", "is_owner": False}) is True
 
+
+
+def test_guide_chat_and_status_handle_existing_owner_last_job_id(tmp_path, monkeypatch):
+    """A persisted Owner job pointer must not break chat or the Guide status route."""
+    client = client_for_test(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "resolve_runtime_providers", lambda: {
+        "zero_cost_mode": True, "groq": {"ready": True}
+    })
+    monkeypatch.setattr(main, "generate_text", lambda prompt, workflow, provider="groq": {
+        "output": "नमस्ते! मैं SINTU Guide Agent हूँ। बताइए, आज किस विषय पर बात करें?",
+        "provider": "groq", "model": "test-free-model",
+    })
+
+    # The local no-login session resolves to the built-in Owner identity.
+    main.guide_memory.set_last_job("local", "existing-owner-job-123")
+
+    response = client.post("/api/studio-flow/guide/chat", json={"message": "Hii"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body.get("error_code") != "guide_chat_temporarily_unavailable"
+    assert body["output"].startswith("नमस्ते!")
+    assert body["executed"] is False
+
+    status = client.get("/api/studio-flow/guide/status")
+    assert status.status_code == 200, status.text
+    assert status.json()["job_id"] == "existing-owner-job-123"

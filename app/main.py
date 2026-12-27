@@ -59,6 +59,7 @@ from . import principal_ai_council, principal_knowledge_graph
 from . import access_control
 from . import connectors_hub
 from .phase1_studio import router as phase1_studio_router
+from . import phase2_studio
 from .phase2_studio import router as phase2_studio_router
 from . import studio_casting
 from .studio_casting import router as studio_casting_router
