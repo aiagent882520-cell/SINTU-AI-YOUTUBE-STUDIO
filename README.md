@@ -159,3 +159,14 @@ flags default to `false`; enabling one does not enable the other. Revoking an
 existing public approval remains available while publishing is disabled. These
 server-side gates apply even when an administrator is authenticated or OAuth
 credentials are configured.
+
+
+## Phase 3 — Roles, registration and legal pages (in progress)
+
+- Open `/panels` after login for the Owner/Admin/User role view.
+- Public `/register` creates a Viewer account with no feature grants. The Owner must explicitly grant project/module access.
+- Owner-only API: `GET /api/phase3/owner/overview` and `POST /api/phase3/owner/emergency-stop`.
+- Admin queue metadata: `GET /api/phase3/admin/queue` (requires the Owner-granted Dashboard feature).
+- Legal pages: `/privacy`, `/terms`, and `/ai-disclosure`.
+- Set `SINTU_ALLOW_REGISTRATION=false` to disable public sign-up.
+- Emergency Stop blocks media-generation and publishing actions while leaving login and Owner control available. Provider quota figures are not guessed; the dashboard labels locally tracked SINTU requests separately from provider-reported quota.

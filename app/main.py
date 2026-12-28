@@ -53,6 +53,8 @@ from . import principal_ai_council, principal_knowledge_graph
 from . import access_control
 from .phase1_studio import router as phase1_studio_router
 from .phase2_studio import router as phase2_studio_router
+from .phase3_roles import router as phase3_roles_router, is_emergency_stopped
+from . import phase3_roles
 from .video_renderer import render_storyboard, render_ai_clips, render_mixed_timeline, verify_publishable_mp4, create_video_frame_thumbnail, RendererUnavailable, RenderFailed, OUTPUT_DIR
 from .format_rendering import all_format_render_profiles, format_render_profile
 from .voice_generator import generate_voiceover, voice_status, VoiceUnavailable, VoiceGenerationFailed, AUDIO_DIR
@@ -90,6 +92,7 @@ from contextlib import asynccontextmanager
 async def app_lifespan(application: FastAPI):
     """Recover durable work and supervise workers for the application lifetime."""
     try:
+        phase3_roles.ensure_schema()
         recover_interrupted_runs()
         durable_render_queue.recover_expired_leases()
         production_factory_supervisor.start()
@@ -113,6 +116,7 @@ app.include_router(earning_router)
 app.include_router(termux_bridge_router)
 app.include_router(phase1_studio_router)
 app.include_router(phase2_studio_router)
+app.include_router(phase3_roles_router)
 
 
 # Application firewall: IP allowlist, API request throttling and browser CSRF checks.
@@ -168,6 +172,9 @@ async def application_firewall(request: Request, call_next):
         fetch_site = request.headers.get("sec-fetch-site", "").lower()
         if (origin and not same_origin_request(origin, request.headers.get("host", ""), request.url.scheme)) or fetch_site == "cross-site":
             return JSONResponse(status_code=403, content={"detail": "Cross-origin request blocked by security policy."})
+
+    if request.method == "POST" and (_is_media_production_action(path) or _is_external_publishing_action(path)) and is_emergency_stopped():
+        return JSONResponse(status_code=503, content={"detail": "Owner Emergency Stop is active. Media generation and publishing actions are blocked."}, headers={"Cache-Control": "no-store"})
 
     if request.method == "POST" and _is_media_production_action(path) and not production_actions_allowed():
         return JSONResponse(
@@ -370,7 +377,7 @@ async def admin_access_control(request, call_next):
     user = _session_user(request.cookies.get(SESSION_COOKIE)) if _auth_required() else {"id": 0, "username": "local", "role": "admin", "is_active": 1, "is_owner": 1, "features": [item["key"] for item in access_control.FEATURES]}
     request.state.user = user
     if _auth_required():
-        public_paths = {"/login", "/sw.js", "/api/auth/login", "/api/auth/logout", "/api/health"}
+        public_paths = {"/login", "/register", "/panels", "/privacy", "/terms", "/ai-disclosure", "/sw.js", "/api/auth/login", "/api/auth/logout", "/api/phase3/register", "/api/health"}
         # Bridge routes authenticate independently with dedicated bearer tokens;
         # do not require a browser admin-session cookie for trusted API clients.
         bridge_path = path.startswith("/api/termux-bridge/")
@@ -379,7 +386,7 @@ async def admin_access_control(request, call_next):
                 from fastapi.responses import RedirectResponse
                 return RedirectResponse("/login", status_code=303)
             return JSONResponse(status_code=401, content={"detail": "Admin login required."})
-        public_api_paths = {"/api/auth/login", "/api/auth/logout", "/api/auth/session", "/api/access/features", "/api/health"}
+        public_api_paths = {"/api/auth/login", "/api/auth/logout", "/api/auth/session", "/api/access/features", "/api/phase3/register", "/api/phase3/panel", "/api/health"}
         if user and not user.get("is_owner") and path.startswith("/api/admin/"):
             feature = access_control.feature_for_path(path)
             with db() as conn:
@@ -1415,8 +1422,27 @@ def phase1_home():
 
 @app.get("/phase2")
 def phase2_home():
-    # Always revalidate the studio shell so Android WebView cannot keep stale Phase 2 controls.
-    return FileResponse(STATIC / "phase2.html", headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"})
+    return FileResponse(STATIC / "phase2.html")
+
+@app.get("/panels")
+def phase3_panels_home():
+    return FileResponse(STATIC / "phase3-panels.html")
+
+@app.get("/register", include_in_schema=False)
+def register_page():
+    return FileResponse(STATIC / "register.html")
+
+@app.get("/privacy")
+def privacy_page():
+    return FileResponse(STATIC / "privacy.html")
+
+@app.get("/terms")
+def terms_page():
+    return FileResponse(STATIC / "terms.html")
+
+@app.get("/ai-disclosure")
+def ai_disclosure_page():
+    return FileResponse(STATIC / "ai-disclosure.html")
 
 @app.get("/sw.js", include_in_schema=False)
 def service_worker():
@@ -2848,8 +2874,8 @@ def _youtube_apply_public_approval(approval_hash: str, calendar_id: int, video_i
 @app.post("/api/admin/youtube/public-approvals")
 def youtube_public_approval_create(payload: YouTubePublicApprovalInput, request: Request):
     actor = getattr(request.state, "user", {}) or {}
-    if actor.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Only the authenticated owner/admin can approve public visibility.")
+    if not actor.get("is_owner"):
+        raise HTTPException(status_code=403, detail="Only the Owner can approve public visibility.")
     if payload.confirmation != "I CONFIRM PUBLIC VISIBILITY":
         raise HTTPException(status_code=403, detail="Exact public visibility confirmation is required.")
     if not payload.title.strip():
@@ -2907,8 +2933,8 @@ def youtube_public_approval_create(payload: YouTubePublicApprovalInput, request:
 @app.post("/api/admin/youtube/public-approvals/revoke")
 def youtube_public_approval_revoke(payload: YouTubePublicApprovalRevokeInput, request: Request):
     actor = getattr(request.state, "user", {}) or {}
-    if actor.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Only the authenticated owner/admin can revoke public approval.")
+    if not actor.get("is_owner"):
+        raise HTTPException(status_code=403, detail="Only the Owner can revoke public approval.")
     digest = _public_approval_digest(payload.approval_token)
     now = int(time.time())
     with db() as conn:

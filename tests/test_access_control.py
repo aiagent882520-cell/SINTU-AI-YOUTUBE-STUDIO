@@ -69,12 +69,13 @@ def test_every_registered_route_is_classified_or_explicitly_owner_public():
     from app import main
 
     public = {
-        "/", "/login", "/sw.js", "/api/auth/login", "/api/auth/logout",
-        "/api/auth/session", "/api/access/features", "/api/health",
+        "/", "/login", "/register", "/panels", "/privacy", "/terms", "/ai-disclosure", "/sw.js",
+        "/api/auth/login", "/api/auth/logout", "/api/auth/session", "/api/access/features",
+        "/api/phase3/register", "/api/phase3/panel", "/api/health",
     }
     owner_prefixes = (
         "/api/admin/users", "/api/admin/audit", "/api/admin/backups",
-        "/api/admin/principal-ai", "/api/admin/features",
+        "/api/admin/principal-ai", "/api/admin/features", "/api/phase3/owner",
     )
     for route in main.app.routes:
         path = getattr(route, "path", "")

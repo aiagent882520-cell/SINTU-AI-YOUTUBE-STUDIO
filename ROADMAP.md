@@ -40,8 +40,14 @@
 8. SQLite asset metadata, owner-scoped media access, bounded output and file validation.
 9. Unit/API tests, GitHub CI, then Owner's real Termux voice/image acceptance.
 
-## Phase 3 — Database, Auth, Security & Role Panels (NOT STARTED)
-Owner/Admin/User panels, OTP/MFA, strict RBAC, privacy, audit and private storage.
+## Phase 3 — Database, Auth, Security & Role Panels (IN PROGRESS)
+- Reuse the existing local SQLite database and project/asset owner scoping; add role-panel request telemetry and Owner emergency-stop settings.
+- Keep existing PBKDF2 password hashes, signed HttpOnly sessions, Owner TOTP, role/feature grants, CSRF/origin checks, security headers and audit events.
+- Add public self-registration as least-privilege Viewer only; new accounts receive no feature grants until Owner approval. Registration is rate-limited and can be disabled with SINTU_ALLOW_REGISTRATION=false.
+- Add Owner/Admin/User panel view, Owner overview, local request monitoring, persistent Emergency Stop, Admin queue metadata and private per-user project listing.
+- Add Privacy Policy, Terms and AI Disclosure pages.
+- Remaining acceptance: verify all API routes against each role, real Owner OTP login on Termux, file upload/path access isolation, full pytest and Android browser/PWA test. Provider quota numbers are not fabricated; actual Gemini/Groq quota remains provider-dashboard-only.
+- No paid services, cloud database, paid OTP, paid hosting or credit card.
 
 ## Phase 4 — AI Video Generation, Editing & YouTube Automation (NOT STARTED)
 Genuine image-to-video/text-to-video integrations, timeline, rendering, YouTube OAuth and Owner-approved publishing.
