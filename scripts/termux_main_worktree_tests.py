@@ -85,6 +85,8 @@ def main() -> int:
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1"}
         env.pop("SINTU_DOCUMENTARY_IMAGE_SOURCE", None)
         env.pop("SINTU_IMAGE_GENERATION_MODE", None)
+        # Keep offline tests independent of project .env provider settings.
+        env["SINTU_DOCUMENTARY_IMAGE_SOURCE"] = "procedural"
         result = subprocess.run([str(PYTHON), "-m", "pytest", "-q"], cwd=worktree,
             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             timeout=1800, check=False, env=env)
