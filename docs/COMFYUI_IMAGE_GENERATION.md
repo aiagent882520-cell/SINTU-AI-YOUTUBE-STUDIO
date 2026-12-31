@@ -92,3 +92,46 @@ The default SINTU configuration includes `workflows/comfyui/sd15_image_api.json`
 The bundled default supports prompt, negative prompt, portrait/landscape/square dimensions, random seed, KSampler inference and local SaveImage output. Model weights are deliberately not included because of size and model-specific licensing. A real inference still requires ComfyUI and a compatible checkpoint to be installed and running.
 
 For the bundled workflow, keep `COMFYUI_IMAGE_WORKFLOW_PATH=` blank and set `COMFYUI_IMAGE_CHECKPOINT=` blank for auto-selection, or use the exact model filename. Set `SINTU_IMAGE_GENERATION_MODE=ai` to require generative AI and reject procedural fallback. Diagnostics expose the selected checkpoint and fail closed when no checkpoint is installed.
+
+
+## Android Termux CPU launcher
+
+For an existing Termux ComfyUI checkout, SINTU now provides
+`scripts/start_comfyui_termux.py`. Run it from the SINTU repository with the
+same Python environment that has ComfyUI's dependencies:
+
+```bash
+COMFYUI_ROOT="$HOME/ComfyUI" python scripts/start_comfyui_termux.py
+```
+
+The launcher applies the Android tokenizers compatibility aliases used by the
+Termux setup, binds only to loopback, disables custom nodes and async/pinned
+memory paths, requests FP16 model weights with an FP32 VAE, and refuses to
+start when `MemAvailable` is below 2048 MiB by default. The threshold can be
+raised with `SINTU_COMFYUI_MIN_AVAILABLE_MB`; it cannot be lowered below
+512 MiB. It does not install dependencies, change the ComfyUI checkout, or
+download weights.
+
+**Important:** this is a guarded startup helper, not a low-memory inference
+engine. ComfyUI CPU mode disables its VRAM offload state, and its CPU dtype
+policy may cast FP16 weights to FP32 for computation. Passing the memory gate
+does not prove that the checkpoint will load or that an image can be rendered.
+A successful image-generation acceptance still requires a real output file
+and SINTU provenance record on the target Android device.
+
+
+## Experimental ARM64 CPU FP16 mode
+
+The Termux launcher has an opt-in diagnostic path:
+
+```bash
+SINTU_TERMUX_EXPERIMENTAL_CPU_FP16=1 python scripts/start_comfyui_termux.py
+```
+
+It patches only ComfyUI's CPU `should_use_fp16` policy after importing
+`comfy.model_management`, and only on ARM64. The default remains unchanged.
+This is an experimental attempt to avoid the CPU policy's FP32 UNet cast; it
+is **not** proof that full SD1.5 inference fits, is numerically stable, or
+produces a valid image. Keep the FP32 VAE. Do not lower the launcher's memory
+gate to force startup. Acceptance still requires a real saved SD1.5 image,
+valid image decoding, and recorded ComfyUI/checkpoint provenance on the phone.
