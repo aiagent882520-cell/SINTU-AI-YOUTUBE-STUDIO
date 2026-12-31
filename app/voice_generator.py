@@ -190,15 +190,32 @@ def hindi_letter_ratio(text: str) -> float:
     return hindi_letters / len(letters)
 
 
-def generate_voiceover(text: str, voice: str = "alloy") -> dict:
+def generate_voiceover(
+    text: str,
+    voice: str = "alloy",
+    model_path_override: str | None = None,
+    voice_name_override: str | None = None,
+) -> dict:
     status = voice_status()
+    local_override = None
+    if model_path_override:
+        speaker_override = _normalize_local_voice(voice)
+        model_override = Path(model_path_override)
+        piper_executable = _find_executable(os.getenv("PIPER_EXECUTABLE") or "piper")
+        if model_override.is_symlink() or not model_override.is_file() or not piper_executable:
+            raise VoiceUnavailable("Configured local Piper profile model or executable is unavailable.")
+        local_override = (speaker_override, piper_executable, str(model_override))
     if not text.strip() or len(text) > 4000:
         raise ValueError("Voiceover text must contain 1 to 4000 characters.")
-    if status["local_available"]:
+    if local_override or status["local_available"]:
         if hindi_letter_ratio(text) < 0.95:
             raise ValueError("Video voiceover must be at least 95% Hindi in Devanagari. Rewrite the narration in Hindi.")
-        speaker = _normalize_local_voice(voice)
-        engine, executable, model = _local_tts_engines(speaker)
+        if local_override:
+            speaker, executable, model = local_override
+            engine = "Piper TTS"
+        else:
+            speaker = _normalize_local_voice(voice)
+            engine, executable, model = _local_tts_engines(speaker)
         if not executable or not engine:
             requested = "female (Priyamvada)" if speaker == "female" else "male (Pratham)"
             raise VoiceUnavailable(f"Hindi {requested} Piper model is not installed. Run scripts/setup_hindi_voice.sh and verify the model paths.")
@@ -236,8 +253,10 @@ def generate_voiceover(text: str, voice: str = "alloy") -> dict:
             "audio_id": audio_id, "filename": output.name,
             "url": f"/api/audio/{audio_id}", "format": "WAV",
             "voice": engine, "speaker": "female" if speaker == "female" else "male",
-            "voice_name": "Priyamvada" if speaker == "female" and engine == "Piper TTS" else
-                          "Pratham" if speaker == "male" and engine == "Piper TTS" else "eSpeak NG Hindi (synthetic)",
+            "voice_name": (voice_name_override or (
+                "Priyamvada" if speaker == "female" and engine == "Piper TTS" else
+                "Pratham" if speaker == "male" and engine == "Piper TTS" else "eSpeak NG Hindi (synthetic)"
+            )) if engine == "Piper TTS" else "eSpeak NG Hindi (synthetic)",
             "provider": "Local TTS", "model": model and Path(model).name or "Hindi",
             "size_bytes": audio_info["size_bytes"], "local": True,
             "notice": ("Piper neural Hindi voice. Review pronunciation and listen to the result before publishing."
